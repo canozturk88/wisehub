@@ -392,17 +392,19 @@ async function cmdApply(names, flags, deps = {}) {
     }
   }
   // 2) skills CLI update
+  // Spec "Hata yönetimi": CLI/npm başarısız → stderr yazdır, diğer adımlarla devam et, ÇIKIŞ KODU 1.
+  let updateFailed = false;
   const args = ['skills', 'update', '-g', '-y'];
   if (names.length) args.push(...names);
   console.log(`\n$ npx ${args.join(' ')}`);
   const r1 = spawnImpl('npx', args, { stdio: 'inherit' });
-  if (r1 && r1.status !== 0) console.error(`skills update exit ${r1.status} — senkron adımı yine çalışacak`);
+  if (r1 && r1.status !== 0) { updateFailed = true; console.error(`skills update exit ${r1.status} — senkron adımı yine çalışacak`); }
   // 3) bmad güncellemesi (yalnız --bmad ile; kullanıcı apply'ı elle çalıştırdı = onay)
   if (flags.bmad) {
     console.log(`\n$ ${BMAD_UPDATE_CMD} (installer soruları ekrana gelir; önceki cevaplar hatırlanır)`);
     const parts = shellSplit(BMAD_UPDATE_CMD);
     const r2 = spawnImpl(parts[0], parts.slice(1), { stdio: 'inherit' });
-    if (r2 && r2.status !== 0) console.error(`bmad update exit ${r2.status}`);
+    if (r2 && r2.status !== 0) { updateFailed = true; console.error(`bmad update exit ${r2.status}`); }
   }
   // 4) Otomatik senkron (güncelleme sonrası dosya/link değişimlerini yakala)
   console.log('\n--- senkron adımı ---');
@@ -413,10 +415,10 @@ async function cmdApply(names, flags, deps = {}) {
   if (mutating.length) {
     const { failed } = executePlan(actions, { hub, agentsByName: state.agentsByName, backupDir, log: (m) => console.log(m) });
     console.log(`Senkron: ${failed.length ? failed.length + ' başarısız' : 'tamam'} ✓`);
-    return failed.length ? 1 : 0;
+    return (updateFailed || failed.length) ? 1 : 0;
   }
   console.log('Senkron: değişiklik yok ✓');
-  return 0;
+  return updateFailed ? 1 : 0;
 }
 
 const HELP = `skill-sync — hub → ajan skill senkronu + güncelleme kontrolü

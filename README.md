@@ -26,6 +26,8 @@ skill-sync --help
 | `skill-sync apply [isim...]` | Güncelleme uygular: hub yedeği + `npx skills update -g -y` + otomatik senkron |
 | `skill-sync apply --bmad` | bmad reinstall (`npx bmad-method@6 install` — @6 pin; 7.x sıçraması bilinçli karar) |
 
+> Not: `check`, bmad'yi npm **latest** (şu an 7.x) ile karşılaştırır; `apply --bmad` ise **@6 pinli** — 7.x kararı verilene kadar bmad satırındaki '⬆ GÜNCELLEME VAR' beklenen/daimi durumdur.
+
 ## Skill sarmalayıcı
 
 ```bash

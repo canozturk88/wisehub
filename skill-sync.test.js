@@ -327,6 +327,25 @@ test('cmdApply --bmad: BMAD_UPDATE_CMD çalıştırılır', async () => {
   assert.ok(bmad.args.includes('bmad-method@6'), '@6 pin spawn edilen args\'te');
 });
 
+// --- Final review fix: apply exit-code yayılımı (spec "Hata yönetimi": CLI başarısız → çıkış kodu 1) ---
+
+test('cmdApply: skills update BAŞARISIZ + senkron temiz — senkron yine çalışır, kod 1 döner', async () => {
+  const root = tmpdir();
+  const calls = [];
+  const fakeSpawn = (cmd, args, opts) => { calls.push({ cmd, args }); return { status: 1 }; };
+  const c = ctx(root);
+  fs.mkdirSync(path.join(c.hub, 'skill-a')); fs.writeFileSync(path.join(c.hub, 'skill-a', 'SKILL.md'), 'A');
+  const fakeCollect = () => ({ ...ctx(root), hubScan: scanDir(path.join(root, 'hub')) });
+  const code = await cmdApply(['skill-a'], {}, { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: null });
+  assert.equal(code, 1, 'başarısız update → dönüş kodu 1 (temiz senkron bunu gizlememeli)');
+  const upd = calls.find(x => x.cmd === 'npx' && Array.isArray(x.args) && x.args.includes('update'));
+  assert.ok(upd, 'update çağrısı oldu');
+  // Senkron adımı update başarısızlığına rağmen çalıştı: link action'lar uygulandı.
+  assert.ok(fs.lstatSync(path.join(c.agents[0].dir, 'skill-a')).isSymbolicLink(), 'claude ajanda link kuruldu');
+  assert.ok(fs.lstatSync(path.join(c.agents[1].dir, 'skill-a')).isSymbolicLink(), 'opencode ajanda link kuruldu');
+  assert.ok(fs.lstatSync(path.join(c.agents[2].dir, 'skill-a')).isSymbolicLink(), 'pi ajanda link kuruldu');
+});
+
 test('cmdApply: isimsiz apply (full update) — tüm hub dir skill\'leri yedeklenir, update isimsiz gider', async () => {
   const root = tmpdir();
   const calls = [];
