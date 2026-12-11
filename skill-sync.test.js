@@ -363,3 +363,100 @@ test('cmdApply: isimsiz apply (full update) — tüm hub dir skill\'leri yedekle
   assert.ok(upd, 'npx skills update çağrıldı');
   assert.deepEqual(upd.args, ['skills', 'update', '-g', '-y'], 'isimsiz → args\'te ek isim yok');
 });
+
+// --- Task 6: export-hub / import-hub (makinelar arası hub transferi) ---
+
+const { cmdExportHub, cmdImportHub } = require('./skill-sync.js');
+
+function mkSkill(dir, name, content) {
+  const d = path.join(dir, name);
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, 'SKILL.md'), content);
+  return d;
+}
+
+test('export+import round-trip: önizleme hiçbir şey değiştirmez, apply yedekleyip yazar (Test A)', () => {
+  const root = tmpdir();
+  const hub1 = path.join(root, 'machine1', 'hub');
+  const hub1Lock = path.join(root, 'machine1', '.skill-lock.json');
+  mkSkill(hub1, 'X', 'X-icerik'); mkSkill(hub1, 'Y', 'Y-v1');
+  fs.writeFileSync(hub1Lock, JSON.stringify({ skills: { X: { source: 'o/r', skillPath: 'skills/X/SKILL.md' } } }, null, 2));
+  const tempOut = path.join(root, 'export.tar.gz');
+
+  const ec = cmdExportHub({ hubDir: hub1, lockFile: hub1Lock, homeDir: path.join(root, 'machine1'), out: tempOut });
+  assert.equal(ec, 0);
+  assert.ok(fs.existsSync(tempOut), 'export dosyası oluştu');
+  assert.ok(!fs.existsSync(path.join(hub1, '.skill-lock-export.json')), 'geçici lock kopyası export sonrası silinmiş');
+
+  // hub2 fixture: Y farklı içerikle + X yok
+  const hub2 = path.join(root, 'machine2', 'hub');
+  const hub2Lock = path.join(root, 'machine2', '.skill-lock.json');
+  mkSkill(hub2, 'Y', 'Y-v2-farkli');
+  const yOriginal = fs.readFileSync(path.join(hub2, 'Y', 'SKILL.md'), 'utf8');
+
+  // Önizleme: hiçbir şey değişmez, sync çağrılmaz
+  let syncCalled = false;
+  const previewCode = cmdImportHub(tempOut, { apply: false, hubDir: hub2, lockFile: hub2Lock, syncImpl: () => { syncCalled = true; return 0; } });
+  assert.equal(previewCode, 0);
+  assert.equal(syncCalled, false, 'önizleme sync çağırmaz');
+  assert.ok(!fs.existsSync(path.join(hub2, 'X')), 'önizleme X\'i kopyalamaz');
+  assert.equal(fs.readFileSync(path.join(hub2, 'Y', 'SKILL.md'), 'utf8'), yOriginal, 'önizleme Y\'ye dokunmaz');
+
+  // Apply: X kopyalanır, Y yedeklenip üzerine yazılır
+  const backupDir = path.join(root, 'backup');
+  const applyCode = cmdImportHub(tempOut, { apply: true, hubDir: hub2, lockFile: hub2Lock, backupDir, syncImpl: () => 0 });
+  assert.equal(applyCode, 0);
+  assert.equal(fs.readFileSync(path.join(hub2, 'X', 'SKILL.md'), 'utf8'), 'X-icerik', 'X kopyalandı');
+  assert.equal(fs.readFileSync(path.join(hub2, 'Y', 'SKILL.md'), 'utf8'), 'Y-v1', 'Y içeriği incoming ile değişti');
+  assert.equal(fs.readFileSync(path.join(backupDir, 'hub', 'Y', 'SKILL.md'), 'utf8'), yOriginal, 'Y\'nin ORİJİNALi yedekte');
+});
+
+test('import-hub: identical skill apply sonrası yeniden yazılmaz/yedeklenmez (Test B)', () => {
+  const root = tmpdir();
+  const hub1 = path.join(root, 'm1', 'hub');
+  mkSkill(hub1, 'S', 'ayni-icerik');
+  const out = path.join(root, 'e.tar.gz');
+  assert.equal(cmdExportHub({ hubDir: hub1, lockFile: path.join(root, 'm1', 'lock-yok.json'), out }), 0);
+  const hub2 = path.join(root, 'm2', 'hub');
+  mkSkill(hub2, 'S', 'ayni-icerik');
+  const code = cmdImportHub(out, { apply: true, hubDir: hub2, lockFile: path.join(root, 'm2', 'lock.json'), backupDir: path.join(root, 'bk'), syncImpl: () => 0 });
+  assert.equal(code, 0);
+  assert.equal(fs.readFileSync(path.join(hub2, 'S', 'SKILL.md'), 'utf8'), 'ayni-icerik');
+  assert.ok(!fs.existsSync(path.join(root, 'bk', 'hub', 'S')), 'identical yedeklenmez (yeniden yazılmaz)');
+});
+
+test('import-hub: dosya yok/geçersiz → return 1 (Test C)', () => {
+  const root = tmpdir();
+  const code = cmdImportHub(path.join(root, 'yok.tar.gz'), { hubDir: path.join(root, 'hub'), lockFile: path.join(root, 'lock.json'), syncImpl: () => 0 });
+  assert.equal(code, 1);
+});
+
+test('import-hub: PROTECTED (aso) local\'de yoksa bile kopyalanmaz (Test D)', () => {
+  const root = tmpdir();
+  const hub1 = path.join(root, 'm1', 'hub');
+  mkSkill(hub1, 'aso', 'protected-icerik'); mkSkill(hub1, 'normal', 'n');
+  const out = path.join(root, 'e.tar.gz');
+  assert.equal(cmdExportHub({ hubDir: hub1, lockFile: path.join(root, 'm1', 'lock.json'), out }), 0);
+  const hub2 = path.join(root, 'm2', 'hub'); // hiç yok
+  const code = cmdImportHub(out, { apply: true, hubDir: hub2, lockFile: path.join(root, 'm2', 'lock.json'), backupDir: path.join(root, 'bk'), syncImpl: () => 0 });
+  assert.equal(code, 0);
+  assert.ok(!fs.existsSync(path.join(hub2, 'aso')), 'aso OLUŞMUZ');
+  assert.ok(fs.existsSync(path.join(hub2, 'normal', 'SKILL.md')), 'normal kopyalandı');
+});
+
+test('import-hub: lockfile merge — local lock yoksa incoming X kaydı yazılır (Test E)', () => {
+  const root = tmpdir();
+  const hub1 = path.join(root, 'm1', 'hub');
+  const hub1Lock = path.join(root, 'm1', '.skill-lock.json');
+  mkSkill(hub1, 'X', 'x');
+  fs.writeFileSync(hub1Lock, JSON.stringify({ skills: { X: { source: 'o/r', skillPath: 'skills/X/SKILL.md', commit: 'abc123' } } }, null, 2));
+  const out = path.join(root, 'e.tar.gz');
+  assert.equal(cmdExportHub({ hubDir: hub1, lockFile: hub1Lock, out }), 0);
+  const hub2 = path.join(root, 'm2', 'hub');
+  const hub2Lock = path.join(root, 'm2', 'lock.json'); // local lock YOK
+  const code = cmdImportHub(out, { apply: true, hubDir: hub2, lockFile: hub2Lock, backupDir: path.join(root, 'bk'), syncImpl: () => 0 });
+  assert.equal(code, 0);
+  const lock = JSON.parse(fs.readFileSync(hub2Lock, 'utf8'));
+  assert.ok(lock.skills && lock.skills.X, 'hub2 lock\'unda X kaydı var');
+  assert.equal(lock.skills.X.source, 'o/r');
+});

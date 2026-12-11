@@ -25,6 +25,8 @@ skill-sync --help
 | `skill-sync sync [--dry-run]` | Hub→3 ajan senkronu (eksik link, kopya→link, taşıma) |
 | `skill-sync apply [isim...]` | Güncelleme uygular: hub yedeği + `npx skills update -g -y` + otomatik senkron |
 | `skill-sync apply --bmad` | bmad reinstall (`npx bmad-method@6 install` — @6 pin; 7.x sıçraması bilinçli karar) |
+| `skill-sync export-hub [dosya]` | Hub + lock'u tar.gz olarak dışa aktar (default: `~/skill-hub-export-<tarih>.tar.gz`) |
+| `skill-sync import-hub <dosya> [--apply]` | Archive'dan hub'ı karşılaştırmalı kur — default salt-rapor; `--apply` different'i yedekleyip üzerine yazar |
 
 > Not: `check`, bmad'yi npm **latest** (şu an 7.x) ile karşılaştırır; `apply --bmad` ise **@6 pinli** — 7.x kararı verilene kadar bmad satırındaki '⬆ GÜNCELLEME VAR' beklenen/daimi durumdur.
 
@@ -55,6 +57,17 @@ npm test   # node --test skill-sync.test.js
 4. Link türü otomatik: macOS'ta normal symlink (junction yalnız Windows'ta kullanılır)
 5. `skill-sync sync --dry-run` → onay → `skill-sync sync`
 6. Skill sarmalayıcı: `cp -R skill/skill-sync ~/.agents/skills/` sonra `skill-sync sync`
+
+## Makinelar arası aktarım (Windows ↔ Mac)
+
+Makineların hub'ları bağımsızdır; skill'ler makine başına kurulur. Tek komutla transfer:
+
+1. `skill-sync export-hub` — `~/skill-hub-export-<tarih>.tar.gz` üretir (hub + lockfile).
+2. Dosyayı diğer makineye taşı (scp / usb / airdrop — size ne varsa).
+3. `skill-sync import-hub <dosya>` — **önizleme**: identical/missing/different raporu (hiçbir şey yazmaz).
+4. `skill-sync import-hub <dosya> --apply` — missing → kopyalar, different → `~/skill-sync-backup-<tarih>/hub/` altına yedekleyip üzerine yazar; lockfile merge eder; sonunda otomatik senkron (yeni hub skill'leri ajanlara linkler).
+
+> Not: import hub'ı **GREWTLİ günceller** (different üzerine yedekleyerek yazar); PROTECTED isimlere (`aso`, `ego-browser`) ve local symlink'lere dokunmaz.
 
 ## Kurallar
 
