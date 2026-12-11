@@ -186,6 +186,8 @@ function executePlan(actions, { hub, agentsByName, backupDir, log = console.log 
           break;
         default:
           failed.push(a);
+          log(`  ✗ ${a.kind} ${a.agent}/${a.name}: bilinmeyen kind`);
+          continue; // done/✓ log'una düşmesin (çift kayıt yok)
       }
       done.push(a);
       log(`  ✓ ${a.kind} ${a.agent}/${a.name}`);

@@ -210,3 +210,16 @@ test('readLock: bozuk/eksik dosyada güvenli fallback', () => {
   const bad = path.join(root, 'bad.json'); fs.writeFileSync(bad, '{ bozuk');
   assert.deepEqual(readLock(bad), { skills: {} });
 });
+
+// --- Fix round 1: default-branch çift kayıt regression testi ---
+
+test('executePlan: bilinmeyen skip-olmayan kind yalnız failed\'a düşer, done\'a değil', () => {
+  const root = tmpdir(); const c = ctx(root);
+  const { done, failed } = executePlan(
+    [{ kind: 'bogus-kind', agent: 'claude', name: 'x' }],
+    { hub: c.hub, agentsByName: c.agentsByName, backupDir: null, log: () => {} }
+  );
+  assert.equal(failed.length, 1, 'failed\'da');
+  assert.equal(done.length, 0, 'done\'da OLMAMALI (çift kayıt yok)');
+  assert.ok(!fs.existsSync(path.join(c.agents[0].dir, 'x')), 'fs tarafında değişiklik yok');
+});
