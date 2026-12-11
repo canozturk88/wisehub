@@ -269,6 +269,87 @@ function cmdSync({ dryRun = false } = {}) {
   return failed.length ? 1 : 0;
 }
 
+// --- Task 4: check komutu (GitHub API + bmad/npm sürüm kontrolü) ---
+
+function repoFromUrl(url) {
+  const m = /github\.com[/:]([^/]+)\/([^/.#]+)/.exec(url || '');
+  return m ? { owner: m[1], repo: m[2] } : null;
+}
+
+async function checkUpstream(lockSkills, fetchImpl = fetch) {
+  const out = [];
+  for (const [name, e] of Object.entries(lockSkills)) {
+    const rp = repoFromUrl(e.sourceUrl);
+    if (!rp) { out.push({ name, source: e.source, error: 'sourceUrl yok/çözülemedi' }); continue; }
+    const rel = (e.skillPath || '').split('/').slice(0, -1).join('/'); // ".../SKILL.md" → dizin
+    const q = rel ? `&path=${encodeURIComponent(rel + '/')}` : '';
+    const url = `https://api.github.com/repos/${rp.owner}/${rp.repo}/commits?per_page=1${q}`;
+    try {
+      const res = await fetchImpl(url);
+      if (res.status === 403 || res.status === 429) { out.push({ name, source: e.source, error: `GitHub API limit (${res.status})` }); continue; }
+      if (!res.ok) { out.push({ name, source: e.source, error: `HTTP ${res.status}` }); continue; }
+      const data = await res.json();
+      const latest = Array.isArray(data) && data[0];
+      if (!latest) { out.push({ name, source: e.source, note: 'upstream yolda commit yok' }); continue; }
+      const when = latest.commit && latest.commit.committer && latest.commit.committer.date;
+      let outdated = false;
+      if (e.commit && latest.sha !== e.commit) outdated = true;
+      else if (when && e.updatedAt && new Date(when) > new Date(e.updatedAt)) outdated = true;
+      out.push({ name, source: e.source, outdated, localUpdatedAt: e.updatedAt, upstreamDate: when, upstreamSha: latest.sha });
+    } catch (err) {
+      out.push({ name, source: e.source, error: String((err && err.message) || err) });
+    }
+  }
+  return out;
+}
+
+function parseBmadManifest(text) {
+  const v = /installation:\s*\n\s+version:\s*([\w.\-]+)/.exec(text);
+  const u = /lastUpdated:\s*([\dT:.\-Z]+)/.exec(text);
+  return v ? { version: v[1], lastUpdated: u ? u[1] : null } : null;
+}
+
+function checkBmad({ manifestPath = P.bmadManifest, runImpl } = {}) {
+  if (!runImpl) {
+    const { spawnSync } = require('child_process');
+    runImpl = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8', shell: process.platform === 'win32' });
+  }
+  let local = null;
+  try { local = parseBmadManifest(fs.readFileSync(manifestPath, 'utf8')); } catch {}
+  let latest = null, npmError = null;
+  try {
+    const r = runImpl('npm', ['view', 'bmad-method', 'version']);
+    latest = ((r.stdout || '').trim() || null);
+    if (r && r.status !== 0) npmError = `npm view exit ${r.status}`;
+  } catch (e) { npmError = String((e && e.message) || e); }
+  return {
+    local: local ? local.version : null,
+    lastUpdated: local ? local.lastUpdated : null,
+    latest, npmError,
+    outdated: !!(local && latest && local.version !== latest),
+  };
+}
+
+async function cmdCheck() {
+  const lock = readLock(P.lockFile);
+  const hubScan = scanDir(P.hub);
+  console.log('=== skill-sync check (salt-rapor) ===\n');
+  const results = await checkUpstream(lock.skills || {});
+  const outdated = results.filter(r => r.outdated);
+  const errored = results.filter(r => r.error);
+  console.log(`Lock'lu skill'ler: ${results.length} · güncel değil: ${outdated.length} · check edilemedi: ${errored.length}`);
+  for (const r of outdated) console.log(`  ⬆ ${r.name} (${r.source}) — yerel: ${r.localUpdatedAt} · upstream: ${r.upstreamDate}`);
+  for (const r of errored) console.log(`  ⚠ ${r.name}: ${r.error}`);
+  const lockNames = new Set(Object.keys(lock.skills || {}));
+  const noSource = [...hubScan.keys()].filter(n => !lockNames.has(n) && !PROTECTED.has(n));
+  if (noSource.length) console.log(`\nKaynak kaydı yok (manuel güncelleme): ${noSource.join(', ')}`);
+  const b = checkBmad({});
+  console.log(`\nbmad: yerel ${b.local || 'bilinmiyor'}${b.lastUpdated ? ` (${b.lastUpdated.slice(0, 10)})` : ''} · npm latest ${b.latest || (b.npmError ? `? (${b.npmError})` : '?')}${b.outdated ? ' ⬆ GÜNCELLEME VAR' : ''}`);
+  if (outdated.length) console.log(`\nUygulamak için: skill-sync apply ${outdated.map(r => r.name).join(' ')}`);
+  if (b.outdated) console.log(`bmad güncellemesi için: skill-sync apply --bmad`);
+  return 0;
+}
+
 const HELP = `skill-sync — hub → ajan skill senkronu + güncelleme kontrolü
 
 Kullanım:
@@ -277,7 +358,7 @@ Kullanım:
   skill-sync apply [--bmad] [isim...] Onaylanan güncellemeleri uygula + senkronla
   skill-sync sync [--dry-run]        Hub→3 ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)`;
 
-function main(argv) {
+async function main(argv) {
   const cmd = argv[0];
   const flags = {};
   const rest = [];
@@ -285,7 +366,7 @@ function main(argv) {
   switch (cmd) {
     case 'report': return cmdReport({ mdPath: rest.length ? rest[0] : null });
     case 'sync': return cmdSync({ dryRun: !!flags['dry-run'] });
-    case 'check': console.log('check Task 4\'te'); return 0;
+    case 'check': return cmdCheck();
     case 'apply': console.log('apply Task 5\'te'); return 0;
     case undefined: case '-h': case '--help': case 'help':
       console.log(HELP); return 0;
@@ -295,8 +376,9 @@ function main(argv) {
 }
 
 module.exports = { HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD, scanDir, dirHash, isEmptyDir, makeLink, planSync,
-  executePlan, readLock, collectState, defaultBackupDir, cmdReport, cmdSync, main };
+  executePlan, readLock, collectState, defaultBackupDir, cmdReport, cmdSync,
+  repoFromUrl, checkUpstream, parseBmadManifest, checkBmad, cmdCheck, main };
 
 if (require.main === module) {
-  process.exitCode = main(process.argv.slice(2));
+  main(process.argv.slice(2)).then(code => { process.exitCode = code ?? 0; });
 }

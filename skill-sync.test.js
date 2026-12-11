@@ -223,3 +223,50 @@ test('executePlan: bilinmeyen skip-olmayan kind yalnız failed\'a düşer, done\
   assert.equal(done.length, 0, 'done\'da OLMAMALI (çift kayıt yok)');
   assert.ok(!fs.existsSync(path.join(c.agents[0].dir, 'x')), 'fs tarafında değişiklik yok');
 });
+
+// --- Task 4: check komutu (GitHub API + bmad) ---
+
+const { repoFromUrl, checkUpstream, parseBmadManifest, checkBmad } = require('./skill-sync.js');
+
+test('repoFromUrl: GitHub URL\'den owner/repo çıkarır', () => {
+  assert.deepEqual(repoFromUrl('https://github.com/vercel-labs/agent-browser.git'), { owner: 'vercel-labs', repo: 'agent-browser' });
+  assert.deepEqual(repoFromUrl('https://github.com/expo/skills'), { owner: 'expo', repo: 'skills' });
+  assert.equal(repoFromUrl('https://example.com/x'), null);
+});
+
+test('checkUpstream: tarih karşılaştırması + pinned commit + hata yolları', async () => {
+  const fakeFetch = async (url) => {
+    if (url.includes('limit-test')) return { status: 403, ok: false };
+    return {
+      status: 200, ok: true,
+      json: async () => [{ sha: 'deadbeef', commit: { committer: { date: '2026-12-10T00:00:00Z' } } }],
+    };
+  };
+  const lockSkills = {
+    'guncel-skill': { source: 'o/r1', skillPath: 'skills/guncel-skill/SKILL.md', updatedAt: '2026-12-11T00:00:00Z', sourceUrl: 'https://github.com/o/r1.git' },
+    'eski-skill': { source: 'o/r2', skillPath: 'skills/eski-skill/SKILL.md', updatedAt: '2026-12-01T00:00:00Z', sourceUrl: 'https://github.com/o/r2.git' },
+    'pinned': { source: 'o/r3', commit: 'f2aa3c6', skillPath: 'skills/pinned/SKILL.md', updatedAt: '2026-12-09T00:00:00Z', sourceUrl: 'https://github.com/o/r3.git' },
+    'limitli': { source: 'o/r4', skillPath: 'skills/limitli/SKILL.md', updatedAt: '2026-12-01T00:00:00Z', sourceUrl: 'https://github.com/limit-test/r4.git' },
+  };
+  const res = await checkUpstream(lockSkills, fakeFetch);
+  const by = Object.fromEntries(res.map(r => [r.name, r]));
+  assert.equal(by['guncel-skill'].outdated, false);
+  assert.equal(by['eski-skill'].outdated, true);
+  assert.equal(by['pinned'].outdated, true, 'SHA farklı → outdated');
+  assert.ok(by['limitli'].error, '403 → error kaydı');
+});
+
+test('parseBmadManifest: installation.version ve lastUpdated çıkarır', () => {
+  const txt = fs.readFileSync(path.join(__dirname, 'fixtures', 'manifest.yaml'), 'utf8');
+  const r = parseBmadManifest(txt);
+  assert.equal(r.version, '6.12.4');
+  assert.ok(r.lastUpdated);
+});
+
+test('checkBmad: yerel vs npm latest karşılaştırması (fake runImpl)', () => {
+  const fakeRun = (cmd, args) => ({ status: 0, stdout: '6.13.0\n' });
+  const r = checkBmad({ manifestPath: path.join(__dirname, 'fixtures', 'manifest.yaml'), runImpl: fakeRun });
+  assert.equal(r.local, '6.12.4');
+  assert.equal(r.latest, '6.13.0');
+  assert.equal(r.outdated, true);
+});
