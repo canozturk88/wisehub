@@ -19,7 +19,8 @@ const AGENTS = [
   { name: 'pi', dir: path.join(HOME, '.pi', 'agent', 'skills') },
 ];
 const PROTECTED = new Set(['aso', 'ego-browser']);
-const BMAD_UPDATE_CMD = 'npx bmad-method@latest install';
+// @6 pin: 7.x'e sıçrama bilinçli karar (kullanıcı, 2026-12-11)
+const BMAD_UPDATE_CMD = 'npx bmad-method@6 install';
 
 function scanDir(dir) {
   const map = new Map();
@@ -353,7 +354,7 @@ async function cmdCheck() {
 // --- Task 5: apply komutu (hub yedeği + skills update + bmad reinstall + otomatik senkron) ---
 
 function shellSplit(cmd) {
-  // Basit split (tırnak içermeyen komutlar için): "npx bmad-method@latest install" → ['npx','bmad-method@latest','install']
+  // Basit split (tırnak içermeyen komutlar için): "npx bmad-method@6 install" → ['npx','bmad-method@6','install']
   return cmd.trim().split(/\s+/);
 }
 
@@ -365,12 +366,22 @@ async function cmdApply(names, flags, deps = {}) {
   const collect = deps.collectStateImpl || collectState;
   const backupDir = deps.backupDir !== undefined ? deps.backupDir : defaultBackupDir();
   console.log('=== skill-sync apply ===');
-  // 1) Hub yedeği (güncellenecek skill'ler)
-  if (backupDir && names.length) {
+  // 1) Hub yedeği (güncellenecek skill'ler; isimsiz apply = full update → TÜM hub yedeklenir)
+  if (backupDir) {
     const st0 = collect();
     const hub0 = st0.hub || P.hub; // test enjeksiyonu: fake state kendi hub yolunu taşır
-    for (const n of names) {
-      if (st0.hubScan.has(n) && fs.existsSync(path.join(hub0, n))) {
+    if (names.length) {
+      for (const n of names) {
+        if (st0.hubScan.has(n) && fs.existsSync(path.join(hub0, n))) {
+          fs.cpSync(path.join(hub0, n), path.join(backupDir, 'hub', n), { recursive: true });
+          console.log(`  yedek: hub/${n}`);
+        }
+      }
+    } else {
+      console.log('Full update — tüm hub yedekleniyor');
+      for (const [n, e] of st0.hubScan) {
+        // Yalnız dir girdileri; symlink'lerin hedefleri zaten başka yerde (yedeklenmez).
+        if (e.type !== 'dir' || !fs.existsSync(path.join(hub0, n))) continue;
         fs.cpSync(path.join(hub0, n), path.join(backupDir, 'hub', n), { recursive: true });
         console.log(`  yedek: hub/${n}`);
       }

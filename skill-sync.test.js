@@ -302,6 +302,25 @@ test('cmdApply --bmad: BMAD_UPDATE_CMD çalıştırılır', async () => {
   const fakeCollect = () => ({ ...ctx(root), hubScan: scanDir(path.join(root, 'hub')) });
   const code = await cmdApply([], { bmad: true }, { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: null });
   assert.equal(code, 0);
-  assert.ok(calls.some(x => x.cmd === 'npx' && Array.isArray(x.args) && x.args.some(a => String(a).includes('bmad-method'))),
-    'bmad update komutu parçalanıp çalıştırıldı');
+  const bmad = calls.find(x => x.cmd === 'npx' && Array.isArray(x.args) && x.args.some(a => String(a).includes('bmad-method')));
+  assert.ok(bmad, 'bmad update komutu parçalanıp çalıştırıldı');
+  assert.ok(bmad.args.includes('bmad-method@6'), '@6 pin spawn edilen args\'te');
+});
+
+test('cmdApply: isimsiz apply (full update) — tüm hub dir skill\'leri yedeklenir, update isimsiz gider', async () => {
+  const root = tmpdir();
+  const calls = [];
+  const fakeSpawn = (cmd, args, opts) => { calls.push({ cmd, args }); return { status: 0, stdout: '', stderr: '' }; };
+  const c = ctx(root);
+  fs.mkdirSync(path.join(c.hub, 'skill-x')); fs.writeFileSync(path.join(c.hub, 'skill-x', 'SKILL.md'), 'X');
+  fs.mkdirSync(path.join(c.hub, 'skill-y')); fs.writeFileSync(path.join(c.hub, 'skill-y', 'SKILL.md'), 'Y');
+  const fakeCollect = () => ({ ...ctx(root), hubScan: scanDir(path.join(root, 'hub')) });
+  const deps = { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: path.join(root, 'backup') };
+  const code = await cmdApply([], {}, deps);
+  assert.equal(code, 0);
+  assert.equal(fs.readFileSync(path.join(deps.backupDir, 'hub', 'skill-x', 'SKILL.md'), 'utf8'), 'X', 'skill-x içeriğiyle yedeklendi');
+  assert.ok(fs.existsSync(path.join(deps.backupDir, 'hub', 'skill-y', 'SKILL.md')), 'skill-y yedeklendi');
+  const upd = calls.find(x => x.cmd === 'npx' && Array.isArray(x.args) && x.args.includes('update'));
+  assert.ok(upd, 'npx skills update çağrıldı');
+  assert.deepEqual(upd.args, ['skills', 'update', '-g', '-y'], 'isimsiz → args\'te ek isim yok');
 });
