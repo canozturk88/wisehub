@@ -270,3 +270,38 @@ test('checkBmad: yerel vs npm latest karşılaştırması (fake runImpl)', () =>
   assert.equal(r.latest, '6.13.0');
   assert.equal(r.outdated, true);
 });
+
+// --- Task 5: apply komutu ---
+
+const { cmdApply } = require('./skill-sync.js');
+
+test('cmdApply: isimleri skills update\'e geçirir, hub\'ı yedekler, kod 0 döner', async () => {
+  const root = tmpdir();
+  const calls = [];
+  const fakeSpawn = (cmd, args, opts) => { calls.push({ cmd, args }); return { status: 0, stdout: '', stderr: '' }; };
+  const c = ctx(root); // Task 3'teki ctx(): {hub, agents, agentsByName}
+  fs.mkdirSync(path.join(c.hub, 'skill-a')); fs.writeFileSync(path.join(c.hub, 'skill-a', 'SKILL.md'), 'A');
+  // Çakışma çözümü: ctx() hubScan döner değil; fake, hub'ı ÇAĞRI ANINDA tarasın
+  // (skill-a içeriği bu çağrıdan önce oluşturuldu → hubScan'de görünür).
+  const fakeCollect = () => ({ ...ctx(root), hubScan: scanDir(path.join(root, 'hub')) });
+  const deps = { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: path.join(root, 'backup') };
+  const code = await cmdApply(['skill-a'], {}, deps);
+  assert.equal(code, 0);
+  const upd = calls.find(x => x.cmd === 'npx' && Array.isArray(x.args) && x.args.includes('update'));
+  assert.ok(upd, 'npx skills update çağrıldı');
+  assert.ok(upd.args.includes('skill-a'), 'isim filtresi iletildi');
+  assert.ok(upd.args.includes('-g') && upd.args.includes('-y'));
+  assert.ok(fs.existsSync(path.join(deps.backupDir, 'hub', 'skill-a')), 'hub yedeği alındı');
+});
+
+test('cmdApply --bmad: BMAD_UPDATE_CMD çalıştırılır', async () => {
+  const root = tmpdir();
+  const calls = [];
+  const fakeSpawn = (cmd, args, opts) => { calls.push({ cmd, args }); return { status: 0 }; };
+  const c = ctx(root);
+  const fakeCollect = () => ({ ...ctx(root), hubScan: scanDir(path.join(root, 'hub')) });
+  const code = await cmdApply([], { bmad: true }, { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: null });
+  assert.equal(code, 0);
+  assert.ok(calls.some(x => x.cmd === 'npx' && Array.isArray(x.args) && x.args.some(a => String(a).includes('bmad-method'))),
+    'bmad update komutu parçalanıp çalıştırıldı');
+});

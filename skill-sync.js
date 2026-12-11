@@ -206,7 +206,7 @@ function defaultBackupDir() {
 function collectState() {
   const hubScan = scanDir(P.hub);
   const agents = AGENTS.map(a => ({ name: a.name, dir: a.dir, scan: scanDir(a.dir) }));
-  return { hubScan, agents, agentsByName: Object.fromEntries(agents.map(a => [a.name, a.dir])) };
+  return { hub: P.hub, hubScan, agents, agentsByName: Object.fromEntries(agents.map(a => [a.name, a.dir])) };
 }
 
 function cmdReport({ mdPath } = {}) {
@@ -350,6 +350,60 @@ async function cmdCheck() {
   return 0;
 }
 
+// --- Task 5: apply komutu (hub yedeği + skills update + bmad reinstall + otomatik senkron) ---
+
+function shellSplit(cmd) {
+  // Basit split (tırnak içermeyen komutlar için): "npx bmad-method@latest install" → ['npx','bmad-method@latest','install']
+  return cmd.trim().split(/\s+/);
+}
+
+async function cmdApply(names, flags, deps = {}) {
+  const spawnImpl = deps.spawnImpl || ((cmd, args, opts) => {
+    const { spawnSync } = require('child_process');
+    return spawnSync(cmd, args || [], { stdio: 'inherit', shell: process.platform === 'win32', ...opts });
+  });
+  const collect = deps.collectStateImpl || collectState;
+  const backupDir = deps.backupDir !== undefined ? deps.backupDir : defaultBackupDir();
+  console.log('=== skill-sync apply ===');
+  // 1) Hub yedeği (güncellenecek skill'ler)
+  if (backupDir && names.length) {
+    const st0 = collect();
+    const hub0 = st0.hub || P.hub; // test enjeksiyonu: fake state kendi hub yolunu taşır
+    for (const n of names) {
+      if (st0.hubScan.has(n) && fs.existsSync(path.join(hub0, n))) {
+        fs.cpSync(path.join(hub0, n), path.join(backupDir, 'hub', n), { recursive: true });
+        console.log(`  yedek: hub/${n}`);
+      }
+    }
+  }
+  // 2) skills CLI update
+  const args = ['skills', 'update', '-g', '-y'];
+  if (names.length) args.push(...names);
+  console.log(`\n$ npx ${args.join(' ')}`);
+  const r1 = spawnImpl('npx', args, { stdio: 'inherit' });
+  if (r1 && r1.status !== 0) console.error(`skills update exit ${r1.status} — senkron adımı yine çalışacak`);
+  // 3) bmad güncellemesi (yalnız --bmad ile; kullanıcı apply'ı elle çalıştırdı = onay)
+  if (flags.bmad) {
+    console.log(`\n$ ${BMAD_UPDATE_CMD} (installer soruları ekrana gelir; önceki cevaplar hatırlanır)`);
+    const parts = shellSplit(BMAD_UPDATE_CMD);
+    const r2 = spawnImpl(parts[0], parts.slice(1), { stdio: 'inherit' });
+    if (r2 && r2.status !== 0) console.error(`bmad update exit ${r2.status}`);
+  }
+  // 4) Otomatik senkron (güncelleme sonrası dosya/link değişimlerini yakala)
+  console.log('\n--- senkron adımı ---');
+  const state = collect();
+  const hub = state.hub || P.hub;
+  const { actions } = planSync({ hub, agents: state.agents, hubScan: state.hubScan });
+  const mutating = actions.filter(a => !a.kind.startsWith('skip'));
+  if (mutating.length) {
+    const { failed } = executePlan(actions, { hub, agentsByName: state.agentsByName, backupDir, log: (m) => console.log(m) });
+    console.log(`Senkron: ${failed.length ? failed.length + ' başarısız' : 'tamam'} ✓`);
+    return failed.length ? 1 : 0;
+  }
+  console.log('Senkron: değişiklik yok ✓');
+  return 0;
+}
+
 const HELP = `skill-sync — hub → ajan skill senkronu + güncelleme kontrolü
 
 Kullanım:
@@ -367,7 +421,7 @@ async function main(argv) {
     case 'report': return cmdReport({ mdPath: rest.length ? rest[0] : null });
     case 'sync': return cmdSync({ dryRun: !!flags['dry-run'] });
     case 'check': return cmdCheck();
-    case 'apply': console.log('apply Task 5\'te'); return 0;
+    case 'apply': return cmdApply(rest, flags);
     case undefined: case '-h': case '--help': case 'help':
       console.log(HELP); return 0;
     default:
@@ -377,7 +431,7 @@ async function main(argv) {
 
 module.exports = { HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD, scanDir, dirHash, isEmptyDir, makeLink, planSync,
   executePlan, readLock, collectState, defaultBackupDir, cmdReport, cmdSync,
-  repoFromUrl, checkUpstream, parseBmadManifest, checkBmad, cmdCheck, main };
+  repoFromUrl, checkUpstream, parseBmadManifest, checkBmad, cmdCheck, cmdApply, main };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then(code => { process.exitCode = code ?? 0; });
