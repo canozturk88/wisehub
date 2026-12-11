@@ -94,6 +94,10 @@ function planSync({ hub, agents, hubScan }) {
   for (const agent of agentOrder) {
     for (const [name, e] of agent.scan) {
       if (e.type !== 'dir' || PROTECTED.has(name) || hubNames.has(name)) continue;
+      // Boş klasör kanonik kayıt edilmez: hub'da yoksa wanted kümesine girip
+      // diğer ajanlarda dangling junction/symlink üretirdi. (Boş kanonik yine
+      // remove-empty alır — dizin işleme geçişi değişmediği için etkilenmez.)
+      if (isEmptyDir(path.join(agent.dir, name))) continue;
       if (!canonical.has(name)) canonical.set(name, { agent: agent.name, dir: path.join(agent.dir, name) });
     }
   }

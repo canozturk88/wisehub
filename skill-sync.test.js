@@ -145,6 +145,26 @@ test('planSync: PROTECTED atlanır, boş klasör remove-empty, PROTECTED ölü s
   assert.ok(!actions.some(a => a.kind === 'fix-broken' && a.name === 'ego-browser'), 'PROTECTED ölü symlinke de dokunmaz');
 });
 
+// --- Fix round 2: boş kanonik dizin dangling link regression testi (gerçek dry-run bulgusu) ---
+
+test('planSync: boş kanonik dizin link/move/convert adayı olmaz, yalnız remove-empty', () => {
+  const root = tmpdir();
+  const hub = path.join(root, 'hub'); fs.mkdirSync(hub);
+  fs.mkdirSync(path.join(hub, 'skill-a')); fs.writeFileSync(path.join(hub, 'skill-a', 'SKILL.md'), 'A');
+  const c = mkAgent(root, 'claude', { 'empty-canon': 'empty' }); // hub'da YOK, claude'da BOŞ
+  const o = mkAgent(root, 'opencode', {});
+  const p = mkAgent(root, 'pi', {});
+  const { actions } = planSync({ hub, agents: [c, o, p], hubScan: scanDir(hub) });
+  // (a) boş dizin yine remove-empty olarak ele alınır (dizin işleme geçişi değişmez)
+  assert.ok(actions.some(a => a.kind === 'remove-empty' && a.agent === 'claude' && a.name === 'empty-canon'));
+  // (b) empty-canon için link/move/convert YOK (hub'da yok → dangling junction/symlink üretirdi)
+  assert.ok(!actions.some(a => a.name === 'empty-canon' && ['link', 'move', 'convert'].includes(a.kind)),
+    'boş kanonik hiçbir ajanda link/move/convert üretmemeli');
+  // (c) hub'daki normal skill üç ajanda da link (regression)
+  const links = actions.filter(a => a.kind === 'link').map(a => `${a.agent}:${a.name}`).sort();
+  assert.deepEqual(links, ['claude:skill-a', 'opencode:skill-a', 'pi:skill-a']);
+});
+
 // --- Task 3: executePlan + readLock ---
 
 const { executePlan, readLock } = require('./skill-sync.js');
