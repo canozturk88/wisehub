@@ -324,7 +324,7 @@ test('cmdApply --bmad: BMAD_UPDATE_CMD çalıştırılır', async () => {
   assert.equal(code, 0);
   const bmad = calls.find(x => x.cmd === 'npx' && Array.isArray(x.args) && x.args.some(a => String(a).includes('bmad-method')));
   assert.ok(bmad, 'bmad update komutu parçalanıp çalıştırıldı');
-  assert.ok(bmad.args.includes('bmad-method@6'), '@6 pin spawn edilen args\'te');
+  assert.ok(bmad.args.includes('bmad-method@latest'), '@latest pin spawn edilen args\'te');
 });
 
 // --- Final review fix: apply exit-code yayılımı (spec "Hata yönetimi": CLI başarısız → çıkış kodu 1) ---

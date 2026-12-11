@@ -24,11 +24,11 @@ skill-sync --help
 | `skill-sync check` | Salt-rapor güncelleme kontrolü (GitHub API tarih/SHA + bmad npm sürümü) |
 | `skill-sync sync [--dry-run]` | Hub→3 ajan senkronu (eksik link, kopya→link, taşıma) |
 | `skill-sync apply [isim...]` | Güncelleme uygular: hub yedeği + `npx skills update -g -y` + otomatik senkron |
-| `skill-sync apply --bmad` | bmad reinstall (`npx bmad-method@6 install` — @6 pin; 7.x sıçraması bilinçli karar) |
+| `skill-sync apply --bmad` | bmad reinstall (`npx bmad-method@latest install` — 7.x'e geçildi, 2026-12-11) |
 | `skill-sync export-hub [dosya]` | Hub + lock'u tar.gz olarak dışa aktar (default: `~/skill-hub-export-<tarih>.tar.gz`) |
 | `skill-sync import-hub <dosya> [--apply]` | Archive'dan hub'ı karşılaştırmalı kur — default salt-rapor; `--apply` different'i yedekleyip üzerine yazar |
 
-> Not: `check`, bmad'yi npm **latest** (şu an 7.x) ile karşılaştırır; `apply --bmad` ise **@6 pinli** — 7.x kararı verilene kadar bmad satırındaki '⬆ GÜNCELLEME VAR' beklenen/daimi durumdur.
+> Not: `check` ile `apply --bmad` artık aynı hedefte: npm **latest** (7.x — geçiş 2026-12-11).
 
 ## Skill sarmalayıcı
 

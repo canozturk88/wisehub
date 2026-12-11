@@ -19,8 +19,8 @@ const AGENTS = [
   { name: 'pi', dir: path.join(HOME, '.pi', 'agent', 'skills') },
 ];
 const PROTECTED = new Set(['aso', 'ego-browser']);
-// @6 pin: 7.x'e sıçrama bilinçli karar (kullanıcı, 2026-12-11)
-const BMAD_UPDATE_CMD = 'npx bmad-method@6 install';
+// @latest pin: kullanıcı kararı — 7.x'e geçiş (2026-12-11)
+const BMAD_UPDATE_CMD = 'npx bmad-method@latest install';
 
 function scanDir(dir) {
   const map = new Map();
@@ -358,7 +358,7 @@ async function cmdCheck() {
 // --- Task 5: apply komutu (hub yedeği + skills update + bmad reinstall + otomatik senkron) ---
 
 function shellSplit(cmd) {
-  // Basit split (tırnak içermeyen komutlar için): "npx bmad-method@6 install" → ['npx','bmad-method@6','install']
+  // Basit split (tırnak içermeyen komutlar için): "npx bmad-method@latest install" → ['npx','bmad-method@latest','install']
   return cmd.trim().split(/\s+/);
 }
 

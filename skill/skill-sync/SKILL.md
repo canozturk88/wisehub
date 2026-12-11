@@ -15,7 +15,7 @@ description: Üç coding ajanın (Claude Code, opencode, pi) skill hub'ını sen
 | `skill-sync check` | Salt-rapor güncelleme kontrolü (GitHub API + npm) | "Güncel mi?" sorusunda |
 | `skill-sync sync` | Hub→3 ajan senkronu (eksik link, kopya→link) | Senkron bozulduğunda |
 | `skill-sync apply [isim...]` | Güncellemeleri UYGULAR | **Yalnız kullanıcı onayıyla** |
-| `skill-sync apply --bmad` | bmad reinstall (`@6` pin) | **Yalnız kullanıcı onayıyla** |
+| `skill-sync apply --bmad` | bmad reinstall (`@latest` pin — 7.x) | **Yalnız kullanıcı onayıyla** |
 
 ## Kurallar
 
