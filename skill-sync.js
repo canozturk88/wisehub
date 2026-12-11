@@ -47,10 +47,12 @@ function dirHash(dir) {
     for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) { h.update(e.name + '/'); walk(p); }
-      else if (e.isFile()) { h.update(e.name); try { h.update(fs.readFileSync(p)); } catch {} }
+      else if (e.isFile()) { h.update(e.name); h.update(fs.readFileSync(p)); }
     }
   };
-  try { walk(dir); } catch {}
+  // Hata yutulmaz: olmayan/eşgüzensüz dizinde throw eder (DRIFT tespiti için gerekli sinyal).
+  // Çağıranlar (planSync/cmdReport) dirHash'ı yalnız scanDir'ın doğruladığı dizinler için çağırır.
+  walk(dir);
   return h.digest('hex').slice(0, 12);
 }
 
@@ -63,9 +65,17 @@ function makeLink(target, linkPath) {
     if (process.platform === 'win32') return fs.symlinkSync(target, linkPath, 'junction') || 'junction';
     fs.symlinkSync(target, linkPath);
     return 'symlink';
-  } catch {
-    fs.cpSync(target, linkPath, { recursive: true });
-    return 'copy';
+  } catch (err) {
+    // Mevcut hedef ASLA üzerine yazılmaz: EEXIST veya yol zaten varsa hata yay
+    // (cpSync fallback'i symlink hedefi çözüp hub'ın üzerine yazabilir).
+    if (err && err.code === 'EEXIST') throw err;
+    if (fs.existsSync(linkPath)) throw err;
+    // Yalnız symlink/junction desteklenmeyen ortamlarda kopyala-geri-düş.
+    if (err && ['EPERM', 'EACCES', 'ENOTSUP', 'ENOSYS'].includes(err.code)) {
+      fs.cpSync(target, linkPath, { recursive: true });
+      return 'copy';
+    }
+    throw err;
   }
 }
 

@@ -51,3 +51,28 @@ test('makeLink: hedefe ulaşılabilir link/kopya oluşturur', () => {
   assert.ok(['junction', 'symlink', 'copy'].includes(how));
   assert.equal(fs.readFileSync(path.join(linkPath, 'SKILL.md'), 'utf8'), 'v');
 });
+
+// --- Review round 1: odaklı regression testleri ---
+
+test('dirHash: olmayan dizinde hata fırlatır (sessiz yutma yok)', () => {
+  const root = tmpdir();
+  assert.throws(() => dirHash(path.join(root, 'yok')), { code: 'ENOENT' });
+});
+
+test('makeLink: linkPath zaten gerçek dizinse throw eder ve mevcut içeriği bozmaz', () => {
+  const root = tmpdir();
+  const src = path.join(root, 'src'); fs.mkdirSync(src); fs.writeFileSync(path.join(src, 'SKILL.md'), 'yeni');
+  const linkPath = path.join(root, 'mevcut'); fs.mkdirSync(linkPath); fs.writeFileSync(path.join(linkPath, 'SKILL.md'), 'eski');
+  assert.throws(() => makeLink(src, linkPath));
+  assert.equal(fs.readFileSync(path.join(linkPath, 'SKILL.md'), 'utf8'), 'eski');
+});
+
+test('makeLink: linkPath zaten junction/symlink ise throw eder ve hedefi bozmaz', () => {
+  const root = tmpdir();
+  const origin = path.join(root, 'origin'); fs.mkdirSync(origin); fs.writeFileSync(path.join(origin, 'SKILL.md'), 'orijinal');
+  const src = path.join(root, 'src'); fs.mkdirSync(src); fs.writeFileSync(path.join(src, 'SKILL.md'), 'yeni');
+  const linkPath = path.join(root, 'baglanti');
+  fs.symlinkSync(origin, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(() => makeLink(src, linkPath));
+  assert.equal(fs.readFileSync(path.join(origin, 'SKILL.md'), 'utf8'), 'orijinal');
+});
