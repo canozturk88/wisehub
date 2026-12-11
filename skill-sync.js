@@ -79,8 +79,6 @@ function makeLink(target, linkPath) {
   }
 }
 
-// --- komutlar Task 2-5'te eklenecek ---
-
 function planSync({ hub, agents, hubScan }) {
   const actions = [];
   const drift = [];
@@ -144,8 +142,159 @@ function planSync({ hub, agents, hubScan }) {
   return { actions, drift };
 }
 
-module.exports = { HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD, scanDir, dirHash, isEmptyDir, makeLink, planSync };
+// --- Task 3: executePlan + komutlar (check/apply Task 4-5'te) ---
+
+function readLock(lockPath) {
+  try { return JSON.parse(fs.readFileSync(lockPath, 'utf8')); } catch { return { skills: {} }; }
+}
+
+const ACTION_ORDER = { move: 0, 'remove-empty': 1, convert: 2, 'fix-broken': 3, link: 4 };
+
+function executePlan(actions, { hub, agentsByName, backupDir, log = console.log }) {
+  const done = [], failed = [];
+  const sorted = [...actions].sort((a, b) => (ACTION_ORDER[a.kind] ?? 9) - (ACTION_ORDER[b.kind] ?? 9));
+  for (const a of sorted) {
+    if (a.kind.startsWith('skip')) continue; // yalnız rapor
+    const agentDir = agentsByName[a.agent];
+    if (!agentDir) { failed.push(a); continue; }
+    const srcPath = path.join(agentDir, a.name);
+    const hubPath = path.join(hub, a.name);
+    try {
+      if (backupDir && (a.kind === 'move' || a.kind === 'convert' || a.kind === 'fix-broken')) {
+        if (fs.existsSync(srcPath)) fs.cpSync(srcPath, path.join(backupDir, a.agent, a.name), { recursive: true });
+      }
+      switch (a.kind) {
+        case 'move':
+          fs.mkdirSync(path.dirname(hubPath), { recursive: true });
+          fs.renameSync(srcPath, hubPath);
+          makeLink(hubPath, srcPath);
+          break;
+        case 'convert':
+          fs.rmSync(srcPath, { recursive: true, force: true });
+          makeLink(a.target || hubPath, srcPath);
+          break;
+        case 'fix-broken':
+          fs.rmSync(srcPath, { force: true });
+          makeLink(a.target || hubPath, srcPath);
+          break;
+        case 'link':
+          fs.mkdirSync(agentDir, { recursive: true });
+          makeLink(a.target || hubPath, srcPath);
+          break;
+        case 'remove-empty':
+          fs.rmSync(srcPath, { recursive: true, force: true });
+          break;
+        default:
+          failed.push(a);
+      }
+      done.push(a);
+      log(`  ✓ ${a.kind} ${a.agent}/${a.name}`);
+    } catch (e) {
+      failed.push(a);
+      log(`  ✗ ${a.kind} ${a.agent}/${a.name}: ${e.message}`);
+    }
+  }
+  return { done, failed };
+}
+
+function defaultBackupDir() {
+  return path.join(HOME, `skill-sync-backup-${new Date().toISOString().slice(0, 10)}`);
+}
+
+function collectState() {
+  const hubScan = scanDir(P.hub);
+  const agents = AGENTS.map(a => ({ name: a.name, dir: a.dir, scan: scanDir(a.dir) }));
+  return { hubScan, agents, agentsByName: Object.fromEntries(agents.map(a => [a.name, a.dir])) };
+}
+
+function cmdReport({ mdPath } = {}) {
+  const { hubScan, agents } = collectState();
+  const names = new Set([...hubScan.keys(), ...agents.flatMap(a => [...a.scan.keys()])]);
+  const rows = [], findings = { drift: [], orphanHub: [], agentOnly: [], brokenSymlink: [] };
+  for (const n of [...names].sort()) {
+    const inAny = agents.some(a => a.scan.has(n));
+    const cells = {};
+    for (const a of agents) {
+      const e = a.scan.get(n);
+      if (!e) { cells[a.name] = '—'; continue; }
+      if (e.type === 'symlink') cells[a.name] = e.alive ? '🔗' : '💀';
+      else if (hubScan.has(n) && hubScan.get(n).type === 'dir') {
+        const same = dirHash(path.join(a.dir, n)) === dirHash(path.join(P.hub, n));
+        cells[a.name] = same ? '📁=aynı' : '📁⚠FARKLI';
+        if (!same) findings.drift.push(`${a.name}/${n}`);
+      } else cells[a.name] = '📁';
+    }
+    for (const a of agents) { const e = a.scan.get(n); if (e && e.type === 'symlink' && !e.alive) findings.brokenSymlink.push(`${a.name}/${n}`); }
+    if (hubScan.has(n) && !inAny) findings.orphanHub.push(n);
+    if (!hubScan.has(n) && inAny) findings.agentOnly.push(n);
+    rows.push({ name: n, cells });
+  }
+  const summary = `hub ${hubScan.size} · claude ${agents[0].scan.size} · opencode ${agents[1].scan.size} · pi ${agents[2].scan.size} · birleşik ${names.size}`;
+  const lines = [`# skill-sync report`, `_Üretim: ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC_`, '', `**Durum:** ${summary}`, '',
+    '| Skill | Claude | opencode | pi | Hub |', '|---|---|---|---|---|'];
+  for (const r of rows) lines.push(`| ${r.name} | ${r.cells.claude} | ${r.cells.opencode} | ${r.cells.pi} | ${hubScan.has(r.name) ? '✓' : '—'} |`);
+  lines.push('', '## Bulgular', '', `### Drift (kopya ≠ hub): ${findings.drift.length}`);
+  for (const d of findings.drift) lines.push(`- ${d}`);
+  if (!findings.drift.length) lines.push('_(yok)_');
+  lines.push('', `### Öksüz hub skill'i (hiçbir ajanda yok): ${findings.orphanHub.length}`);
+  for (const d of findings.orphanHub) lines.push(`- ${d}`);
+  if (!findings.orphanHub.length) lines.push('_(yok)_');
+  lines.push('', `### Kırık symlink: ${findings.brokenSymlink.length}`);
+  for (const d of findings.brokenSymlink) lines.push(`- ${d}`);
+  if (!findings.brokenSymlink.length) lines.push('_(yok)_');
+  lines.push('', `### Hub'da olmayan ajan-skill'i: ${findings.agentOnly.length}`);
+  for (const d of findings.agentOnly) lines.push(`- ${d}`);
+  if (!findings.agentOnly.length) lines.push('_(yok)_');
+  const text = lines.join('\n');
+  console.log(text);
+  if (mdPath) { fs.writeFileSync(mdPath, text, 'utf8'); console.log(`\nMarkdown: ${mdPath}`); }
+}
+
+function cmdSync({ dryRun = false } = {}) {
+  const { hubScan, agents, agentsByName } = collectState();
+  const { actions, drift } = planSync({ hub: P.hub, agents, hubScan });
+  const mutating = actions.filter(a => !a.kind.startsWith('skip'));
+  const counts = {};
+  for (const a of mutating) counts[a.kind] = (counts[a.kind] || 0) + 1;
+  console.log(`Plan: ${mutating.length} action ${JSON.stringify(counts)}${drift.length ? ` · DRIFT: ${drift.length} (dokunulmadı)` : ''}`);
+  for (const a of mutating) console.log(`  [${dryRun ? 'DRY-RUN' : 'PLAN'}] ${a.kind} ${a.agent}/${a.name}`);
+  if (mutating.length === 0) { console.log('Her şey zaten senkron. ✓'); return 0; }
+  if (dryRun) return 0;
+  const backupDir = defaultBackupDir();
+  console.log(`\nYedek: ${backupDir}`);
+  const { failed } = executePlan(actions, { hub: P.hub, agentsByName, backupDir, log: (m) => console.log(m) });
+  console.log(`Bitti: ${failed.length ? failed.length + ' action BAŞARISIZ' : 'tümü tamam'} ✓`);
+  return failed.length ? 1 : 0;
+}
+
+const HELP = `skill-sync — hub → ajan skill senkronu + güncelleme kontrolü
+
+Kullanım:
+  skill-sync report [--md <dosya>]   Envanter matrix'i + drift/öksüz/kırık bulguları
+  skill-sync check                   Upstream güncelleme raporu (salt-rapor, GitHub API + npm)
+  skill-sync apply [--bmad] [isim...] Onaylanan güncellemeleri uygula + senkronla
+  skill-sync sync [--dry-run]        Hub→3 ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)`;
+
+function main(argv) {
+  const cmd = argv[0];
+  const flags = {};
+  const rest = [];
+  for (const a of argv.slice(1)) { if (a.startsWith('--')) flags[a.slice(2)] = true; else rest.push(a); }
+  switch (cmd) {
+    case 'report': return cmdReport({ mdPath: rest.length ? rest[0] : null });
+    case 'sync': return cmdSync({ dryRun: !!flags['dry-run'] });
+    case 'check': console.log('check Task 4\'te'); return 0;
+    case 'apply': console.log('apply Task 5\'te'); return 0;
+    case undefined: case '-h': case '--help': case 'help':
+      console.log(HELP); return 0;
+    default:
+      console.error(`Bilinmeyen komut: ${cmd}\n\n${HELP}`); return 1;
+  }
+}
+
+module.exports = { HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD, scanDir, dirHash, isEmptyDir, makeLink, planSync,
+  executePlan, readLock, collectState, defaultBackupDir, cmdReport, cmdSync, main };
 
 if (require.main === module) {
-  console.log('skill-sync: komutlar Task 2-5\'te eklenecek (şimdilik iskelet).');
+  process.exitCode = main(process.argv.slice(2));
 }

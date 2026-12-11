@@ -144,3 +144,69 @@ test('planSync: PROTECTED atlanır, boş klasör remove-empty, PROTECTED ölü s
   assert.ok(actions.some(a => a.kind === 'remove-empty' && a.name === 'learned'));
   assert.ok(!actions.some(a => a.kind === 'fix-broken' && a.name === 'ego-browser'), 'PROTECTED ölü symlinke de dokunmaz');
 });
+
+// --- Task 3: executePlan + readLock ---
+
+const { executePlan, readLock } = require('./skill-sync.js');
+
+function ctx(root) {
+  const hub = path.join(root, 'hub'); fs.mkdirSync(hub, { recursive: true });
+  const agents = ['claude', 'opencode', 'pi'].map(n => {
+    const dir = path.join(root, 'agents', n); fs.mkdirSync(dir, { recursive: true });
+    return { name: n, dir, scan: scanDir(dir) };
+  });
+  return { hub, agents, agentsByName: Object.fromEntries(agents.map(a => [a.name, a.dir])) };
+}
+
+test('executePlan: move hub\'a taşır + ajanda link oluşturur; backup yazılır', () => {
+  const root = tmpdir(); const c = ctx(root);
+  fs.mkdirSync(path.join(c.agents[0].dir, 'orphan')); fs.writeFileSync(path.join(c.agents[0].dir, 'orphan', 'SKILL.md'), 'O');
+  const backupDir = path.join(root, 'backup');
+  const { done, failed } = executePlan(
+    [{ kind: 'move', agent: 'claude', name: 'orphan' }],
+    { hub: c.hub, agentsByName: c.agentsByName, backupDir, log: () => {} }
+  );
+  assert.equal(failed.length, 0);
+  assert.equal(done.length, 1);
+  assert.ok(fs.existsSync(path.join(c.hub, 'orphan', 'SKILL.md')), 'hub\'da artık var');
+  assert.ok(fs.lstatSync(path.join(c.agents[0].dir, 'orphan')).isSymbolicLink(), 'ajanda link kaldı');
+  assert.ok(fs.existsSync(path.join(backupDir, 'claude', 'orphan')), 'backup alındı');
+});
+
+test('executePlan: convert özdeşi link yapar, remove-empty siler, skip uygulanmaz', () => {
+  const root = tmpdir(); const c = ctx(root);
+  fs.mkdirSync(path.join(c.hub, 'same')); fs.writeFileSync(path.join(c.hub, 'same', 'SKILL.md'), 'S');
+  fs.mkdirSync(path.join(c.agents[1].dir, 'same'));
+  fs.cpSync(path.join(c.hub, 'same'), path.join(c.agents[1].dir, 'same'), { recursive: true });
+  fs.mkdirSync(path.join(c.agents[2].dir, 'emptydir'));
+  const { done, failed } = executePlan(
+    [
+      { kind: 'convert', agent: 'opencode', name: 'same', target: path.join(c.hub, 'same') },
+      { kind: 'skip-drift', agent: 'claude', name: 'x' },
+      { kind: 'remove-empty', agent: 'pi', name: 'emptydir' },
+    ],
+    { hub: c.hub, agentsByName: c.agentsByName, backupDir: null, log: () => {} }
+  );
+  assert.equal(failed.length, 0);
+  assert.ok(fs.lstatSync(path.join(c.agents[1].dir, 'same')).isSymbolicLink(), 'convert → junction/symlink');
+  assert.ok(!fs.existsSync(path.join(c.agents[2].dir, 'emptydir')), 'boş klasör silindi');
+  assert.equal(done.filter(a => a.kind === 'skip-drift').length, 0, 'skip action uygulanmaz');
+});
+
+test('executePlan: link action oluşturur ve hedefe okunur', () => {
+  const root = tmpdir(); const c = ctx(root);
+  fs.mkdirSync(path.join(c.hub, 'lskill')); fs.writeFileSync(path.join(c.hub, 'lskill', 'SKILL.md'), 'L');
+  const { failed } = executePlan(
+    [{ kind: 'link', agent: 'pi', name: 'lskill', target: path.join(c.hub, 'lskill') }],
+    { hub: c.hub, agentsByName: c.agentsByName, backupDir: null, log: () => {} }
+  );
+  assert.equal(failed.length, 0);
+  assert.equal(fs.readFileSync(path.join(c.agents[2].dir, 'lskill', 'SKILL.md'), 'utf8'), 'L');
+});
+
+test('readLock: bozuk/eksik dosyada güvenli fallback', () => {
+  const root = tmpdir();
+  assert.deepEqual(readLock(path.join(root, 'yok.json')), { skills: {} });
+  const bad = path.join(root, 'bad.json'); fs.writeFileSync(bad, '{ bozuk');
+  assert.deepEqual(readLock(bad), { skills: {} });
+});
