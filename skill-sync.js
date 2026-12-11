@@ -81,7 +81,70 @@ function makeLink(target, linkPath) {
 
 // --- komutlar Task 2-5'te eklenecek ---
 
-module.exports = { HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD, scanDir, dirHash, isEmptyDir, makeLink };
+function planSync({ hub, agents, hubScan }) {
+  const actions = [];
+  const drift = [];
+  const hubNames = new Set(hubScan.keys());
+  const hubHash = new Map();
+  for (const [n, e] of hubScan) {
+    if (e.type === 'dir') hubHash.set(n, dirHash(path.join(hub, n)));
+  }
+  // Hub'da olmayan isimler için kanonik kaynak: alfabetik ilk ajandaki gerçek klasör
+  const canonical = new Map(); // name -> { agent, dir }
+  const agentOrder = [...agents].sort((a, b) => a.name.localeCompare(b.name));
+  for (const agent of agentOrder) {
+    for (const [name, e] of agent.scan) {
+      if (e.type !== 'dir' || PROTECTED.has(name) || hubNames.has(name)) continue;
+      if (!canonical.has(name)) canonical.set(name, { agent: agent.name, dir: path.join(agent.dir, name) });
+    }
+  }
+  const baseHash = (name) => {
+    if (hubHash.has(name)) return hubHash.get(name);
+    if (canonical.has(name)) return dirHash(canonical.get(name).dir);
+    return null;
+  };
+  const targetFor = (name) => path.join(hub, name);
+
+  for (const agent of agents) {
+    for (const [name, e] of agent.scan) {
+      if (PROTECTED.has(name)) { actions.push({ kind: 'skip-protected', agent: agent.name, name }); continue; }
+      if (e.type === 'symlink') {
+        if (!e.alive && (hubNames.has(name) || canonical.has(name))) {
+          actions.push({ kind: 'fix-broken', agent: agent.name, name, target: targetFor(name) });
+        } else {
+          actions.push({ kind: 'skip-symlink', agent: agent.name, name });
+        }
+        continue;
+      }
+      // type === 'dir'
+      if (isEmptyDir(path.join(agent.dir, name))) { actions.push({ kind: 'remove-empty', agent: agent.name, name }); continue; }
+      const inHub = hubNames.has(name);
+      const isCanon = canonical.has(name) && canonical.get(name).agent === agent.name && !inHub;
+      if (inHub || canonical.has(name)) {
+        const bh = baseHash(name);
+        const ah = dirHash(path.join(agent.dir, name));
+        if (bh === ah) {
+          actions.push(isCanon ? { kind: 'move', agent: agent.name, name } : { kind: 'convert', agent: agent.name, name, target: targetFor(name) });
+        } else {
+          actions.push({ kind: 'skip-drift', agent: agent.name, name });
+          drift.push({ agent: agent.name, name });
+        }
+      }
+    }
+  }
+  // Eksik linkler: hub + kanonik isimler için, ajan dizininde hiç yoksa
+  const wanted = new Set([...hubNames, ...canonical.keys()]);
+  for (const name of wanted) {
+    if (PROTECTED.has(name)) continue;
+    for (const agent of agents) {
+      if (agent.scan.has(name)) continue; // bu ajan için zaten action üretildi (move/convert/skip)
+      actions.push({ kind: 'link', agent: agent.name, name, target: targetFor(name) });
+    }
+  }
+  return { actions, drift };
+}
+
+module.exports = { HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD, scanDir, dirHash, isEmptyDir, makeLink, planSync };
 
 if (require.main === module) {
   console.log('skill-sync: komutlar Task 2-5\'te eklenecek (şimdilik iskelet).');

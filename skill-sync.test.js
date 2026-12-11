@@ -76,3 +76,71 @@ test('makeLink: linkPath zaten junction/symlink ise throw eder ve hedefi bozmaz'
   assert.throws(() => makeLink(src, linkPath));
   assert.equal(fs.readFileSync(path.join(origin, 'SKILL.md'), 'utf8'), 'orijinal');
 });
+
+// --- Task 2: planSync ---
+
+const { planSync } = require('./skill-sync.js');
+
+function mkAgent(root, name, entries) {
+  const dir = path.join(root, 'agents', name); fs.mkdirSync(dir, { recursive: true });
+  for (const [n, v] of Object.entries(entries)) {
+    if (v === 'dir') { fs.mkdirSync(path.join(dir, n)); fs.writeFileSync(path.join(dir, n, 'SKILL.md'), 'X'); }
+    else if (v === 'dir-diff') { fs.mkdirSync(path.join(dir, n)); fs.writeFileSync(path.join(dir, n, 'SKILL.md'), 'DIFFERENT'); }
+    else if (v === 'empty') { fs.mkdirSync(path.join(dir, n)); }
+    else if (v === 'broken-link') {
+      const ghost = path.join(root, 'ghost-' + n); // hedefi olmayan link
+      try { fs.symlinkSync(ghost, path.join(dir, n), process.platform === 'win32' ? 'junction' : 'dir'); } catch {}
+    }
+  }
+  return { name, dir, scan: scanDir(dir) };
+}
+
+test('planSync: hub skill\'i ajanlarda yoksa her ajanda link action üretir', () => {
+  const root = tmpdir();
+  const hub = path.join(root, 'hub'); fs.mkdirSync(hub);
+  fs.mkdirSync(path.join(hub, 'skill-a')); fs.writeFileSync(path.join(hub, 'skill-a', 'SKILL.md'), 'A');
+  const agents = [mkAgent(root, 'claude', {}), mkAgent(root, 'opencode', {}), mkAgent(root, 'pi', {})];
+  const { actions } = planSync({ hub, agents, hubScan: scanDir(hub) });
+  const links = actions.filter(a => a.kind === 'link').map(a => `${a.agent}:${a.name}`);
+  assert.deepEqual(links.sort(), ['claude:skill-a', 'opencode:skill-a', 'pi:skill-a']);
+});
+
+test('planSync: özdeş kopya convert, farklı kopya skip-drift', () => {
+  const root = tmpdir();
+  const hub = path.join(root, 'hub'); fs.mkdirSync(hub);
+  fs.mkdirSync(path.join(hub, 'skill-a')); fs.writeFileSync(path.join(hub, 'skill-a', 'SKILL.md'), 'A');
+  fs.mkdirSync(path.join(hub, 'skill-same')); fs.writeFileSync(path.join(hub, 'skill-same', 'SKILL.md'), 'S');
+  const c = mkAgent(root, 'claude', { 'skill-a': 'dir' });           // hub'la farklı (A vs X) → drift
+  const o = mkAgent(root, 'opencode', { 'skill-same': 'dir' });      // önce farklı içerikli
+  fs.rmSync(path.join(o.dir, 'skill-same'), { recursive: true, force: true });
+  fs.cpSync(path.join(hub, 'skill-same'), path.join(o.dir, 'skill-same'), { recursive: true }); // özdeş yap
+  o.scan = scanDir(o.dir);
+  const { actions, drift } = planSync({ hub, agents: [c, o], hubScan: scanDir(hub) });
+  assert.ok(actions.some(a => a.kind === 'convert' && a.agent === 'opencode' && a.name === 'skill-same'));
+  assert.ok(actions.some(a => a.kind === 'skip-drift' && a.agent === 'claude' && a.name === 'skill-a'));
+  assert.equal(drift.length, 1);
+});
+
+test('planSync: hub\'da olmayan kopya — ilk ajan kanonik move, diğerleri convert/drift', () => {
+  const root = tmpdir();
+  const hub = path.join(root, 'hub'); fs.mkdirSync(hub);
+  const c = mkAgent(root, 'claude', { 'orphan-skill': 'dir' });
+  const o = mkAgent(root, 'opencode', { 'orphan-skill': 'dir' });  // aynı içerik (mkAgent 'X' yazar)
+  const p = mkAgent(root, 'pi', { 'orphan-skill': 'dir-diff' });    // farklı
+  const { actions } = planSync({ hub, agents: [c, o, p], hubScan: scanDir(hub) });
+  const move = actions.find(a => a.kind === 'move');
+  assert.ok(move && move.agent === 'claude' && move.name === 'orphan-skill', 'claude kanonik (alfabetik ilk)');
+  assert.ok(actions.some(a => a.kind === 'convert' && a.agent === 'opencode'), 'move sonrası özdeş → convert');
+  assert.ok(actions.some(a => a.kind === 'skip-drift' && a.agent === 'pi'));
+});
+
+test('planSync: PROTECTED atlanır, boş klasör remove-empty, PROTECTED ölü symlink\'e dokunmaz', () => {
+  const root = tmpdir();
+  const hub = path.join(root, 'hub'); fs.mkdirSync(hub);
+  fs.mkdirSync(path.join(hub, 'skill-a')); fs.writeFileSync(path.join(hub, 'skill-a', 'SKILL.md'), 'A');
+  const c = mkAgent(root, 'claude', { 'aso': 'dir', 'learned': 'empty', 'ego-browser': 'broken-link' });
+  const { actions } = planSync({ hub, agents: [c, mkAgent(root, 'opencode', {}), mkAgent(root, 'pi', {})], hubScan: scanDir(hub) });
+  assert.ok(actions.some(a => a.kind === 'skip-protected' && a.name === 'aso'));
+  assert.ok(actions.some(a => a.kind === 'remove-empty' && a.name === 'learned'));
+  assert.ok(!actions.some(a => a.kind === 'fix-broken' && a.name === 'ego-browser'), 'PROTECTED ölü symlinke de dokunmaz');
+});
