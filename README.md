@@ -28,7 +28,9 @@ skill-sync --help
 | `skill-sync export-hub [dosya]` | Hub + lock'u tar.gz olarak dışa aktar (default: `~/skill-hub-export-<tarih>.tar.gz`) |
 | `skill-sync import-hub <dosya> [--apply]` | Archive'dan hub'ı karşılaştırmalı kur — default salt-rapor; `--apply` different'i yedekleyip üzerine yazar |
 
-> Not: `check` ile `apply --bmad` artık aynı hedefte: npm **latest** (7.x — geçiş 2026-12-11).
+> Not: `check` ile `apply --bmad` artık aynı hedefte: npm **latest** (7.x — geçiş 2026-12-11). v7'de yerel sürüm işareti `~/.agents/skills/bmod-core-tools/bmod.toml` (`[bmod] version`); eski `~/_bmad/_config/manifest.yaml` yalnız v6 yedeği olarak okunur.
+>
+> Not (uv/Python): v7 installer `uv run setup.py` çağırır. uv'nin yönettiği Python TLS'te çökerse (`OPENSSL_Uplink … no OPENSSL_Applink`) `UV_PYTHON` ile çalışan bir sistem Python'u seçin — bu makinede kalıcı çözüm: kullanıcı ortam değişkeni `UV_PYTHON=3.14`.
 
 ## Skill sarmalayıcı
 

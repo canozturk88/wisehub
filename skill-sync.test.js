@@ -246,7 +246,7 @@ test('executePlan: bilinmeyen skip-olmayan kind yalnız failed\'a düşer, done\
 
 // --- Task 4: check komutu (GitHub API + bmad) ---
 
-const { repoFromUrl, checkUpstream, parseBmadManifest, checkBmad } = require('./skill-sync.js');
+const { repoFromUrl, checkUpstream, parseBmadManifest, parseBmodToml, checkBmad } = require('./skill-sync.js');
 
 test('repoFromUrl: GitHub URL\'den owner/repo çıkarır', () => {
   assert.deepEqual(repoFromUrl('https://github.com/vercel-labs/agent-browser.git'), { owner: 'vercel-labs', repo: 'agent-browser' });
@@ -283,12 +283,32 @@ test('parseBmadManifest: installation.version ve lastUpdated çıkarır', () => 
   assert.ok(r.lastUpdated);
 });
 
-test('checkBmad: yerel vs npm latest karşılaştırması (fake runImpl)', () => {
+test('checkBmad: v6 fallback — manifest.yaml (v7 marker yok)', () => {
   const fakeRun = (cmd, args) => ({ status: 0, stdout: '6.13.0\n' });
-  const r = checkBmad({ manifestPath: path.join(__dirname, 'fixtures', 'manifest.yaml'), runImpl: fakeRun });
+  const r = checkBmad({
+    manifestPath: path.join(__dirname, 'fixtures', 'manifest.yaml'),
+    v7Path: path.join(__dirname, 'fixtures', 'yok-bmod.toml'),
+    runImpl: fakeRun,
+  });
   assert.equal(r.local, '6.12.4');
   assert.equal(r.latest, '6.13.0');
   assert.equal(r.outdated, true);
+});
+
+test('parseBmodToml: [bmod] bölümünden version çıkarır', () => {
+  const txt = '[bmod]\ncode = "core-tools"\nversion = "9.9.9"\nskills = ["a", "b"]\n[[bmod.config_questions]]\nkey = "k"\ndefault = "1.0"\n';
+  assert.equal(parseBmodToml(txt), '9.9.9');
+});
+
+test('checkBmad: v7 marker (bmod.toml) v6 manifestine öncelikli', () => {
+  const fakeRun = (cmd, args) => ({ status: 0, stdout: '9.9.9\n' });
+  const r = checkBmad({
+    manifestPath: path.join(__dirname, 'fixtures', 'manifest.yaml'),
+    v7Path: path.join(__dirname, 'fixtures', 'bmod.toml'),
+    runImpl: fakeRun,
+  });
+  assert.equal(r.local, '9.9.9', 'v7 sürümü manifest yerine kullanıldı');
+  assert.equal(r.outdated, false, '9.9.9 == 9.9.9 → outdated değil');
 });
 
 // --- Task 5: apply komutu ---

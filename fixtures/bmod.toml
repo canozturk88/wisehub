@@ -1,0 +1,5 @@
+# Test fixture — v7 sürüm işareti şeması (~/.agents/skills/bmod-core-tools/bmod.toml)
+[bmod]
+code = "core-tools"
+version = "9.9.9"
+skills = ["bmad"]
