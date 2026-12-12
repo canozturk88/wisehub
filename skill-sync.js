@@ -115,6 +115,11 @@ function planSync({ hub, agents, hubScan }) {
       if (e.type === 'symlink') {
         if (!e.alive && (hubNames.has(name) || canonical.has(name))) {
           actions.push({ kind: 'fix-broken', agent: agent.name, name, target: targetFor(name) });
+        } else if (!e.alive) {
+          // Ölü link: skill artık hiçbir yerde yok (ör. bmad setup retired'ları sildi)
+          // → linki kaldır. (12.12.2026 öncesi skip-symlink'e düşüp kırık junction'ı
+          // sonsuza kadar bırakıyordu — gerçek v6→v7 temizliğinde 30 kırık junction bulundu.)
+          actions.push({ kind: 'remove-broken', agent: agent.name, name });
         } else {
           actions.push({ kind: 'skip-symlink', agent: agent.name, name });
         }
@@ -154,7 +159,7 @@ function readLock(lockPath) {
   try { return JSON.parse(fs.readFileSync(lockPath, 'utf8')); } catch { return { skills: {} }; }
 }
 
-const ACTION_ORDER = { move: 0, 'remove-empty': 1, convert: 2, 'fix-broken': 3, link: 4 };
+const ACTION_ORDER = { move: 0, 'remove-empty': 1, convert: 2, 'fix-broken': 3, 'remove-broken': 3, link: 4 };
 
 function executePlan(actions, { hub, agentsByName, backupDir, log = console.log }) {
   const done = [], failed = [];
@@ -182,6 +187,11 @@ function executePlan(actions, { hub, agentsByName, backupDir, log = console.log 
         case 'fix-broken':
           fs.rmSync(srcPath, { force: true });
           makeLink(a.target || hubPath, srcPath);
+          break;
+        case 'remove-broken':
+          // Ölü link içeriksiz → yedek gerekmez. Windows junction'ında rmSync
+          // bazen başarısız olur → rmdirSync fallback.
+          try { fs.rmSync(srcPath, { force: true }); } catch { fs.rmdirSync(srcPath); }
           break;
         case 'link':
           fs.mkdirSync(agentDir, { recursive: true });

@@ -145,6 +145,35 @@ test('planSync: PROTECTED atlanır, boş klasör remove-empty, PROTECTED ölü s
   assert.ok(!actions.some(a => a.kind === 'fix-broken' && a.name === 'ego-browser'), 'PROTECTED ölü symlinke de dokunmaz');
 });
 
+// --- 12.12.2026: ölü junction regresyonu (bmad setup retired temizliği sonrası gerçek bulgu) ---
+
+test('planSync: skill hiçbir yerde yoksa ölü symlink → remove-broken', () => {
+  const root = tmpdir();
+  const hub = path.join(root, 'hub'); fs.mkdirSync(hub);
+  fs.mkdirSync(path.join(hub, 'skill-a')); fs.writeFileSync(path.join(hub, 'skill-a', 'SKILL.md'), 'A');
+  const c = mkAgent(root, 'claude', { 'retired-skill': 'broken-link' });
+  const o = mkAgent(root, 'opencode', { 'retired-skill': 'broken-link' });
+  const { actions } = planSync({ hub, agents: [c, o, mkAgent(root, 'pi', {})], hubScan: scanDir(hub) });
+  assert.ok(actions.some(a => a.kind === 'remove-broken' && a.agent === 'claude' && a.name === 'retired-skill'));
+  assert.ok(actions.some(a => a.kind === 'remove-broken' && a.agent === 'opencode'));
+  assert.ok(!actions.some(a => a.kind === 'skip-symlink' && a.name === 'retired-skill'), 'ölü link skip edilmez');
+});
+
+test('executePlan: remove-broken ölü junction\'ı diskten kaldırır', () => {
+  const root = tmpdir();
+  const hub = path.join(root, 'hub'); fs.mkdirSync(hub);
+  const c = mkAgent(root, 'claude', { 'retired-skill': 'broken-link' });
+  const linkPath = path.join(c.dir, 'retired-skill');
+  assert.ok(fs.lstatSync(linkPath, { throwIfNoEntry: false }), 'broken-link fixture oluştu');
+  const { done, failed } = executePlan(
+    [{ kind: 'remove-broken', agent: 'claude', name: 'retired-skill' }],
+    { hub, agentsByName: { claude: c.dir }, log: () => {} },
+  );
+  assert.equal(failed.length, 0, 'kaldırma başarısız olmamalı');
+  assert.equal(done.length, 1);
+  assert.ok(!fs.lstatSync(linkPath, { throwIfNoEntry: false }), 'ölü link diskten gitti');
+});
+
 // --- Fix round 2: boş kanonik dizin dangling link regression testi (gerçek dry-run bulgusu) ---
 
 test('planSync: boş kanonik dizin link/move/convert adayı olmaz, yalnız remove-empty', () => {

@@ -22,7 +22,7 @@ skill-sync --help
 |---|---|
 | `skill-sync report [--md dosya]` | Envanter matrix'i + drift/öksüz/kırık bulguları |
 | `skill-sync check` | Salt-rapor güncelleme kontrolü (GitHub API tarih/SHA + bmad npm sürümü) |
-| `skill-sync sync [--dry-run]` | Hub→3 ajan senkronu (eksik link, kopya→link, taşıma) |
+| `skill-sync sync [--dry-run]` | Hub→3 ajan senkronu (eksik link, kopya→link, taşıma, ölü link temizliği) |
 | `skill-sync apply [isim...]` | Güncelleme uygular: hub yedeği + `npx skills update -g -y` + otomatik senkron |
 | `skill-sync apply --bmad` | bmad reinstall (`npx bmad-method@latest install` — 7.x'e geçildi, 2026-12-11) |
 | `skill-sync export-hub [dosya]` | Hub + lock'u tar.gz olarak dışa aktar (default: `~/skill-hub-export-<tarih>.tar.gz`) |
