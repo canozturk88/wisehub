@@ -6,6 +6,7 @@ const path = require('path');
 const { resolveConfig, loadJsonFile } = require('./config.js');
 const { resolveExecutable } = require('./mcp-doctor.js');
 const { isValidName } = require('./setups.js');
+const { isValidRange, satisfiesRange, readSkillVersion } = require('./versioning.js');
 const { t } = require('./messages.js');
 
 const DEPS_FILE = 'deps.json';
@@ -14,7 +15,7 @@ const DEPS_VERSION = 1;
 const COMMAND_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const DEP_FIELDS = ['skills', 'agents', 'mcp', 'commands', 'env'];
-const ALLOWED_KEYS = ['version', ...DEP_FIELDS];
+const ALLOWED_KEYS = ['version', ...DEP_FIELDS, 'skillRanges'];
 const SEVERITY_RANK = { error: 0, warn: 1 };
 
 function isPlainObject(v) {
@@ -82,6 +83,27 @@ function validateDeps(raw, { lang = 'en' } = {}) {
     deps[field] = value === undefined
       ? []
       : [...new Set(value)].sort(compareStrings);
+  }
+  if (raw.skillRanges !== undefined) {
+    if (!isPlainObject(raw.skillRanges)) {
+      return { ok: false, error: msg('range-not-object') };
+    }
+    const skillSet = new Set(deps.skills);
+    const ranges = {};
+    for (const key of Object.keys(raw.skillRanges).sort(compareStrings)) {
+      const range = raw.skillRanges[key];
+      if (!isValidName(key)) {
+        return { ok: false, error: msg('invalid-entry', { field: 'skillRanges', label: msg('label.skills'), value: JSON.stringify(key) }) };
+      }
+      if (typeof range !== 'string' || !isValidRange(range)) {
+        return { ok: false, error: msg('range-invalid', { name: key, value: JSON.stringify(range) }) };
+      }
+      if (!skillSet.has(key)) {
+        return { ok: false, error: msg('range-without-skill', { name: key }) };
+      }
+      ranges[key] = range.trim();
+    }
+    if (Object.keys(ranges).length > 0) deps.skillRanges = ranges;
   }
   return { ok: true, deps };
 }
@@ -261,6 +283,29 @@ function checkDeps({
         });
       }
     }
+    const ranges = entry.deps.skillRanges && typeof entry.deps.skillRanges === 'object' ? entry.deps.skillRanges : {};
+    for (const depName of Object.keys(ranges).sort(compareStrings)) {
+      if (!hubSkillSet.has(depName)) continue;
+      const range = ranges[depName];
+      const actual = readSkillVersion(resolved.paths.skillsDir, depName);
+      if (!actual) {
+        issues.push({
+          severity: 'warn',
+          code: 'deps.missing-version',
+          skill,
+          target: depName,
+          message: t(lang, 'deps.msg.missing-version', { skill, target: depName, range }),
+        });
+      } else if (!satisfiesRange(actual, range)) {
+        issues.push({
+          severity: 'error',
+          code: 'deps.version-unsatisfied',
+          skill,
+          target: depName,
+          message: t(lang, 'deps.msg.version-unsatisfied', { skill, target: depName, version: actual, range }),
+        });
+      }
+    }
   }
 
   // Hub'da var olan skill'ler arasında, sıralı komşularla DFS ile döngüleri bul.
@@ -370,6 +415,7 @@ function depsTree({ resolved = resolveConfig(), skill } = {}) {
   const mcp = new Set();
   const commands = new Set();
   const env = new Set();
+  const skillRanges = {};
   const missing = [];
   const cycles = [];
   const cycleKeys = new Set();
@@ -408,6 +454,11 @@ function depsTree({ resolved = resolveConfig(), skill } = {}) {
     }
     for (const target of deps.commands) commands.add(target);
     for (const target of deps.env) env.add(target);
+    if (deps.skillRanges && typeof deps.skillRanges === 'object') {
+      for (const key of Object.keys(deps.skillRanges).sort(compareStrings)) {
+        if (!Object.prototype.hasOwnProperty.call(skillRanges, key)) skillRanges[key] = deps.skillRanges[key];
+      }
+    }
     stack.pop();
     onStack.delete(name);
     done.add(name);
@@ -434,6 +485,7 @@ function depsTree({ resolved = resolveConfig(), skill } = {}) {
     missing,
     cycles,
     invalid,
+    ...(Object.keys(skillRanges).length > 0 ? { skillRanges } : {}),
     ok: missing.length === 0 && cycles.length === 0 && invalid.length === 0,
   };
 }

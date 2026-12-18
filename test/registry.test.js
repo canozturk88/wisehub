@@ -34,15 +34,15 @@ function mkHub(extra = {}) {
   for (const [rel, content] of Object.entries(extra)) writeJson(path.join(hub, rel), content);
   return { resolved: resolveConfig({ homeDir: home }), home, hub };
 }
-function request(port, method, pathName) {
+function request(port, method, pathName, { headers = {}, body = null } = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path: pathName }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: pathName, headers }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
     });
     req.on('error', reject);
-    req.end();
+    req.end(body === null ? undefined : body);
   });
 }
 function listen(server) {
@@ -172,4 +172,102 @@ test('cmdRegistryServe: geçersiz port 1, fake server ile listening mesajı', as
     port: 0, resolved, log: (...a) => logs.push(a.join(' ')), serverFactory: () => new FakeServer(),
   }), 0);
   assert.ok(logs.join('\n').includes('127.0.0.1:4999'));
+});
+
+test('registry dashboard + tokenlı publish: auth, setup/profil yazma, backup, hata kodları', async () => {
+  const { resolved, hub, home } = mkHub();
+  const ro = createRegistryServer({ resolved, token: null, now: () => new Date('2026-12-18T17:30:00.000Z') });
+  const roPort = await listen(ro);
+  try {
+    const dash = await request(roPort, 'GET', '/dashboard');
+    assert.equal(dash.status, 200);
+    assert.match(dash.headers['content-type'], /^text\/html; charset=utf-8/i);
+    assert.ok(dash.body.includes('skills: 1'));
+    assert.ok(dash.body.includes('disabled'));
+    const disabled = await request(roPort, 'POST', '/api/v1/publish/setup', {
+      body: JSON.stringify({ name: 'x', description: 'd', recommendedBy: 'a', tags: ['node'], skills: [], agents: [], mcp: [] }),
+    });
+    assert.equal(disabled.status, 403);
+    assert.deepEqual(JSON.parse(disabled.body), { error: 'write-disabled' });
+  } finally {
+    await new Promise((r) => ro.close(r));
+  }
+
+  const token = 'top-secret-token-123';
+  const rw = createRegistryServer({ resolved, token, now: () => new Date('2026-12-18T17:30:00.000Z') });
+  const port = await listen(rw);
+  try {
+    const dash = await request(port, 'GET', '/dashboard');
+    assert.equal(dash.status, 200);
+    assert.ok(dash.body.includes('enabled'));
+    assert.ok(!dash.body.includes(token));
+
+    const noAuth = await request(port, 'POST', '/api/v1/publish/setup', { body: '{}' });
+    assert.equal(noAuth.status, 401);
+    assert.deepEqual(JSON.parse(noAuth.body), { error: 'unauthorized' });
+    const wrong = await request(port, 'POST', '/api/v1/publish/setup', { headers: { Authorization: 'Bearer wrong' }, body: '{}' });
+    assert.equal(wrong.status, 401);
+    const invalidJson = await request(port, 'POST', '/api/v1/publish/setup', { headers: { Authorization: `Bearer ${token}` }, body: '{bad' });
+    assert.equal(invalidJson.status, 400);
+    assert.equal(JSON.parse(invalidJson.body).error, 'invalid-json');
+
+    const setupBody = { name: 'api', description: 'API setup', recommendedBy: 'ali', tags: ['node'], skills: ['alpha'], agents: [], mcp: [] };
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const created = await request(port, 'POST', '/api/v1/publish/setup', { headers: auth, body: JSON.stringify(setupBody) });
+    assert.equal(created.status, 201, created.body);
+    const createdJson = JSON.parse(created.body);
+    assert.equal(createdJson.type, 'setups');
+    assert.equal(createdJson.file, 'setups/api.json');
+    assert.equal(createdJson.unchanged, false);
+    const setupFile = path.join(hub, 'setups', 'api.json');
+    assert.ok(fs.existsSync(setupFile));
+    assert.equal(JSON.parse(fs.readFileSync(setupFile, 'utf8')).name, 'api');
+
+    const again = await request(port, 'POST', '/api/v1/publish/setup', { headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(setupBody) });
+    assert.equal(again.status, 200);
+    assert.equal(JSON.parse(again.body).unchanged, true);
+
+    const modified = JSON.stringify({ ...setupBody, description: 'Changed' }, null, 2);
+    fs.writeFileSync(setupFile, modified);
+    const recreated = await request(port, 'POST', '/api/v1/publish/setup', { headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(setupBody) });
+    assert.equal(recreated.status, 201);
+    const recreatedJson = JSON.parse(recreated.body);
+    assert.ok(recreatedJson.backup && fs.existsSync(recreatedJson.backup));
+    assert.equal(fs.readFileSync(recreatedJson.backup, 'utf8'), modified);
+
+    const invalidSetup = await request(port, 'POST', '/api/v1/publish/setup', { headers: auth, body: JSON.stringify({ name: '../evil', bad: 1 }) });
+    assert.equal(invalidSetup.status, 422);
+    assert.equal(JSON.parse(invalidSetup.body).error, 'invalid');
+
+    const profileBody = { version: 1, name: 'webprof', description: 'Web profile', tags: ['react'], setups: [], skills: [], agents: [], mcp: [] };
+    const profileRes = await request(port, 'POST', '/api/v1/publish/profile', { headers: auth, body: JSON.stringify(profileBody) });
+    assert.equal(profileRes.status, 201, profileRes.body);
+    assert.equal(JSON.parse(profileRes.body).file, 'profiles/webprof.json');
+    assert.ok(fs.existsSync(path.join(hub, 'profiles', 'webprof.json')));
+    const invalidProfile = await request(port, 'POST', '/api/v1/publish/profile', {
+      headers: auth, body: JSON.stringify({ version: 1, name: 'webprof', description: '', tags: [] }),
+    });
+    assert.equal(invalidProfile.status, 422);
+
+    const outside = path.join(home, 'outside-evil');
+    fs.mkdirSync(outside, { recursive: true });
+    const linkPath = path.join(hub, 'setups', 'evil.json');
+    fs.symlinkSync(outside, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+    const unsafe = await request(port, 'POST', '/api/v1/publish/setup', {
+      headers: auth, body: JSON.stringify({ ...setupBody, name: 'evil' }),
+    });
+    assert.equal(unsafe.status, 409);
+    assert.deepEqual(JSON.parse(unsafe.body), { error: 'unsafe-target' });
+
+    const big = await request(port, 'POST', '/api/v1/publish/setup', {
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ ...setupBody, name: 'big', description: 'x'.repeat(70000) }),
+    });
+    assert.equal(big.status, 413);
+    assert.equal(JSON.parse(big.body).error, 'payload-too-large');
+
+    assert.ok(!created.body.includes(token));
+  } finally {
+    await new Promise((r) => rw.close(r));
+  }
 });

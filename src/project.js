@@ -1,0 +1,282 @@
+'use strict';
+// wise-skill-hub — proje bazlı AI ortamı: .wise/profile.json + project detect/apply/report.
+// Sıfır bağımlılık, Node >= 18. apply varsayılan önizlemedir; symlink hedeflerine yazmaz.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { resolveConfig } = require('./config.js');
+const { isValidName } = require('./setups.js');
+const { collectProfiles, missingReferences, matchProfiles } = require('./profiles.js');
+const { TAG_VOCABULARY, detectProjectTags, buildRecommendations } = require('./scan.js');
+const { t } = require('./messages.js');
+
+const PROJECT_PROFILE_VERSION = 1;
+const PROJECT_DIR = '.wise';
+const PROJECT_FILE = 'profile.json';
+const PROJECT_KEYS = ['version', 'profile', 'tags', 'setups', 'skills', 'agents', 'mcp'];
+
+function isPlainObject(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+function compareStrings(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function lstatOrNull(p) {
+  try { return fs.lstatSync(p); } catch { return null; }
+}
+
+function normalizeNames(value, field) {
+  if (value === undefined) return { ok: true, list: [] };
+  if (!Array.isArray(value)) return { ok: false, error: `${field} must be an array` };
+  const set = new Set();
+  for (const item of value) {
+    if (typeof item !== 'string' || !isValidName(item)) return { ok: false, error: `Invalid ${field} entry` };
+    set.add(item);
+  }
+  return { ok: true, list: [...set].sort(compareStrings) };
+}
+
+function validateProjectProfile(raw) {
+  const fail = (error) => ({ ok: false, error });
+  if (!isPlainObject(raw)) return fail('Project profile must be a JSON object');
+  for (const key of Object.keys(raw)) {
+    if (!PROJECT_KEYS.includes(key)) return fail(`Unknown field: ${key}`);
+  }
+  if (raw.version !== PROJECT_PROFILE_VERSION) return fail('version must be 1');
+  if (!isValidName(raw.profile)) return fail('Invalid profile name');
+  if (!Array.isArray(raw.tags)) return fail('tags must be an array');
+  const tagSet = new Set();
+  for (const tag of raw.tags) {
+    if (typeof tag !== 'string' || !TAG_VOCABULARY.includes(tag)) return fail(`Unknown tag: ${JSON.stringify(tag)}`);
+    tagSet.add(tag);
+  }
+  const data = {
+    version: PROJECT_PROFILE_VERSION,
+    profile: raw.profile,
+    tags: [...tagSet].sort(compareStrings),
+  };
+  for (const field of ['setups', 'skills', 'agents', 'mcp']) {
+    const r = normalizeNames(raw[field], field);
+    if (!r.ok) return fail(r.error);
+    data[field] = r.list;
+  }
+  return { ok: true, data };
+}
+
+function readProjectProfile({ projectDir = '.' } = {}) {
+  const base = path.resolve(projectDir || '.');
+  const file = `${PROJECT_DIR}/${PROJECT_FILE}`;
+  const wiseDir = path.join(base, PROJECT_DIR);
+  const wiseStat = lstatOrNull(wiseDir);
+  if (!wiseStat) return { exists: false, valid: false, data: null, error: null, file };
+  if (wiseStat.isSymbolicLink() || !wiseStat.isDirectory()) {
+    return { exists: true, valid: false, data: null, error: 'symlink-or-non-directory', file };
+  }
+  const target = path.join(wiseDir, PROJECT_FILE);
+  const targetStat = lstatOrNull(target);
+  if (!targetStat) return { exists: false, valid: false, data: null, error: null, file };
+  if (targetStat.isSymbolicLink() || !targetStat.isFile()) {
+    return { exists: true, valid: false, data: null, error: 'symlink-or-non-regular', file };
+  }
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(target, 'utf8').replace(/^\uFEFF/, ''));
+  } catch {
+    return { exists: true, valid: false, data: null, error: 'invalid-json', file };
+  }
+  const validated = validateProjectProfile(raw);
+  if (!validated.ok) return { exists: true, valid: false, data: null, error: validated.error, file };
+  return { exists: true, valid: true, data: validated.data, error: null, file };
+}
+
+function cmdProjectDetect({ projectDir = '.', resolved = resolveConfig(), json = false, log = console.log } = {}) {
+  const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
+  const detectedTags = detectProjectTags(projectDir);
+  const matches = matchProfiles({ resolved, projectDir }).matches;
+  const localProfile = readProjectProfile({ projectDir });
+  const result = { project: projectDir, detectedTags, matches, localProfile };
+  if (json) {
+    log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+  log(t(lang, 'project.detectHeader', { dir: projectDir }));
+  log(detectedTags.length ? t(lang, 'project.detectedTags', { tags: detectedTags.join(', ') }) : t(lang, 'project.noTags'));
+  log(t(lang, 'project.matchesHeader', { count: matches.length }));
+  for (const m of matches) {
+    log(t(lang, 'profile.matchRow', {
+      name: m.name,
+      score: m.score,
+      total: m.matchedTags.length + m.missingTags.length,
+      matched: m.matchedTags.join(', '),
+      missing: m.missingTags.length ? m.missingTags.join(', ') : '-',
+    }));
+  }
+  let localStatus;
+  if (!localProfile.exists) localStatus = t(lang, 'project.localNone');
+  else if (localProfile.valid) localStatus = t(lang, 'project.localOk', { name: localProfile.data.profile });
+  else localStatus = t(lang, 'project.localInvalid', { error: localProfile.error });
+  log(t(lang, 'project.localProfile', { status: localStatus }));
+  return 0;
+}
+
+function cmdProjectApply({
+  profileName,
+  projectDir = '.',
+  apply = false,
+  resolved = resolveConfig(),
+  json = false,
+  log = console.log,
+  errorLog = console.error,
+  backupDir,
+} = {}) {
+  const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
+  if (!isValidName(profileName)) {
+    errorLog(t(lang, 'profile.notFound', { name: String(profileName) }));
+    return 1;
+  }
+  const entry = collectProfiles({ resolved }).find((e) => e.name === profileName) || null;
+  if (!entry) {
+    errorLog(t(lang, 'profile.notFound', { name: profileName }));
+    return 1;
+  }
+  if (!entry.valid) {
+    errorLog(t(lang, 'profile.invalidProfile', { name: profileName, error: entry.error }));
+    return 1;
+  }
+  const p = entry.profile;
+  const data = {
+    version: PROJECT_PROFILE_VERSION,
+    profile: p.name,
+    tags: p.tags,
+    setups: p.setups,
+    skills: p.skills,
+    agents: p.agents,
+    mcp: p.mcp,
+  };
+  const base = path.resolve(projectDir || '.');
+  const wiseDir = path.join(base, PROJECT_DIR);
+  const target = path.join(wiseDir, PROJECT_FILE);
+  const relFile = `${PROJECT_DIR}/${PROJECT_FILE}`;
+  const wiseStat = lstatOrNull(wiseDir);
+  if (wiseStat && (wiseStat.isSymbolicLink() || !wiseStat.isDirectory())) {
+    errorLog(t(lang, 'project.targetSymlink', { path: PROJECT_DIR }));
+    return 1;
+  }
+  const targetStat = lstatOrNull(target);
+  if (targetStat && (targetStat.isSymbolicLink() || !targetStat.isFile())) {
+    errorLog(t(lang, 'project.targetSymlink', { path: relFile }));
+    return 1;
+  }
+  const result = { project: projectDir, profile: p.name, file: relFile, applied: false, backup: null, data };
+
+  if (!apply) {
+    if (json) log(JSON.stringify(result, null, 2));
+    else {
+      log(t(lang, 'project.applyReady', { profile: p.name }));
+      log(t(lang, 'project.applyPreviewHint', { profile: p.name, dir: projectDir }));
+    }
+    return 0;
+  }
+
+  const content = JSON.stringify(data, null, 2) + '\n';
+  if (targetStat) {
+    try {
+      if (fs.readFileSync(target, 'utf8') === content) {
+        if (json) log(JSON.stringify(result, null, 2));
+        else log(t(lang, 'project.applyUnchanged', { path: relFile }));
+        return 0;
+      }
+    } catch {
+      // okunamayan hedef yedeklenip üzerine yazılır
+    }
+  }
+  const baseBackup = backupDir !== undefined ? backupDir : resolved.paths.backupDir;
+  try {
+    if (baseStatExists(base) === false) fs.mkdirSync(base, { recursive: true });
+    const baseStat = fs.statSync(base);
+    if (!baseStat.isDirectory()) {
+      errorLog(t(lang, 'project.writeFailed', { message: 'project path is not a directory' }));
+      return 1;
+    }
+    if (targetStat && baseBackup) {
+      const hash = crypto.createHash('sha256').update(base).digest('hex').slice(0, 12);
+      const backupPath = path.join(baseBackup, 'projects', hash, PROJECT_FILE);
+      fs.mkdirSync(path.dirname(backupPath), { recursive: true });
+      fs.copyFileSync(target, backupPath);
+      result.backup = backupPath;
+    }
+    fs.mkdirSync(wiseDir, { recursive: true });
+    fs.writeFileSync(target, content);
+  } catch (err) {
+    errorLog(t(lang, 'project.writeFailed', { message: err && err.message ? err.message : String(err) }));
+    return 1;
+  }
+  result.applied = true;
+  if (json) log(JSON.stringify(result, null, 2));
+  else {
+    log(t(lang, 'project.applyWritten', { path: relFile }));
+    if (result.backup) log(t(lang, 'project.applyBackup', { path: result.backup }));
+  }
+  return 0;
+}
+
+function baseStatExists(p) {
+  return lstatOrNull(p) !== null;
+}
+
+function cmdProjectReport({ projectDir = '.', resolved = resolveConfig(), json = false, log = console.log } = {}) {
+  const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
+  const detectedTags = detectProjectTags(projectDir);
+  const localProfile = readProjectProfile({ projectDir });
+  const matches = matchProfiles({ resolved, projectDir }).matches;
+  const recommendations = buildRecommendations({ tags: detectedTags, config: resolved.config, paths: resolved.paths });
+  const recommendedSetups = [...new Set(recommendations.map((r) => r.name))].sort(compareStrings);
+  let hubProfile = null;
+  let profileStatus;
+  if (!localProfile.exists) profileStatus = 'none';
+  else if (!localProfile.valid) profileStatus = 'invalid';
+  else {
+    const entry = collectProfiles({ resolved }).find((e) => e.name === localProfile.data.profile) || null;
+    if (!entry || !entry.valid) profileStatus = 'not-found';
+    else {
+      profileStatus = 'ok';
+      hubProfile = { profile: entry.profile, missing: missingReferences({ resolved, profile: entry.profile }) };
+    }
+  }
+  const result = { project: projectDir, detectedTags, localProfile, profileStatus, hubProfile, matches, recommendedSetups };
+  if (json) {
+    log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+  log(t(lang, 'project.reportHeader', { dir: projectDir }));
+  log(detectedTags.length ? t(lang, 'project.detectedTags', { tags: detectedTags.join(', ') }) : t(lang, 'project.noTags'));
+  let localStatus;
+  if (!localProfile.exists) localStatus = t(lang, 'project.localNone');
+  else if (localProfile.valid) localStatus = t(lang, 'project.localOk', { name: localProfile.data.profile });
+  else localStatus = t(lang, 'project.localInvalid', { error: localProfile.error });
+  log(t(lang, 'project.localProfile', { status: localStatus }));
+  if (profileStatus === 'not-found') log(t(lang, 'project.hubProfileNotFound', { name: localProfile.data.profile }));
+  if (hubProfile) {
+    log(t(lang, 'project.hubProfileOk', { name: hubProfile.profile.name }));
+    const parts = ['setups', 'skills', 'agents', 'mcp']
+      .filter((f) => hubProfile.missing[f] && hubProfile.missing[f].length > 0)
+      .map((f) => `${f}: ${hubProfile.missing[f].join(', ')}`);
+    if (parts.length) log(t(lang, 'project.hubProfileMissing', { items: parts.join('; ') }));
+  }
+  log(t(lang, 'project.matchesHeader', { count: matches.length }));
+  if (recommendedSetups.length) log(t(lang, 'project.recommendedSetups', { items: recommendedSetups.join(', ') }));
+  return 0;
+}
+
+module.exports = {
+  PROJECT_PROFILE_VERSION,
+  PROJECT_DIR,
+  PROJECT_FILE,
+  validateProjectProfile,
+  readProjectProfile,
+  cmdProjectDetect,
+  cmdProjectApply,
+  cmdProjectReport,
+};

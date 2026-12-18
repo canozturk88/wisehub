@@ -17,9 +17,11 @@ _[English](README.md) · Türkçe_
 - **Güvenlik taraması** — `security scan` hub içeriğindeki riskli desenleri statik olarak işaretler (yıkıcı komutlar, prompt enjeksiyonu, sabit kodlanmış secret'lar, veri sızdırma, şüpheli URL'ler ve daha fazlası); eşleşen secret değerlerini asla yazdırmaz.
 - **Yerel anlık görüntüler** — `snapshot create/list/show/diff/verify/restore` hub içeriğini manifest + içerik kopyası olarak hub deposunun dışında saklar, snapshot'ı güncel hub ile karşılaştırır, SHA-256 bütünlüğünü doğrular ve varsayılan önizleme + yedek güvenliğiyle geri yükler.
 - **Bağımlılık bildirimleri ve sürüm kontrolü** — isteğe bağlı `skills/<ad>/deps.json` skill, agent, MCP, komut ve env adı bağımlılıklarını bildirir; `deps list`, `deps check` ve `deps tree` başvuruları, döngüleri, PATH komutlarını ve env adlarını denetler (değerler asla yazdırılmaz), `version` ise CLI'nın `hub.json` `minCliVersion` ile uyumunu kontrol eder.
-- **Proje profilleri** — `profile list/show/match/create` `profiles/<ad>.json` içinde yeniden kullanılabilir proje arketipleri tanımlar, projenin algılanan etiketleriyle eşleştirir ve projeden yeni profil yakalar (varsayılan önizleme).
-- **Skill değerlendirmesi** — `eval` hub skill'lerini deterministik ve çevrimdışı bir rubrikle puanlar (metadata, yapı, dokümantasyon, güvenlik, netlik; 0–100 skor ve A–F notu; isteğe bağlı `--min-score` eşiği).
-- **Salt-okunur registry** — `registry index` makine-okunur katalog yazdırır, `registry serve` portalı ve salt-okunur JSON API'sini `127.0.0.1` üzerinde sunar.
+- **Skill sürümleme, aralıklar ve hub lock** — skill'ler SKILL.md frontmatter'ında `version: X.Y.Z` bildirebilir; `deps.json` `skillRanges` semver kısıtlarını uygular (`^`, `~`, `>=`, `<=`, `>`, `<`, tam sürüm, boşlukla AND), `lock [--apply]` deterministik `hub.lock.json` (sürümler + içerik hash'leri) yazar ve `outdated` sapmayı raporlar.
+- **Proje profilleri** — `profile list/show/match/create` `profiles/<ad>.json` içinde yeniden kullanılabilir proje arketipleri tanımlar, projenin algılanan etiketleriyle eşleştirir ve projeden yeni profil yakalar (varsayılan önizleme). Proje bazlı komutlar (`project detect/apply/report`) `.wise/profile.json` okur/yazar.
+- **Skill değerlendirmesi** — `eval` hub skill'lerini deterministik ve çevrimdışı bir rubrikle puanlar (metadata, yapı, dokümantasyon, güvenlik, netlik; 0–100 skor ve A–F notu; isteğe bağlı `--min-score` eşiği) ve `--model` ile isteğe bağlı model incelemesini destekler (OpenAI uyumlu endpoint: `WISE_SKILL_HUB_EVAL_ENDPOINT`).
+- **Ortam snapshot'ları** — `env snapshot` harness'ların, aktif skill/agent/MCP adlarının ve hub envanterinin secret içermeyen snapshot'ını alır; `env compare` snapshot'ları veya bir snapshot'ı güncel makineyle karşılaştırır.
+- **Registry + dashboard** — `registry index` makine-okunur katalog yazdırır, `registry serve` portalı, `/dashboard`'ı ve JSON API'sini `127.0.0.1` üzerinde sunar; `WISE_SKILL_HUB_REGISTRY_TOKEN` ayarlanırsa token'lı setup/profil yayınlama (`POST /api/v1/publish/setup|profile`) açılır.
 - **Web kataloğu** — `site` kendi kendine yeterli statik HTML kataloğu üretir; `serve` aynı kataloğu yalnız `127.0.0.1` üzerinde sunar.
 - **Varsayılan olarak güvenli** — uygulamadan önce önizleme, tarihli yedekler, drift koruması, korunan isimler, yerel symlink koruması ve deterministik çevrimdışı davranış.
 
@@ -32,7 +34,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.0.1`.
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.1.0`.
 
 > Aşağıdaki örnekler kısa biçim olan `wise-skill-hub <komut>` kullanır. CLI PATH'te değilse `wise-skill-hub` yerine `npx -y github:canozturk88/wise-skill-hub` yazın.
 
@@ -47,7 +49,7 @@ Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill
 | Cursor | ✓ | — | JSON (`~/.cursor/mcp.json`) |
 | GitHub Copilot (`copilot`) | ✓ | — | — |
 
-Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta symlink olarak oluşturulur. Özel harness'lar `~/.wise-skill-hub/config.json` içinde `id`, `skillsDir` ve isteğe bağlı `agentsDir`/`mcp` ile tanımlanabilir.
+Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta symlink olarak oluşturulur. Özel harness'lar `~/.wise-skill-hub/config.json` içinde `id`, `skillsDir` ve isteğe bağlı `agentsDir`/`mcp` ile tanımlanabilir. Harness tanımları ayrıca `harnesses --json` ile dışa açılan bilgilendirici bir `hooks` yetenek tanımlayıcısı taşır (`claude`: `hooks`, `opencode`: `plugins`, `pi`: `extensions`, `cursor`: `hooks`, `codex`/`copilot`: `none`; özel harness'lar varsayılan olarak `unknown` veya config `hooks` override'ı kullanır) — yalnız metadata'dır, hook kurulumu değildir.
 
 ## Komutlar
 
@@ -89,9 +91,16 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 | `wise-skill-hub profile show <ad> [--json]` | Bir profili ve eksik hub referanslarını gösterir |
 | `wise-skill-hub profile match [dizin] [--json]` | Projenin algılanan teknoloji etiketlerini hub profilleriyle eşleştirir |
 | `wise-skill-hub profile create <ad> [dizin] [--apply] [--json]` | Projeden profil yakalar (varsayılan önizleme; `--apply` yedekleyerek yazar) |
-| `wise-skill-hub eval [skill...] [--min-score <n>] [--json]` | Statik skill kalite rubriği (skor ve not; `--min-score` altındaki skill varsa çıkış 1) |
+| `wise-skill-hub eval [skill...] [--min-score <n>] [--model <name>] [--json]` | Statik skill kalite rubriği (skor ve not; `--min-score` altındaki skill varsa çıkış 1; isteğe bağlı model incelemesi) |
 | `wise-skill-hub registry index [--json]` | Makine-okunur registry kataloğunu yazdırır (salt-okunur) |
-| `wise-skill-hub registry serve [--port <port>]` | Katalog portalını + salt-okunur registry API'sini `127.0.0.1` üzerinde sunar (varsayılan port 4180) |
+| `wise-skill-hub registry serve [--port <port>]` | Katalog portalını, `/dashboard`'ı ve registry API'sini `127.0.0.1` üzerinde sunar (varsayılan port 4180; `WISE_SKILL_HUB_REGISTRY_TOKEN` ile token'lı yayınlama) |
+| `wise-skill-hub lock [--apply] [--json]` | Skill sürümleri + içerik hash'leriyle `hub.lock.json` oluşturur/günceller (varsayılan önizleme; `--apply` yazar) |
+| `wise-skill-hub outdated [--json]` | Güncel hub skill'lerini `hub.lock.json` ile karşılaştırır (sapmada çıkış 1) |
+| `wise-skill-hub env snapshot [--json] [--out <dosya>]` | Secret içermeyen AI harness ortam snapshot'ı alır (isteğe bağlı dosyaya yazar) |
+| `wise-skill-hub env compare <dosya> [<dosya2>] [--json]` | İki ortam snapshot'ını veya bir snapshot'ı güncel ortamla karşılaştırır |
+| `wise-skill-hub project detect [dizin] [--json]` | Proje etiketlerini, eşleşen profilleri ve yerel `.wise/profile.json`'ı tespit eder |
+| `wise-skill-hub project apply <profil> [dizin] [--apply] [--json]` | Hub profilinden `.wise/profile.json` yazar (varsayılan önizleme; `--apply` yedekleyerek yazar) |
+| `wise-skill-hub project report [dizin] [--json]` | Proje etiketleri, yerel profil, hub profili (eksik referanslarla) ve önerilen setup'ları raporlar |
 
 ### Özel güncelleme kontrolleri
 
@@ -121,7 +130,7 @@ Herhangi bir harici araç, kullanıcı config'i veya `hub.json` içindeki generi
 
 Öncelik: CLI bayrağı > kullanıcı config'i > `<hubRoot>/hub.json` > yerleşik varsayılanlar. `protected` birleşim (union) olarak; `updates` anahtar bazında (kullanıcı kazanır); `harnesses` kullanıcı config'inde tanımlanır ve yerleşik adaptör varsayılanlarıyla alan bazında birleştirilir. `wise-skill-hub config` etkin sonucu yazdırır. Geçersiz JSON veya desteklenmeyen `lang` sessizce yok sayılmaz — net hata ve çıkış kodu 1.
 
-**Dil:** kullanıcı config'i varken varsayılan İngilizce'dir (`lang: "en"`); Türkçe için `"lang": "tr"` ayarlanır. `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, `mcp`, `security`, `snapshot`, `deps`, `version`, `profile`, `eval` ve `registry` komutlarının mesajları ile `--help` ve kullanım hataları tamamen yerelleştirilmiştir. Eski komut çıktıları (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) Türkçe kalır.
+**Dil:** kullanıcı config'i varken varsayılan İngilizce'dir (`lang: "en"`); Türkçe için `"lang": "tr"` ayarlanır. `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, `mcp`, `security`, `snapshot`, `deps`, `version`, `profile`, `eval`, `registry`, `lock`, `outdated`, `env` ve `project` komutlarının mesajları ile `--help` ve kullanım hataları tamamen yerelleştirilmiştir. Eski komut çıktıları (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) Türkçe kalır.
 
 **Legacy uyumluluk:** `~/.wise-skill-hub/config.json` yoksa CLI legacy modda çalışır: hub kökü `~/.agents`, `claude`/`opencode`/`pi` etkin, `protected = {aso, ego-browser}`, `lang = tr`, skill güncellemeleri skills CLI üzerinden; varsayılan olarak özel `updates` tanımlı değildir.
 
@@ -168,7 +177,8 @@ wise-skill-hub hub pull
 ├── agents/<ad>.md             # kanonik agent tanımları (Markdown frontmatter + prompt)
 ├── mcp/<ad>.json              # harness'tan bağımsız MCP sunucu tanımları
 ├── profiles/<ad>.json         # proje profilleri (etiketler + önerilen setup/skill/agent/MCP)
-└── setups/<ad>.json           # önerilen setup'lar
+├── setups/<ad>.json           # önerilen setup'lar
+└── hub.lock.json              # isteğe bağlı deterministik lockfile (skill sürümleri + içerik hash'leri)
 ```
 
 ## Setup'lar (tavsiye)
@@ -408,8 +418,8 @@ wise-skill-hub snapshot restore <id> --apply       # farklı dosyaları yedekle,
 ```
 
 - **Yalnız yerel depolama:** snapshot'lar `~/.wise-skill-hub/snapshots/<id>/` altında (`manifest.json` + `content/`) saklanır; hub Git deposunun dışındadır ve hub çalışma ağacını kirletmez. Ağ erişimi yoktur ve süreç başlatılmaz. ID'ler UTC zaman damgasıdır: `YYYYMMDD-HHMMSS` (aynı saniyede çakışmada `-2`, `-3`…); dosya sistemi işlemlerinden önce doğrulanır, `../evil` gibi değerler reddedilir. Opsiyonel etiket trim edilir (en fazla 80 karakter, kontrol karakteri yok; boşsa `null` olur).
-- **Kapsam ve güvenlik:** snapshot'lar `skills/`, `agents/`, `mcp/`, `setups/` ve `profiles/` dizinlerini özyinelemeli olarak ve kök `hub.json` ile `.skill-lock.json` dosyalarını kapsar. Gizli (`.`) dosya/dizinler (bu iki kök dosya hariç), symlink/junction'lar ve `.git` atlanır; binary dosyalar byte-byte dahil edilir.
-- **Manifest:** `{ version: 1, id, createdAt, label, summary: { files, bytes, skills }, files: [{ path, size, sha256 }] }`; `files` POSIX göreli yola göre sıralıdır ve `sha256` küçük harf hex'tir. Manifest yolları yüklenirken doğrulanır: yalnız beş içerik kökü (gizli segment yok) veya iki kök dosya kabul edilir; mutlak yollar, `..`, `.`, boş segmentler, `\` ve NUL reddedilir (`SNAPSHOT_INVALID`).
+- **Kapsam ve güvenlik:** snapshot'lar `skills/`, `agents/`, `mcp/`, `setups/` ve `profiles/` dizinlerini özyinelemeli olarak ve kök `hub.json`, `.skill-lock.json` ve `hub.lock.json` dosyalarını kapsar. Gizli (`.`) dosya/dizinler (bu kök dosyalar hariç), symlink/junction'lar ve `.git` atlanır; binary dosyalar byte-byte dahil edilir.
+- **Manifest:** `{ version: 1, id, createdAt, label, summary: { files, bytes, skills }, files: [{ path, size, sha256 }] }`; `files` POSIX göreli yola göre sıralıdır ve `sha256` küçük harf hex'tir. Manifest yolları yüklenirken doğrulanır: yalnız beş içerik kökü (gizli segment yok) veya kök dosyalar kabul edilir; mutlak yollar, `..`, `.`, boş segmentler, `\` ve NUL reddedilir (`SNAPSHOT_INVALID`).
 - **`diff`:** snapshot'ı (`<id>` verilmezse en yenisini) güncel hub ile karşılaştırır; eklenen, silinen, değişen ve değişmeyen öğeleri raporlar.
 - **`verify`:** manifest'teki her dosyanın snapshot `content/` altında düzenli dosya olarak var olduğunu, boyutunun ve SHA-256'sının eşleştiğini doğrular; herhangi bir `missing`, `size` veya `hash` problemi varsa çıkış `1` olur.
 - **`restore`:** **varsayılan olarak önizleme** — yalnız planı yazdırır, hiçbir şey yazmaz. `--apply` ile eksik dosyalar geri kopyalanır, farklı dosyalar önce `~/wise-skill-hub-backup-<tarih>/hub/<göreli yol>` altına yedeklenir ve üzerine yazılır; hub'da olup snapshot'ta olmayan fazla dosyalar **asla silinmez**. Korunan isimler (`skills/<protected>/...`) → `skip-protected`; symlink/junction bileşenleri → `skip-symlink`; düzenli dosya olmayan hedefler → `skip-other`. Bozuk snapshot hiçbir şey yazılmadan önce reddedilir.
@@ -437,8 +447,10 @@ Skill'ler dış bağımlılıklarını isteğe bağlı olarak `skills/<ad>/deps.
 | `skills`, `agents`, `mcp` | hayır | `[a-z0-9][a-z0-9._-]*` desenine uyan hub adları dizisi (`..`, `/`, mutlak yollar reddedilir) |
 | `commands` | hayır | `[A-Za-z0-9][A-Za-z0-9._+-]*` desenine uyan komut adları dizisi |
 | `env` | hayır | `[A-Za-z_][A-Za-z0-9_]*` desenine uyan ortam değişkeni adları dizisi |
+| `skillRanges` | hayır | `skills` içinde de listelenen skill adlarını semver aralıklarına eşleyen nesne: `^`, `~`, `>=`, `<=`, `>`, `<`, tam `X.Y.Z`, `*` veya boşlukla AND karşılaştırıcıları |
 
-- Eksik alanlar `[]` olur; diziler tekilleştirilir ve alfabetik sıralanır. Bilinmeyen alanlar, dizi olmayan değerler ve geçersiz adlar dosyayı reddeder (`deps.invalid`).
+- Eksik alanlar `[]` olur; diziler tekilleştirilir ve alfabetik sıralanır. Bilinmeyen alanlar, dizi olmayan değerler, geçersiz adlar, geçersiz aralıklar ve `skills` listesinde olmayan skill'ler için aralıklar dosyayı reddeder (`deps.invalid`).
+- **Skill sürümleri:** bir skill'in sürümü, `SKILL.md` frontmatter'ındaki isteğe bağlı `version: X.Y.Z` alanıdır. `deps check`, bağımlılık sürümü `skillRanges` aralığını karşılamıyorsa `deps.version-unsatisfied` (`error`), kısıtlı bağımlılığın geçerli `X.Y.Z` sürümü yoksa `deps.missing-version` (`warn`) raporlar. `deps tree`, kısıt varsa birleştirilmiş `skillRanges` haritasını içerir.
 - `deps.json` isteğe bağlıdır (opt-in): dosyası olmayan skill'ler bağımlılık bildirmez. Symlink/junction veya düzenli dosya olmayan `deps.json` dosyaları atlanır ve hiç okunmaz. `deps check` ve `deps tree` salt-okunurdur, çevrimdışıdır; hiçbir şey kurmaz veya çalıştırmaz.
 - **Env gizliliği:** ortam değişkenlerinin yalnız adı varlık için kontrol edilir; env değerleri insan çıktısında veya JSON'da asla yazdırılmaz — issue ve raporlarda yalnız değişken adları görünür.
 - **Geçersiz dosyalar ve döngüler:** bozuk JSON veya şema hataları `deps.invalid` (`error`) olur; skill→skill döngüleri kanonik biçimde (en küçük ad başta, kapanış elemanı sonda, ör. `beta -> gamma -> beta`), tekilleştirilmiş ve sıralı raporlanır.
@@ -451,9 +463,41 @@ wise-skill-hub version [--json]                # CLI sürümü + hub minCliVersi
 ```
 
 - **`deps list [--json]`** `skills/` altındaki gizli olmayan, symlink olmayan skill dizinlerinde `deps.json` arar ve liste (veya JSON `{ declarations: [{ skill, file, valid, deps, error }] }`; `file` POSIX göreli yol `skills/<ad>/deps.json`, geçersizse `deps` `null`) yazdırır. Çıkış `0`.
-- **`deps check [--strict] [--json]`** şemayı ve hub başvurularını doğrular ve `{ summary: { skillsChecked, declarations, errors, warnings }, issues: [{ severity, code, skill, target, message }], ok }` döner (`ok = errors === 0`). Issue kodları: `deps.invalid`, `deps.missing-skill`, `deps.missing-agent`, `deps.missing-mcp`, `deps.cycle` (`error`); `deps.command-not-found` (`PATH`'te bulunamayan komut) ve `deps.env-missing` (eksik/boş ortam değişkeni) (`warn`). `errors > 0` ise veya `--strict` açıkken `warnings > 0` ise çıkış `1`, aksi halde `0` (yalnız uyarılar varsayılan olarak geçer).
+- **`deps check [--strict] [--json]`** şemayı, hub başvurularını ve sürüm aralıklarını doğrular ve `{ summary: { skillsChecked, declarations, errors, warnings }, issues: [{ severity, code, skill, target, message }], ok }` döner (`ok = errors === 0`). Issue kodları: `deps.invalid`, `deps.missing-skill`, `deps.missing-agent`, `deps.missing-mcp`, `deps.cycle`, `deps.version-unsatisfied` (`error`); `deps.command-not-found` (`PATH`'te bulunamayan komut), `deps.env-missing` (eksik/boş ortam değişkeni) ve `deps.missing-version` (`warn`). `errors > 0` ise veya `--strict` açıkken `warnings > 0` ise çıkış `1`, aksi halde `0` (yalnız uyarılar varsayılan olarak geçer).
 - **`deps tree <skill> [--json]`** `{ skill, skills, agents, mcp, commands, env, missing: [{ from, type, name }], cycles: [[...]], invalid: [{ skill, error }], ok }` döner: tekilleştirilmiş post-order geçişli skill'ler (kök hariç), birleşik/sıralı agents/MCP/commands/env, eksik skill/agent/MCP hedefleri, kanonik döngüler ve ulaşılan geçersiz `deps.json` dosyaları. `ok` yalnız `missing`, `cycles` ve `invalid` üçü de boşsa `true` olur; çıkış `ok ? 0 : 1`. Bilinmeyen veya geçersiz skill adları (`../evil` dahil) herhangi bir yol çözülmeden `DEPS_NOT_FOUND` (çıkış `1`) ile başarısız olur.
 - **`version [--json]`** `{ name, version, node, hub: { minCliVersion, compatible } }` yazdırır; insan çıktısı `wise-skill-hub <sürüm> (Node <sürüm>)` ve `hub.json` `minCliVersion` tanımlıysa bir uyumluluk satırıdır. Sürümler katı `X.Y.Z` biçimindedir (`^`, `~` veya `>=` aralıkları yoktur). Eksik veya `null` `minCliVersion` uyumludur; bozuk gereksinim ya da CLI sürümünün `minCliVersion`'dan düşük olması `compatible: false` ve çıkış `1` üretir. String `minCliVersion` değerleri olduğu gibi korunur; string olmayan ham değerler JSON ile string'e çevrilir.
+
+## Skill sürümleme, aralıklar ve hub lock (`lock`, `outdated`)
+
+```bash
+wise-skill-hub lock [--apply] [--json]   # önizleme; --apply hub.lock.json yazar
+wise-skill-hub outdated [--json]         # hub skill'lerini hub.lock.json ile karşılaştırır
+```
+
+- **`lock [--apply] [--json]`** `{ version: 1, generatedAt, skills: { <ad>: { version, sha256 } } }` belgesi üretir; `version` `SKILL.md` frontmatter'ından gelir (yoksa/geçersizse `null`), `sha256` skill klasöründeki düzenli gizli olmayan dosyaların deterministik parmak izidir. Varsayılan **önizlemedir** (hiçbir şey yazılmaz); `--apply` `<hubRoot>/hub.lock.json` yazar ve symlink/düzenli olmayan hedefleri reddeder. JSON sonucu: `{ file: "hub.lock.json", applied, lock }`.
+- **`outdated [--json]`** güncel hub'ı `hub.lock.json` ile karşılaştırır: `{ lockFile, locked, error, added, removed, changed: [{ skill, lockedVersion, currentVersion, lockedSha256, currentSha256 }], outdated, summary }`. Sapmada (veya geçerli lockfile yoksa) çıkış `1`, eşleşmede `0`.
+
+## Ortam snapshot'ları (`env`)
+
+```bash
+wise-skill-hub env snapshot [--json] [--out <dosya>]
+wise-skill-hub env compare <dosya> [<dosya2>] [--json]
+```
+
+- **`env snapshot`** secret içermeyen `{ version: 1, createdAt, cli: { version }, hub: { skills, agents, mcp, setups, profiles }, harnesses: [{ id, enabled, detected, skills, agents, mcp, mcpConfig }] }` belgesi alır. Yalnız adlar kaydedilir: MCP config dosyaları yalnız sunucu adlarını verir; env değerleri, header değerleri, URL'ler ve kimlik bilgileri asla toplanmaz/yazdırılmaz. `--out <dosya>` JSON belgesini dosyaya yazar; verilmezse `--json` stdout'a yazdırır.
+- **`env compare <dosya> [<dosya2>]`** iki snapshot dosyasını veya `<dosya2>` verilmezse bir snapshot'ı güncel ortamla karşılaştırır: `{ from, to, harnesses: [{ id, status, enabled: { from, to }, detected: { from, to }, skills/agents/mcp: { added, removed } }], hub: { skills/agents/mcp/setups/profiles: { added, removed } }, summary: { changedHarnesses, hubChanged } }`. Salt-okunur; fark olsa da çıkış `0`, eksik/geçersiz snapshot dosyalarında `1`.
+
+## Proje bazlı profiller (`project`)
+
+```bash
+wise-skill-hub project detect [dizin] [--json]   # etiketler + eşleşen profiller + yerel .wise/profile.json
+wise-skill-hub project apply <profil> [dizin] [--apply] [--json]
+wise-skill-hub project report [dizin] [--json]   # yerel profil + hub profili + öneriler
+```
+
+- **`project detect [dizin] [--json]`** `{ project, detectedTags, matches, localProfile }` döner (salt-okunur).
+- **`project apply <profil> [dizin] [--apply] [--json]`** hub profilinden kopyalanan `{ version: 1, profile, tags, setups, skills, agents, mcp }` içeriğini `<dizin>/.wise/profile.json` olarak yazar. Varsayılan önizlemedir; `--apply` farklı mevcut dosyayı `~/wise-skill-hub-backup-<tarih>/projects/<hash>/profile.json` altına yedekler, symlink `.wise` veya profil yollarını reddeder ve `{ project, profile, file, applied, backup, data }` döner.
+- **`project report [dizin] [--json]`** `{ project, detectedTags, localProfile, profileStatus: "none"|"invalid"|"not-found"|"ok", hubProfile, matches, recommendedSetups }` döner; `hubProfile` hub profilini ve eksik setup/skill/agent/MCP referanslarını içerir. Symlink veya düzenli olmayan `.wise/profile.json` dosyaları geçersiz sayılır ve hiç okunmaz.
 
 ## Proje profilleri (`profile`)
 
@@ -507,6 +551,7 @@ wise-skill-hub eval [skill...] [--min-score <n>] [--json]
 - `SKILL.md`'si eksik/symlink'li veya okunamayan skill'ler `error: "missing-skill-md"` ile 0 alır; 1 MB üzeri `SKILL.md` dosyaları da aynı şekilde atlanır.
 - JSON sözleşmesi: `{ skills: [{ name, score, grade, dimensions: { metadata, structure, documentation, safety, clarity }, checks: [{ id, passed, points }], error }], summary: { count, average, grades: { A, B, C, D, F } }, minScore }`. Konumsal skill adları sonuçları filtreler; bilinmeyen veya geçersiz adlar `1` ile çıkar.
 - `--min-score <n>` 0–100 arası tam sayı kabul eder; seçilen herhangi bir skill bu değerin altındaysa `eval` `1` ile çıkar (CI kapısı olarak kullanışlıdır). Geçersiz değerler `1` ile çıkar.
+- **İsteğe bağlı model incelemesi (`--model <ad>`):** SKILL.md metnini `WISE_SKILL_HUB_EVAL_ENDPOINT` ortam değişkenindeki OpenAI uyumlu chat completions endpoint'ine gönderir (isteğe bağlı `WISE_SKILL_HUB_EVAL_API_KEY` Bearer olarak gider ve asla yazdırılmaz), `modelReview: { model, ok, score, summary }` ekler (hatalar: `{ model, ok: false, error }`; `http-401`, `invalid-response`, `network-error`, `timeout` gibi kodlar) ve herhangi bir model incelemesi başarısızsa veya endpoint yoksa `1` ile çıkar. Statik rubrik değişmez; `--model` olmadan ağ kullanılmaz.
 
 ## Registry (`registry`)
 
@@ -523,7 +568,9 @@ Registry, hub kataloğunu makine-okunur bir belge ve salt-okunur yerel portal/AP
   - `GET /api/v1/health` — `{ ok: true, name: "wise-skill-hub", version }`;
   - `GET /api/v1/catalog` — registry belgesi (her istekte yeniden üretilir, hub değişiklikleri anında yansır);
   - `GET /api/v1/items/<tür>/<ad>` — tek öğe (`skills`, `agents`, `mcp`, `setups` veya `profiles`) ya da `404 { error: "not-found" }`;
-  - yalnız `GET`/`HEAD` izinlidir (aksi halde `Allow: GET, HEAD` ile `405`). Yanıtlar `Cache-Control: no-store` ve `X-Content-Type-Options: nosniff` kullanır.
+  - `GET /dashboard` — katalog sayımlarını ve yazma durumunu gösteren minimal HTML dashboard (token asla gösterilmez);
+  - okuma yolları için yalnız `GET`/`HEAD` izinlidir (aksi halde `Allow: GET, HEAD` ile `405`). Yanıtlar `Cache-Control: no-store` ve `X-Content-Type-Options: nosniff` kullanır.
+- **Token'lı yayınlama (isteğe bağlı):** sunucu ortamında `WISE_SKILL_HUB_REGISTRY_TOKEN` tanımlıysa `POST /api/v1/publish/setup` ve `POST /api/v1/publish/profile` `Authorization: Bearer <token>` ile JSON gövde kabul eder: `201` oluşturuldu (farklı mevcut dosya `~/wise-skill-hub-backup-<tarih>/hub/<tür>/` altına yedeklenir), `200` değişmedi, `401` yetkisiz, `403` yazma kapalı (token tanımlı değil), `400` geçersiz JSON, `413` 64 KB üzeri gövde, `422` geçersiz setup/profil, `409` güvensiz symlink/düzenli olmayan hedef yol. Token yoksa sunucu tamamen salt-okunurdur; yayınlama yerel hub'a yazılır ve onay izi Git/GitHub PR'larında kalır.
 
 ## Web kataloğu (`site` / `serve`)
 
@@ -630,8 +677,8 @@ CI (`.github/workflows/ci.yml`) `npm test` komutunu Ubuntu, Windows ve macOS üz
 - **M1** tamamlandı: config katmanları, çoklu harness adaptörleri, Git hub kökü, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
 - **M2** tamamlandı: setup şeması/kaynaklar, `setup list/show/install/publish`, agent (Markdown + Codex TOML) ve MCP (JSON merge) kurulumu, `scan`, `init` varsayılan setup'ları.
 - **M2.5** tamamlandı: statik/yerel web kataloğu (`site` / `serve`).
-- **Kalite katmanı** tamamlandı: statik hub sağlık kontrolü (`doctor`), MCP sağlığı (`mcp list|doctor|test`), `harnesses --json`, statik güvenlik taraması (`security scan`), yerel hub snapshot'ları (`snapshot`), bağımlılık bildirimleri + sürüm kontrolü (`deps`, `version`), proje profilleri (`profile`), statik skill değerlendirmesi (`eval`) ve salt-okunur registry (`registry index|serve`).
-- **M3** tamamlandı (salt-okunur): makine-okunur registry kataloğu ve yerel portal/API; yayınlama ve onay Git/GitHub PR tabanlı kalır (yazma API'si veya sunucu taraflı kimlik doğrulama yok).
+- **Kalite katmanı** tamamlandı: statik hub sağlık kontrolü (`doctor`), MCP sağlığı (`mcp list|doctor|test`), `harnesses --json` (`hooks` yetenek metadata'sı ile), statik güvenlik taraması (`security scan`), yerel hub snapshot'ları (`snapshot`), bağımlılık bildirimleri + sürüm kontrolü (`deps`, `version`), proje profilleri (`profile`), statik skill değerlendirmesi (`eval`) ve registry (`registry index|serve`; dashboard + isteğe bağlı token'lı yayınlama).
+- **İleri seviye eklentiler** tamamlandı: skill frontmatter sürümleri + semver `skillRanges` kısıtları, deterministik `hub.lock.json` + `outdated` sapma kontrolü, secret içermeyen ortam snapshot'ları (`env snapshot|compare`), proje bazlı `.wise/profile.json` (`project detect|apply|report`) ve isteğe bağlı OpenAI uyumlu model incelemesi (`eval --model`).
 - MCP yazımı JSON yapılandırmalı harness'larda (`claude`, `cursor`) desteklenir; diğer harness'lar `harness-mcp-unsupported` raporlar. Codex TOML MCP yazıcısı henüz yok.
 - Şirket hub'ında skill güncellemeleri `hub pull` ile yapılır; `apply` skills CLI adımını atlar.
 

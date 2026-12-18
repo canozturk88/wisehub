@@ -2,6 +2,21 @@
 
 All notable changes to `wise-skill-hub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-18
+
+Advanced extensions release.
+
+### Added
+
+- **Skill versioning & ranges:** optional `version: X.Y.Z` in SKILL.md frontmatter; `deps.json` `skillRanges` semver constraints (`^`, `~`, `>=`, `<=`, `>`, `<`, exact, `*`, space-separated AND); `deps check` adds `deps.version-unsatisfied` (error) and `deps.missing-version` (warn); `deps tree` includes merged `skillRanges`.
+- **Deterministic hub lock:** `lock [--apply] [--json]` writes `hub.lock.json` (skill versions + content hashes; preview by default, symlink/non-regular target refusal); `outdated [--json]` reports added/removed/changed skills vs the lock (exit 1 on drift). `hub.lock.json` is included in snapshot scope.
+- **Environment snapshots:** `env snapshot [--json] [--out <file>]` captures a secret-free harness/skill/agent/MCP/hub inventory (names only); `env compare <file> [<file2>] [--json]` diffs snapshots or a snapshot vs the current environment.
+- **Project-scoped profiles:** `project detect [dir]`, `project apply <profile> [dir] [--apply]`, and `project report [dir]` manage `.wise/profile.json` (preview by default, backup on apply, symlink refusal, hub reference checks and setup recommendations).
+- **Optional model review:** `eval --model <name>` calls an OpenAI-compatible endpoint from `WISE_SKILL_HUB_EVAL_ENDPOINT` (optional `WISE_SKILL_HUB_EVAL_API_KEY`, never printed), adds `modelReview` per skill, and exits 1 on failures or missing endpoint; offline static rubric unchanged.
+- **Registry dashboard & token-gated publishing:** `GET /dashboard`; `POST /api/v1/publish/setup|profile` with `Authorization: Bearer <WISE_SKILL_HUB_REGISTRY_TOKEN>` (write disabled without a token; 401/403/409/413/422 handling; backups under `~/wise-skill-hub-backup-<date>/hub/`).
+- **Hooks capability metadata:** `harnesses --json` and human output now include an informational `hooks` descriptor per harness (overridable for custom harnesses).
+- Advanced extensions design spec, updated README/README.tr, SKILL.md/SKILL.tr.md, report.md/report.tr.md (257 tests).
+
 ## [1.0.1] - 2026-12-18
 
 ### Fixed

@@ -117,7 +117,7 @@ function parseSkillFrontmatter(text) {
       }
       value = parts.join(' ').trim();
     }
-    if (key === 'name' || key === 'description') fields[key] = value;
+    if (key === 'name' || key === 'description' || key === 'version') fields[key] = value;
   }
 
   const body = lines.slice(end + 1).join('\n');

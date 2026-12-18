@@ -10,7 +10,7 @@ const { t } = require('./messages.js');
 
 const SNAPSHOT_VERSION = 1;
 const SNAPSHOT_ROOTS = ['skills', 'agents', 'mcp', 'setups', 'profiles'];
-const SNAPSHOT_ROOT_FILES = ['hub.json', '.skill-lock.json'];
+const SNAPSHOT_ROOT_FILES = ['hub.json', '.skill-lock.json', 'hub.lock.json'];
 
 const ID_RE = /^\d{8}-\d{6}(?:-\d+)?$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
@@ -91,7 +91,7 @@ function isSafeSnapshotPath(p) {
   if (typeof p !== 'string' || p.length === 0) return false;
   if (p.includes('\0') || p.includes('\\')) return false;
   if (p.startsWith('/')) return false;
-  if (p === 'hub.json' || p === '.skill-lock.json') return true;
+  if (SNAPSHOT_ROOT_FILES.includes(p)) return true;
   const parts = p.split('/');
   if (parts.length < 2) return false;
   if (!SNAPSHOT_ROOTS.includes(parts[0])) return false;

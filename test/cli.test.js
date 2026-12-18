@@ -735,3 +735,68 @@ test('CLI TR yardım/usage: yeni komut satırları ve hata mesajları Türkçe',
   assert.equal(badEval.status, 1);
   assert.ok(badEval.stderr.includes('Geçersiz --min-score'));
 });
+
+test('CLI lock/outdated/env/project + eval --model endpoint hatası', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-adv-'));
+  const hub = path.join(home, 'hub');
+  const writeFile = (file, c) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof c === 'string' ? c : JSON.stringify(c, null, 2)); };
+  fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: hub }, lang: 'en' }));
+  writeFile(path.join(hub, 'skills', 'alpha', 'SKILL.md'), '---\nname: alpha\ndescription: Alpha\nversion: 1.0.0\n---\nBody\n');
+  writeFile(path.join(hub, 'setups', 'web.json'), { name: 'web', description: 'Web setup', recommendedBy: 'ali', tags: ['node', 'react'], skills: [], agents: [], mcp: [] });
+  writeFile(path.join(hub, 'profiles', 'frontend.json'), { version: 1, name: 'frontend', description: 'Frontend', tags: ['react'], setups: ['web'], skills: [], agents: [], mcp: [] });
+  const project = path.join(home, 'project');
+  writeFile(path.join(project, 'package.json'), { dependencies: { react: '^18' } });
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  delete env.WISE_SKILL_HUB_EVAL_ENDPOINT;
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env });
+
+  const lock = run('lock', '--apply', '--json');
+  assert.equal(lock.status, 0, lock.stderr);
+  const lockJson = JSON.parse(lock.stdout);
+  assert.equal(lockJson.applied, true);
+  assert.equal(lockJson.lock.skills.alpha.version, '1.0.0');
+
+  const out1 = run('outdated', '--json');
+  assert.equal(out1.status, 0, out1.stderr);
+  assert.equal(JSON.parse(out1.stdout).outdated, false);
+
+  writeFile(path.join(hub, 'skills', 'beta', 'SKILL.md'), '---\nname: beta\ndescription: Beta\n---\nBody\n');
+  const out2 = run('outdated', '--json');
+  assert.equal(out2.status, 1);
+  assert.deepEqual(JSON.parse(out2.stdout).added, ['beta']);
+
+  const envSnap = run('env', 'snapshot', '--json');
+  assert.equal(envSnap.status, 0, envSnap.stderr);
+  assert.ok(Array.isArray(JSON.parse(envSnap.stdout).harnesses));
+  const envFile = path.join(home, 'env-snap.json');
+  assert.equal(run('env', 'snapshot', '--out', envFile, '--json').status, 0);
+  assert.ok(fs.existsSync(envFile));
+  const cmp = run('env', 'compare', envFile, '--json');
+  assert.equal(cmp.status, 0, cmp.stderr);
+  assert.equal(JSON.parse(cmp.stdout).summary.hubChanged, false);
+
+  const apply = run('project', 'apply', 'frontend', project, '--apply', '--json');
+  assert.equal(apply.status, 0, apply.stderr);
+  assert.equal(JSON.parse(apply.stdout).applied, true);
+  assert.ok(fs.existsSync(path.join(project, '.wise', 'profile.json')));
+  const report = run('project', 'report', project, '--json');
+  assert.equal(report.status, 0, report.stderr);
+  assert.equal(JSON.parse(report.stdout).profileStatus, 'ok');
+  const detect = run('project', 'detect', project, '--json');
+  assert.equal(detect.status, 0, detect.stderr);
+  assert.equal(JSON.parse(detect.stdout).matches[0].name, 'frontend');
+
+  const modelMissing = run('eval', '--model', 'm', '--json');
+  assert.equal(modelMissing.status, 1);
+  assert.ok(modelMissing.stderr.includes('WISE_SKILL_HUB_EVAL_ENDPOINT'));
+
+  const help = run('--help');
+  for (const line of ['lock [--apply]', 'outdated', 'env snapshot', 'env compare', 'project apply', 'project report']) {
+    assert.ok(help.stdout.includes(line), `help eksik: ${line}`);
+  }
+  assert.equal(run('env', 'nope').status, 1);
+  assert.equal(run('env', 'compare').status, 1);
+  assert.equal(run('project', 'apply').status, 1);
+  assert.equal(run('project', 'nope').status, 1);
+});

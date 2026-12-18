@@ -28,6 +28,9 @@ const versionMod = require('./src/version.js');
 const profilesMod = require('./src/profiles.js');
 const evalMod = require('./src/eval.js');
 const registryMod = require('./src/registry.js');
+const versioningMod = require('./src/versioning.js');
+const envMod = require('./src/env.js');
+const projectMod = require('./src/project.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -44,7 +47,7 @@ const AGENTS = [
 ];
 const PROTECTED = new Set(config.LEGACY_PROTECTED);
 
-const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md', 'source', 'out', 'port', 'update', 'timeout', 'min-score']);
+const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md', 'source', 'out', 'port', 'update', 'timeout', 'min-score', 'model']);
 
 /**
  * Komut sonrası argümanları ayrıştırır.
@@ -121,11 +124,18 @@ Usage:
   wise-skill-hub profile show <name> [--json]  Show a project profile and missing hub references
   wise-skill-hub profile match [dir] [--json]  Match a project's detected tags against profiles
   wise-skill-hub profile create <name> [dir] [--apply] [--json]  Capture a project profile (preview; --apply writes)
-  wise-skill-hub eval [skill...] [--min-score <n>] [--json]  Static skill quality evaluation (rubric score/grade)
+  wise-skill-hub eval [skill...] [--min-score <n>] [--model <name>] [--json]  Static skill quality evaluation (rubric; optional model review)
   wise-skill-hub registry index [--json]  Print the machine-readable registry catalog (read-only)
   wise-skill-hub registry serve [--port <port>]  Serve the catalog portal + registry API on localhost (default port 4180)
+  wise-skill-hub lock [--apply] [--json]  Create/update hub.lock.json (skill versions + hashes; preview by default)
+  wise-skill-hub outdated [--json]       Compare hub skills against hub.lock.json
+  wise-skill-hub env snapshot [--json] [--out <file>]  Capture AI harness environment snapshot (secret-free)
+  wise-skill-hub env compare <file> [<file2>] [--json]  Compare environment snapshots (or one snapshot to current)
+  wise-skill-hub project detect [dir] [--json]  Detect project tags, matching profiles, and local .wise profile
+  wise-skill-hub project apply <profile> [dir] [--apply] [--json]  Write .wise/profile.json (preview; --apply writes)
+  wise-skill-hub project report [dir] [--json]  Report project tags, local profile, hub profile, and recommendations
 
-Note: the registry API is read-only; publishing and approval happen through Git hub pull requests.`;
+Note: registry is read-only by default; setting WISE_SKILL_HUB_REGISTRY_TOKEN enables authenticated setup/profile publishing.`;
 
 const HELP_TR = `wise-skill-hub — hub → ajan skill senkronu + güncelleme kontrolü
 
@@ -167,11 +177,18 @@ Kullanım:
   wise-skill-hub profile show <ad> [--json]  Proje profilini ve eksik hub referanslarını gösterir
   wise-skill-hub profile match [dizin] [--json]  Projenin algılanan etiketlerini profillerle eşleştirir
   wise-skill-hub profile create <ad> [dizin] [--apply] [--json]  Projeden profil yakalar (önizleme; --apply yazar)
-  wise-skill-hub eval [skill...] [--min-score <n>] [--json]  Statik skill kalite değerlendirmesi (rubrik skor/not)
+  wise-skill-hub eval [skill...] [--min-score <n>] [--model <name>] [--json]  Statik skill kalite değerlendirmesi (rubrik; isteğe bağlı model incelemesi)
   wise-skill-hub registry index [--json]  Makine-okunur registry kataloğunu yazdırır (salt-okunur)
   wise-skill-hub registry serve [--port <port>]  Katalog portalını + registry API'sini localhost'ta açar (varsayılan port 4180)
+  wise-skill-hub lock [--apply] [--json]  hub.lock.json oluşturur/günceller (skill sürümleri + hash'ler; varsayılan önizleme)
+  wise-skill-hub outdated [--json]       Hub skill'lerini hub.lock.json ile karşılaştırır
+  wise-skill-hub env snapshot [--json] [--out <dosya>]  AI harness ortam snapshot'ı alır (secret içermez)
+  wise-skill-hub env compare <dosya> [<dosya2>] [--json]  Ortam snapshot'larını (veya bir snapshot'ı güncel ortamla) karşılaştırır
+  wise-skill-hub project detect [dizin] [--json]  Proje etiketlerini, eşleşen profilleri ve yerel .wise profilini tespit eder
+  wise-skill-hub project apply <profil> [dizin] [--apply] [--json]  .wise/profile.json yazar (varsayılan önizleme)
+  wise-skill-hub project report [dizin] [--json]  Proje etiketleri, yerel profil, hub profili ve önerileri raporlar
 
-Not: registry API'si salt-okunurdur; yayınlama ve onay Git hub pull request'leriyle yapılır.`;
+Not: registry varsayılan olarak salt-okunurdur; WISE_SKILL_HUB_REGISTRY_TOKEN ayarlanırsa token'lı setup/profil yayınlama açılır.`;
 
 const HELP = HELP_EN;
 
@@ -188,7 +205,7 @@ function uiLang() {
 const RESOLVED_COMMANDS = new Set([
   'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
   'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp', 'security', 'snapshot',
-  'version', 'deps', 'profile', 'eval', 'registry',
+  'version', 'deps', 'profile', 'eval', 'registry', 'lock', 'outdated', 'env', 'project',
 ]);
 
 async function main(argv = []) {
@@ -422,7 +439,56 @@ async function main(argv = []) {
       }
       case 'eval': {
         const minScore = flags['min-score'] === undefined || flags['min-score'] === false ? null : flags['min-score'];
-        return await evalMod.cmdEval({ skillNames: rest, resolved, json: !!flags.json, minScore });
+        const model = flags.model === undefined || flags.model === false ? null : String(flags.model);
+        return await evalMod.cmdEval({ skillNames: rest, resolved, json: !!flags.json, minScore, model });
+      }
+      case 'lock':
+        return await versioningMod.cmdLock({ resolved, apply: !!flags.apply, json: !!flags.json });
+      case 'outdated':
+        return await versioningMod.cmdOutdated({ resolved, json: !!flags.json });
+      case 'env': {
+        const sub = rest[0];
+        if (sub === 'snapshot') {
+          return await envMod.cmdEnvSnapshot({ resolved, json: !!flags.json, out: flags.out || null });
+        }
+        if (sub === 'compare') {
+          if (!rest[1]) {
+            usage('wise-skill-hub env compare <file> [<file2>] [--json]');
+            return 1;
+          }
+          return await envMod.cmdEnvCompare({
+            fileA: rest[1],
+            fileB: rest[2] || null,
+            resolved,
+            json: !!flags.json,
+          });
+        }
+        usage('wise-skill-hub env <snapshot|compare> ...');
+        return 1;
+      }
+      case 'project': {
+        const sub = rest[0];
+        if (sub === 'detect') {
+          return await projectMod.cmdProjectDetect({ projectDir: rest[1] || '.', resolved, json: !!flags.json });
+        }
+        if (sub === 'apply') {
+          if (!rest[1]) {
+            usage('wise-skill-hub project apply <profile> [dir] [--apply] [--json]');
+            return 1;
+          }
+          return await projectMod.cmdProjectApply({
+            profileName: rest[1],
+            projectDir: rest[2] || '.',
+            apply: !!flags.apply,
+            resolved,
+            json: !!flags.json,
+          });
+        }
+        if (sub === 'report') {
+          return await projectMod.cmdProjectReport({ projectDir: rest[1] || '.', resolved, json: !!flags.json });
+        }
+        usage('wise-skill-hub project <detect|apply|report> ...');
+        return 1;
       }
       case 'registry': {
         const sub = rest[0];
@@ -577,6 +643,34 @@ module.exports = {
   createRegistryServer: registryMod.createRegistryServer,
   cmdRegistryIndex: registryMod.cmdRegistryIndex,
   cmdRegistryServe: registryMod.cmdRegistryServe,
+  // Versioning modülü
+  HUB_LOCK_VERSION: versioningMod.HUB_LOCK_VERSION,
+  parseRangeTokens: versioningMod.parseRangeTokens,
+  isValidRange: versioningMod.isValidRange,
+  satisfiesRange: versioningMod.satisfiesRange,
+  readSkillVersion: versioningMod.readSkillVersion,
+  skillFingerprint: versioningMod.skillFingerprint,
+  buildLock: versioningMod.buildLock,
+  readHubLock: versioningMod.readHubLock,
+  computeOutdated: versioningMod.computeOutdated,
+  cmdLock: versioningMod.cmdLock,
+  cmdOutdated: versioningMod.cmdOutdated,
+  // Env modülü
+  ENV_SNAPSHOT_VERSION: envMod.ENV_SNAPSHOT_VERSION,
+  collectEnvSnapshot: envMod.collectEnvSnapshot,
+  diffEnvSnapshots: envMod.diffEnvSnapshots,
+  cmdEnvSnapshot: envMod.cmdEnvSnapshot,
+  cmdEnvCompare: envMod.cmdEnvCompare,
+  // Project modülü
+  PROJECT_PROFILE_VERSION: projectMod.PROJECT_PROFILE_VERSION,
+  validateProjectProfile: projectMod.validateProjectProfile,
+  readProjectProfile: projectMod.readProjectProfile,
+  cmdProjectDetect: projectMod.cmdProjectDetect,
+  cmdProjectApply: projectMod.cmdProjectApply,
+  cmdProjectReport: projectMod.cmdProjectReport,
+  // Eval model
+  extractModelJson: evalMod.extractModelJson,
+  reviewSkillWithModel: evalMod.reviewSkillWithModel,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI

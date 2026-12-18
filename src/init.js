@@ -317,7 +317,7 @@ function cmdHarnesses({ resolved = resolveConfig(), json = false, log = console.
     const enabled = h.enabled ? '✓' : '—';
     const detected = h.detected ? '✓' : '—';
     const mcp = h.mcp ? h.mcp.format : '-';
-    log(`  ${h.id}  enabled:${enabled}  detected:${detected}  ${h.skillsDir}  ${h.agentsDir || '-'}  ${mcp}`);
+    log(`  ${h.id}  enabled:${enabled}  detected:${detected}  ${h.skillsDir}  ${h.agentsDir || '-'}  ${mcp}  hooks:${h.hooks || '-'}`);
   }
 }
 

@@ -141,3 +141,76 @@ test('cmdEval: JSON/human çıktı, skill filtresi, --min-score exit kodları, h
     skills: [], summary: { count: 0, average: 0, grades: { A: 0, B: 0, C: 0, D: 0, F: 0 } }, minScore: null,
   });
 });
+
+test('cmdEval --model: OpenAI uyumlu endpoint, fake fetch, secret sızıntısı yok, hata exit 1', async () => {
+  const { resolved } = mkHub({ 'skills/good-skill/SKILL.md': GOOD_SKILL });
+  const calls = [];
+  const fakeFetch = async (url, init) => {
+    calls.push({ url, init });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: '```json\n{"score": 87, "summary": "Solid skill"}\n```' } }] }),
+    };
+  };
+  const logs = [];
+  const code = await cmdEval({
+    resolved,
+    model: 'test-model',
+    endpoint: 'http://127.0.0.1:9/v1/chat/completions',
+    apiKey: 'very-secret-key',
+    fetchImpl: fakeFetch,
+    json: true,
+    log: (...a) => logs.push(a.join(' ')),
+  });
+  assert.equal(code, 0);
+  const parsed = JSON.parse(logs.join('\n'));
+  assert.deepEqual(parsed.skills[0].modelReview, { model: 'test-model', ok: true, score: 87, summary: 'Solid skill' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'http://127.0.0.1:9/v1/chat/completions');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer very-secret-key');
+  assert.equal(JSON.parse(calls[0].init.body).model, 'test-model');
+  assert.ok(!logs.join('\n').includes('very-secret-key'));
+
+  const human = [];
+  const humanCode = await cmdEval({
+    resolved, model: 'test-model', endpoint: 'http://x.test/v1', apiKey: 'very-secret-key', fetchImpl: fakeFetch,
+    log: (...a) => human.push(a.join(' ')),
+  });
+  assert.equal(humanCode, 0);
+  assert.ok(human.join('\n').includes('87/100'));
+  assert.ok(!human.join('\n').includes('very-secret-key'));
+
+  const failLogs = [];
+  const failCode = await cmdEval({
+    resolved, model: 'm', endpoint: 'http://x.test/v1', apiKey: 'k',
+    fetchImpl: async () => ({ ok: false, status: 401 }), json: true, log: (...a) => failLogs.push(a.join(' ')),
+  });
+  assert.equal(failCode, 1);
+  assert.deepEqual(JSON.parse(failLogs.join('\n')).skills[0].modelReview, { model: 'm', ok: false, error: 'http-401' });
+
+  const netLogs = [];
+  const netCode = await cmdEval({
+    resolved, model: 'm', endpoint: 'http://x.test/v1', apiKey: 'very-secret-key',
+    fetchImpl: async () => { throw new Error('network with very-secret-key'); },
+    json: true, log: (...a) => netLogs.push(a.join(' ')),
+  });
+  assert.equal(netCode, 1);
+  assert.equal(JSON.parse(netLogs.join('\n')).skills[0].modelReview.error, 'network-error');
+  assert.ok(!netLogs.join('\n').includes('very-secret-key'));
+
+  const invalidLogs = [];
+  const invalidCode = await cmdEval({
+    resolved, model: 'm', endpoint: 'http://x.test/v1',
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'no json here' } }] }) }),
+    json: true, log: (...a) => invalidLogs.push(a.join(' ')),
+  });
+  assert.equal(invalidCode, 1);
+  assert.equal(JSON.parse(invalidLogs.join('\n')).skills[0].modelReview.error, 'invalid-response');
+
+  const errs = [];
+  const missingCode = await cmdEval({ resolved, model: 'm', endpoint: '', errorLog: (...a) => errs.push(a.join(' ')) });
+  assert.equal(missingCode, 1);
+  assert.ok(errs.join('\n').includes('WISE_SKILL_HUB_EVAL_ENDPOINT'));
+});

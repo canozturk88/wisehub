@@ -43,6 +43,7 @@ const BUILTIN_HARNESSES = [
     agentsDir: '~/.claude/agents',
     detectPath: '~/.claude',
     mcp: { format: 'json', configPath: '~/.claude.json', keyPath: ['mcpServers'] },
+    hooks: 'hooks',
   },
   {
     id: 'opencode',
@@ -51,6 +52,7 @@ const BUILTIN_HARNESSES = [
     agentsDir: '~/.config/opencode/agent',
     detectPath: '~/.config/opencode',
     mcp: null,
+    hooks: 'plugins',
   },
   {
     id: 'pi',
@@ -59,6 +61,7 @@ const BUILTIN_HARNESSES = [
     agentsDir: null,
     detectPath: '~/.pi/agent',
     mcp: null,
+    hooks: 'extensions',
   },
   {
     id: 'codex',
@@ -67,6 +70,7 @@ const BUILTIN_HARNESSES = [
     agentsDir: '~/.codex/agents',
     detectPath: '~/.codex',
     mcp: null,
+    hooks: 'none',
   },
   {
     id: 'cursor',
@@ -75,6 +79,7 @@ const BUILTIN_HARNESSES = [
     agentsDir: null,
     detectPath: '~/.cursor',
     mcp: { format: 'json', configPath: '~/.cursor/mcp.json', keyPath: ['mcpServers'] },
+    hooks: 'hooks',
   },
   {
     id: 'copilot',
@@ -83,6 +88,7 @@ const BUILTIN_HARNESSES = [
     agentsDir: null,
     detectPath: '~/.copilot',
     mcp: null,
+    hooks: 'none',
   },
 ];
 
@@ -140,6 +146,7 @@ function resolveBuiltin(def, override, { homeDir, legacy }) {
     skillsDir,
     agentsDir,
     mcp,
+    hooks: typeof override.hooks === 'string' ? override.hooks : (def.hooks || 'unknown'),
   };
 }
 
@@ -159,6 +166,7 @@ function resolveCustom(id, override, homeDir) {
     skillsDir,
     agentsDir,
     mcp,
+    hooks: typeof override.hooks === 'string' ? override.hooks : 'unknown',
   };
 }
 

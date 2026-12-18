@@ -139,7 +139,148 @@ function parseMinScore(value) {
   return { ok: true, value: num };
 }
 
-function cmdEval({ skillNames = [], resolved = resolveConfig(), json = false, minScore = null, log = console.log, errorLog = console.error } = {}) {
+const MAX_MODEL_SKILL_CHARS = 12000;
+
+function extractModelJson(content) {
+  if (content && typeof content === 'object' && !Array.isArray(content)) return content;
+  if (typeof content !== 'string') return null;
+  let text = content.trim();
+  text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  const tryParse = (s) => {
+    try { const v = JSON.parse(s); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; }
+  };
+  const direct = tryParse(text);
+  if (direct) return direct;
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start !== -1 && end > start) return tryParse(text.slice(start, end + 1));
+  return null;
+}
+
+// İsteğe bağlı model değerlendirmesi: OpenAI uyumlu chat completions endpoint'ine POST atar.
+// API anahtarı ve endpoint query'si asla çıktıya/hataya yazılmaz.
+async function reviewSkillWithModel({
+  skillText,
+  model,
+  endpoint,
+  apiKey = null,
+  fetchImpl = null,
+  timeoutMs = 30000,
+} = {}) {
+  const doFetch = fetchImpl || (typeof fetch === 'function' ? fetch : null);
+  if (!doFetch) return { model, ok: false, error: 'no-fetch' };
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs > 0 ? timeoutMs : 30000) : null;
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const prompt = typeof skillText === 'string' ? skillText.slice(0, MAX_MODEL_SKILL_CHARS) : '';
+    const res = await doFetch(endpoint, {
+      method: 'POST',
+      headers,
+      signal: controller ? controller.signal : undefined,
+      body: JSON.stringify({
+        model,
+        temperature: 0,
+        messages: [
+          { role: 'system', content: 'You are evaluating an AI coding skill prompt. Return strict JSON: {"score": <0-100 integer>, "summary": "<max 200 chars>"}.' },
+          { role: 'user', content: prompt },
+        ],
+      }),
+    });
+    if (!res || typeof res.ok !== 'boolean' || !res.ok) {
+      return { model, ok: false, error: `http-${res && res.status ? res.status : 'error'}` };
+    }
+    let data;
+    try { data = await res.json(); } catch { return { model, ok: false, error: 'invalid-response' }; }
+    const content = data && Array.isArray(data.choices) && data.choices[0] && data.choices[0].message
+      ? data.choices[0].message.content
+      : (data && data.content !== undefined ? data.content : data);
+    const parsed = extractModelJson(content);
+    if (!parsed || typeof parsed.score !== 'number' || !Number.isFinite(parsed.score)) {
+      return { model, ok: false, error: 'invalid-response' };
+    }
+    const score = Math.max(0, Math.min(100, Math.round(parsed.score)));
+    const summary = typeof parsed.summary === 'string' ? parsed.summary.slice(0, 500) : '';
+    return { model, ok: true, score, summary };
+  } catch (err) {
+    const error = err && err.name === 'AbortError' ? 'timeout' : 'network-error';
+    return { model, ok: false, error };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function runModelEval({
+  model, endpoint, apiKey, fetchImpl, timeoutMs,
+  resolved, skills, summary, threshold, json, log, errorLog, lang, result,
+}) {
+  if (typeof endpoint !== 'string' || endpoint.trim() === '') {
+    errorLog(t(lang, 'eval.modelEndpointMissing'));
+    return 1;
+  }
+  for (const s of skills) {
+    const read = readSkillFile(resolved.paths.skillsDir, s.name);
+    if (read.text === null) {
+      s.modelReview = { model, ok: false, error: read.error || 'missing-skill-md' };
+      continue;
+    }
+    s.modelReview = await reviewSkillWithModel({
+      skillText: read.text,
+      model,
+      endpoint,
+      apiKey,
+      fetchImpl,
+      timeoutMs,
+    });
+  }
+  if (json) {
+    log(JSON.stringify(result, null, 2));
+  } else if (skills.length === 0) {
+    log(t(lang, 'eval.noSkills'));
+  } else {
+    log(t(lang, 'eval.header', { count: skills.length }));
+    for (const s of skills) {
+      log(t(lang, 'eval.row', {
+        name: s.name,
+        score: s.score,
+        grade: s.grade,
+        metadata: s.dimensions.metadata,
+        structure: s.dimensions.structure,
+        documentation: s.dimensions.documentation,
+        safety: s.dimensions.safety,
+        clarity: s.dimensions.clarity,
+      }));
+      const mr = s.modelReview;
+      if (mr && mr.ok) {
+        log(t(lang, 'eval.modelLine', { model: mr.model, score: mr.score, summary: mr.summary || '-' }));
+      } else if (mr) {
+        log(t(lang, 'eval.modelFailed', { model: mr.model, error: mr.error }));
+      }
+    }
+    log(t(lang, 'eval.summary', {
+      average: summary.average,
+      A: summary.grades.A, B: summary.grades.B, C: summary.grades.C, D: summary.grades.D, F: summary.grades.F,
+    }));
+  }
+  if (threshold !== null && skills.some((s) => s.score < threshold)) return 1;
+  if (skills.some((s) => s.modelReview && s.modelReview.ok === false)) return 1;
+  return 0;
+}
+
+function cmdEval({
+  skillNames = [],
+  resolved = resolveConfig(),
+  json = false,
+  minScore = null,
+  model = null,
+  endpoint,
+  apiKey,
+  fetchImpl,
+  timeoutMs = 30000,
+  log = console.log,
+  errorLog = console.error,
+} = {}) {
   const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
   const parsedMin = parseMinScore(minScore);
   if (!parsedMin.ok) {
@@ -175,6 +316,25 @@ function cmdEval({ skillNames = [], resolved = resolveConfig(), json = false, mi
   };
   const result = { skills, summary, minScore: threshold };
 
+  if (model) {
+    return runModelEval({
+      model,
+      endpoint: endpoint !== undefined ? endpoint : process.env.WISE_SKILL_HUB_EVAL_ENDPOINT,
+      apiKey: apiKey !== undefined ? apiKey : process.env.WISE_SKILL_HUB_EVAL_API_KEY,
+      fetchImpl,
+      timeoutMs,
+      resolved,
+      skills,
+      summary,
+      threshold,
+      json,
+      log,
+      errorLog,
+      lang,
+      result,
+    });
+  }
+
   if (json) {
     log(JSON.stringify(result, null, 2));
   } else if (skills.length === 0) {
@@ -209,5 +369,7 @@ module.exports = {
   evaluateSkills,
   gradeFor,
   parseMinScore,
+  extractModelJson,
+  reviewSkillWithModel,
   cmdEval,
 };
