@@ -198,9 +198,12 @@ function renderSetupCard(s, lang) {
     .join(' ')
     .toLowerCase();
   const installCmd = `wise-skill-hub setup install ${name}`;
+  const copyLabel = t(lang, 'site.copy');
+  const copiedLabel = t(lang, 'site.copied');
+  const encodedTags = tags.map((tag) => encodeURIComponent(tag)).join(' ');
 
   const lines = [];
-  lines.push(`<article class="card setup" data-tags="${escapeHtml(tags.join(' '))}" data-text="${escapeHtml(searchText)}">`);
+  lines.push(`<article class="card setup" data-tags="${escapeHtml(encodedTags)}" data-text="${escapeHtml(searchText)}">`);
   lines.push(`  <h3>${escapeHtml(name)}</h3>`);
   if (description) lines.push(`  <p class="description">${escapeHtml(description)}</p>`);
   if (recommendedBy) {
@@ -218,7 +221,7 @@ function renderSetupCard(s, lang) {
   if (mcp.length) {
     lines.push(`  <p class="items"><span class="kind">${escapeHtml(t(lang, 'site.mcp'))}</span>: ${mcp.map((x) => escapeHtml(x)).join(', ')}</p>`);
   }
-  lines.push(`  <p class="install"><code>${escapeHtml(installCmd)}</code> <button type="button" class="copy" data-copy="${escapeHtml(installCmd)}">${escapeHtml(t(lang, 'site.copy'))}</button></p>`);
+  lines.push(`  <p class="install"><code>${escapeHtml(installCmd)}</code> <button type="button" class="copy" data-copy="${escapeHtml(installCmd)}" data-label="${escapeHtml(copyLabel)}" data-copied="${escapeHtml(copiedLabel)}">${escapeHtml(copyLabel)}</button></p>`);
   lines.push('</article>');
   return lines.join('\n');
 }
@@ -274,11 +277,14 @@ const SITE_JS = `(function () {
   var setups = Array.prototype.slice.call(document.querySelectorAll('.setup'));
   var items = Array.prototype.slice.call(document.querySelectorAll('.item'));
   var activeTag = '';
+  function decodeTag(token) {
+    try { return decodeURIComponent(token); } catch (e) { return token; }
+  }
   function apply() {
     var q = search ? search.value.trim().toLowerCase() : '';
     setups.forEach(function (el) {
       var text = el.dataset.text || '';
-      var tags = (el.dataset.tags || '').split(/\\s+/).filter(Boolean);
+      var tags = (el.dataset.tags || '').split(' ').filter(Boolean).map(decodeTag);
       var matchSearch = !q || text.indexOf(q) !== -1;
       var matchTag = !activeTag || tags.indexOf(activeTag) !== -1;
       if (matchSearch && matchTag) el.classList.remove('hidden');
@@ -302,13 +308,48 @@ const SITE_JS = `(function () {
       apply();
     });
   });
+  function legacyCopy(value) {
+    var area = null;
+    try {
+      area = document.createElement('textarea');
+      area.value = value;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.top = '-9999px';
+      document.body.appendChild(area);
+      area.select();
+      if (typeof area.setSelectionRange === 'function') area.setSelectionRange(0, area.value.length);
+      return document.execCommand('copy') === true;
+    } catch (e) {
+      return false;
+    } finally {
+      if (area && area.parentNode) area.parentNode.removeChild(area);
+    }
+  }
+  function showCopied(btn, ok) {
+    if (!ok) return;
+    var label = btn.dataset.label || btn.textContent || '';
+    var copied = btn.dataset.copied || label;
+    btn.textContent = copied;
+    setTimeout(function () { btn.textContent = label; }, 1500);
+  }
   Array.prototype.slice.call(document.querySelectorAll('.copy')).forEach(function (btn) {
     btn.addEventListener('click', function () {
+      var value = btn.dataset.copy || '';
+      var fallback = function () { showCopied(btn, legacyCopy(value)); };
       if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
         try {
-          var p = navigator.clipboard.writeText(btn.dataset.copy || '');
-          if (p && typeof p.catch === 'function') p.catch(function () {});
-        } catch (e) {}
+          var p = navigator.clipboard.writeText(value);
+          if (p && typeof p.then === 'function') {
+            p.then(function () { showCopied(btn, true); }, function () { fallback(); });
+          } else {
+            showCopied(btn, true);
+          }
+        } catch (e) {
+          fallback();
+        }
+      } else {
+        fallback();
       }
     });
   });

@@ -2,11 +2,17 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
+const vm = require('node:vm');
 const {
   collectCatalogData, renderSiteHtml, escapeHtml, cmdSite, resolveConfig, t,
 } = require('../wise-skill-hub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-site-')); }
+function extractClientJs(html) {
+  const m = /<script>([\s\S]*?)<\/script>\s*<\/body>/.exec(html);
+  assert.ok(m, 'istemci script bulundu');
+  return m[1];
+}
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function mkHub(home, hubRel = 'Şirket Hub/ai') {
@@ -83,6 +89,152 @@ test('renderSiteHtml: boş hub + tr etiketleri + html lang (Review Focus 4/5)', 
   const data = collectCatalogData({ resolved: r });
   assert.deepEqual([data.skills, data.agents, data.mcp, data.setups], [[], [], [], []]);
   assert.ok(renderSiteHtml(data).startsWith('<!doctype html>'));
+});
+
+test('renderSiteHtml: çok kelimeli tag data-tags içinde encode edilir, istemci JS decode edip filtreler', () => {
+  const data = {
+    generatedAt: '2026-12-18T10:00:00.000Z', hubName: 'acme', lang: 'en',
+    skills: [], agents: [], mcp: [],
+    setups: [
+      { name: 'rn', description: 'RN', recommendedBy: 'ali', tags: ['react native', 'sql'], skills: [], agents: [], mcp: [] },
+      { name: 'pg', description: 'PG', recommendedBy: 'ali', tags: ['postgres', 'sql'], skills: [], agents: [], mcp: [] },
+    ],
+  };
+  const html = renderSiteHtml(data);
+  assert.ok(html.includes('data-tags="react%20native sql"'));
+  assert.ok(html.includes('data-tags="postgres sql"'));
+  assert.ok(!html.includes('data-tags="react native sql"'), 'iç boşluk encode edildi');
+  assert.ok(html.includes('data-tag="react native"'));
+  const clientJs = extractClientJs(html);
+  assert.ok(clientJs.includes('decodeURIComponent'));
+
+  function makeEl(dataset, extra = {}) {
+    const classes = new Set();
+    const el = {
+      dataset,
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c),
+      },
+      addEventListener: (ev, fn) => { if (ev === 'click') el.click = fn; },
+      ...extra,
+    };
+    return el;
+  }
+  const search = makeEl({}, { value: '', addEventListener: () => {} });
+  const tagButtons = ['', 'postgres', 'react native', 'sql'].map((tag) => makeEl({ tag }));
+  const tagAttrs = Array.from(html.matchAll(/<article class="card setup" data-tags="([^"]*)"/g), (m) => m[1]);
+  assert.deepEqual(tagAttrs, ['react%20native sql', 'postgres sql']);
+  const setups = tagAttrs.map((attr) => makeEl({ tags: attr, text: '' }));
+  setups.push(makeEl({ tags: '%E0%A4%A sql', text: '' }));
+  const document = {
+    getElementById: (id) => (id === 'search' ? search : null),
+    querySelectorAll: (sel) => {
+      if (sel === 'button.tag') return tagButtons;
+      if (sel === '.setup') return setups;
+      return [];
+    },
+  };
+  vm.runInNewContext(clientJs, { document });
+  const reactNativeBtn = tagButtons.find((b) => b.dataset.tag === 'react native');
+  reactNativeBtn.click();
+  assert.equal(setups[0].classList.contains('hidden'), false, 'react native setup görünür');
+  assert.equal(setups[1].classList.contains('hidden'), true, 'postgres setup gizli');
+  assert.equal(setups[2].classList.contains('hidden'), true, 'bozuk encode token çökmez');
+  reactNativeBtn.click();
+  assert.equal(setups[0].classList.contains('hidden'), false, 'filtre temizlenince rn görünür');
+  assert.equal(setups[1].classList.contains('hidden'), false, 'filtre temizlenince pg görünür');
+});
+
+test('renderSiteHtml: kopyala düğmesi data-copied + fallback execCommand; innerHTML yok', () => {
+  const data = {
+    generatedAt: '2026-12-18T10:00:00.000Z', hubName: 'acme', lang: 'en',
+    skills: [], agents: [], mcp: [],
+    setups: [{ name: 'postgres', description: 'PG', recommendedBy: 'ali', tags: ['postgres'], skills: [], agents: [], mcp: [] }],
+  };
+  const html = renderSiteHtml(data);
+  assert.ok(html.includes('data-copied="Copied!"'));
+  assert.ok(html.includes('data-label="Copy"'));
+  assert.equal(t('en', 'site.copied'), 'Copied!');
+  assert.equal(t('tr', 'site.copied'), 'Kopyalandı');
+  const clientJs = extractClientJs(html);
+  assert.ok(clientJs.includes('execCommand'));
+  assert.ok(clientJs.includes('clipboard'));
+  assert.ok(clientJs.includes('textContent'));
+  assert.ok(!clientJs.includes('innerHTML'));
+  const trHtml = renderSiteHtml({ ...data, lang: 'tr' });
+  assert.ok(trHtml.includes('data-copied="Kopyalandı"'));
+  assert.ok(trHtml.includes('data-label="Kopyala"'));
+});
+
+test('istemci JS: clipboard yoksa/reddederse textarea + execCommand fallback ve kopyalandı geri bildirimi', async () => {
+  const data = {
+    generatedAt: '2026-12-18T10:00:00.000Z', hubName: 'acme', lang: 'en',
+    skills: [], agents: [], mcp: [],
+    setups: [{ name: 'postgres', description: 'PG', recommendedBy: 'ali', tags: ['postgres'], skills: [], agents: [], mcp: [] }],
+  };
+  const clientJs = extractClientJs(renderSiteHtml(data));
+
+  function makeHarness({ clipboard } = {}) {
+    const btn = {
+      dataset: { copy: 'wise-skill-hub setup install postgres', label: 'Copy', copied: 'Copied!' },
+      textContent: 'Copy',
+      addEventListener(ev, fn) { if (ev === 'click') btn.click = fn; },
+    };
+    const appended = [];
+    const body = {
+      appendChild(el) { appended.push(el); el.parentNode = body; },
+      removeChild(el) { const i = appended.indexOf(el); if (i !== -1) appended.splice(i, 1); el.parentNode = null; },
+    };
+    let execCommands = 0;
+    const area = {
+      value: '', style: {}, parentNode: null,
+      setAttribute() {}, select() {}, setSelectionRange() {},
+    };
+    const document = {
+      getElementById: () => null,
+      querySelectorAll: (sel) => (sel === '.copy' ? [btn] : []),
+      createElement: (tag) => { assert.equal(tag, 'textarea'); return area; },
+      body,
+      execCommand: (cmd) => { assert.equal(cmd, 'copy'); execCommands++; return true; },
+    };
+    const timers = [];
+    const context = {
+      document,
+      setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    };
+    if (clipboard !== undefined) context.navigator = { clipboard };
+    vm.runInNewContext(clientJs, context);
+    return { btn, area, appended, timers, execCommands: () => execCommands };
+  }
+
+  const rejected = makeHarness({ clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
+  rejected.btn.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(rejected.execCommands(), 1);
+  assert.equal(rejected.area.value, 'wise-skill-hub setup install postgres');
+  assert.equal(rejected.appended.length, 0, 'geçici textarea temizlendi');
+  assert.equal(rejected.btn.textContent, 'Copied!');
+  assert.deepEqual(rejected.timers.map((t) => t.ms), [1500]);
+  rejected.timers[0].fn();
+  assert.equal(rejected.btn.textContent, 'Copy');
+
+  const missing = makeHarness();
+  missing.btn.click();
+  assert.equal(missing.execCommands(), 1);
+  assert.equal(missing.appended.length, 0);
+  assert.equal(missing.btn.textContent, 'Copied!');
+  missing.timers[0].fn();
+  assert.equal(missing.btn.textContent, 'Copy');
+
+  const ok = makeHarness({ clipboard: { writeText: () => Promise.resolve() } });
+  ok.btn.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(ok.execCommands(), 0);
+  assert.equal(ok.btn.textContent, 'Copied!');
+  ok.timers[0].fn();
+  assert.equal(ok.btn.textContent, 'Copy');
 });
 
 test('cmdSite: --out dizinine index.html yazar; dosya hedefinde hata 1 (Review Focus 3)', () => {

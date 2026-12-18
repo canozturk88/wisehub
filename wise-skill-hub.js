@@ -198,9 +198,13 @@ async function main(argv = []) {
       case 'scan':
         return await scan.cmdScan({ projectDir: rest[0] || '.', json: !!flags.json, resolved });
       case 'site':
+        if (flags.out === '') {
+          console.error('Kullanım: wise-skill-hub site [--out <dizin>]');
+          return 1;
+        }
         return await siteMod.cmdSite({ out: flags.out || rest[0] || null, resolved });
       case 'serve': {
-        const rawPort = flags.port === undefined || flags.port === false ? 4173 : Number(flags.port);
+        const rawPort = flags.port === undefined || flags.port === false ? 4173 : flags.port;
         return await serveMod.cmdServe({ port: rawPort, resolved });
       }
       default:

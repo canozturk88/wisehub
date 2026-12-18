@@ -203,6 +203,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - run: |
+          mkdir -p ~/.wise-skill-hub
+          printf '{"version":1,"hub":{"root":"%s"}}' "$GITHUB_WORKSPACE" > ~/.wise-skill-hub/config.json
       - run: npx wise-skill-hub site --out _site
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -217,6 +220,8 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v4
 ```
+
+> Not: `site` kataloğu `hub.root` altındaki `setups/`, `skills/`, `agents/` ve `mcp/` dizinlerini okur. Temiz bir GitHub Actions runner'ında kullanıcı config'i yoksa `resolveConfig()` legacy moda düşer ve `~/.agents` dizinini okur; bu yüzden workflow önce `hub.root`'u checkout dizinine (`$GITHUB_WORKSPACE`) işaret eden bir bootstrap config yazar. Aksi halde boş bir katalog yayınlanır.
 
 `serve` aynı kataloğu `node:http` ile **yalnız `127.0.0.1`** üzerinde, salt-okunur sunar (yalnız `GET`/`HEAD`; hiçbir dosyaya yazmaz). Geçersiz port (`abc`, negatif, `>65535`) veya dolu port net hata + çıkış kodu 1 verir; `--port` verilmezse 4173 kullanılır.
 

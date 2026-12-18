@@ -140,4 +140,20 @@ test('CLI site/serve: geçici HOME ile site üretir, geçersiz port 1 döner', (
   const serve = spawnSync(process.execPath, [BIN, 'serve', '--port', 'abc'], { encoding: 'utf8', env });
   assert.equal(serve.status, 1);
   assert.ok(serve.stderr.length > 0);
+  assert.ok(serve.stderr.includes('abc'), serve.stderr);
+});
+
+test('CLI site --out= (boş değer): çıkış 1, kullanım hatası, hiçbir dosya yazılmaz', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-outempty-'));
+  const company = path.join(home, 'company');
+  const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: company } });
+  writeJson(path.join(company, 'setups', 'postgres.json'), { name: 'postgres', description: 'PG', recommendedBy: 'ali', tags: ['postgres'], skills: [], agents: [], mcp: [] });
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-cwd-'));
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const r = spawnSync(process.execPath, [BIN, 'site', '--out='], { cwd, encoding: 'utf8', env });
+  assert.equal(r.status, 1, r.stderr);
+  assert.ok(r.stderr.includes('--out'), r.stderr);
+  assert.ok(!fs.existsSync(path.join(cwd, 'index.html')));
+  assert.ok(!fs.existsSync(path.join(cwd, 'wise-skill-hub-site')));
 });
