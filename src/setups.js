@@ -108,6 +108,14 @@ function sourceCacheDir(paths, sourceName) {
   return path.join(paths.sourcesDir, sourceName);
 }
 
+function isSymlink(p) {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 function isValidSource(src) {
   return isPlainObject(src)
     && isValidName(src.name)
@@ -130,18 +138,26 @@ function refreshSources({ config, paths, gitImpl } = {}) {
     }
     const dir = sourceCacheDir(paths, src.name);
     let r;
-    if (fs.existsSync(dir)) {
-      r = gitPull(dir, { gitImpl });
-    } else {
-      fs.mkdirSync(paths.sourcesDir, { recursive: true });
-      r = gitClone(src.url, dir, { branch: src.branch || null, gitImpl });
+    try {
+      if (fs.existsSync(dir)) {
+        r = gitPull(dir, { gitImpl });
+      } else {
+        fs.mkdirSync(paths.sourcesDir, { recursive: true });
+        r = gitClone(src.url, dir, { branch: src.branch || null, gitImpl });
+      }
+      const ok = !!(r && r.ok);
+      const status = r && typeof r.status === 'number' ? r.status : null;
+      const error = ok ? null : ((r && (r.stderr || (r.status != null ? `exit ${r.status}` : null))) || 'git failed');
+      results.push({ name: src.name, ok, status, error });
+    } catch (e) {
+      // Tek kaynağın fs/git hatası diğer kaynakların yenilenmesini engellemez.
+      results.push({
+        name: src.name,
+        ok: false,
+        status: null,
+        error: e && e.message ? e.message : String(e),
+      });
     }
-    results.push({
-      name: src.name,
-      ok: r.ok,
-      status: r.status,
-      error: r.ok ? null : (r.stderr || `exit ${r.status}`),
-    });
   }
   return { ok: results.every((r) => r.ok), results };
 }
@@ -289,6 +305,10 @@ function cmdSetupPublish({ file, resolved = resolveConfig(), log = console.log, 
 
   const { paths } = resolved;
   const target = path.join(paths.setupsDir, `${setup.name}.json`);
+  if (isSymlink(target)) {
+    err(t(lang, 'setup.publish.targetSymlink', { path: target }));
+    return 1;
+  }
   if (fs.existsSync(target)) {
     let existing = null;
     try {

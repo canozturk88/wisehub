@@ -28,11 +28,11 @@ test('cmdInit --yes: defaultSetups kurulur (skill link + agent + mcp), setup log
     hubJson: { defaultSetups: ['frontend'] },
     skills: { fe: 'FE-SKILL' },
     agents: { 'rev.md': '---\nname: rev\ndescription: Rev\n---\n\nBody\n' },
-    mcp: {},
+    mcp: { 'pg.json': { command: 'npx', args: ['-y', 'pg-mcp'] } },
     setups: {
       'frontend.json': {
         name: 'frontend', description: 'FE', recommendedBy: 'ali', tags: ['react'],
-        skills: ['fe'], agents: ['rev'], mcp: [],
+        skills: ['fe'], agents: ['rev'], mcp: ['pg'],
       },
     },
   });
@@ -40,7 +40,61 @@ test('cmdInit --yes: defaultSetups kurulur (skill link + agent + mcp), setup log
   assert.equal(code, 0);
   assert.ok(fs.existsSync(path.join(home, '.claude', 'skills', 'fe', 'SKILL.md')), 'setup skill linklendi');
   assert.ok(fs.existsSync(path.join(home, '.claude', 'agents', 'rev.md')), 'setup agent yazıldı');
+  const claudeCfg = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'));
+  assert.ok(claudeCfg.mcpServers && claudeCfg.mcpServers.pg, 'setup mcp yazıldı');
   assert.ok(logs.join('\n').includes('frontend'));
+});
+
+test('cmdInit --yes: setup kaynaklı yeni hub skill ikinci sync ile harnesslara linklenir', async () => {
+  const home = tmpdir();
+  fs.mkdirSync(path.join(home, '.claude'));
+  const setupSource = path.join(home, '.wise-skill-hub', 'sources', 'public');
+  fs.mkdirSync(path.join(setupSource, 'skills', 'extra-skill'), { recursive: true });
+  fs.writeFileSync(path.join(setupSource, 'skills', 'extra-skill', 'SKILL.md'), 'EXTRA-SKILL');
+  writeJson(path.join(setupSource, 'setups', 'extra.json'), {
+    name: 'extra', description: 'Extra', recommendedBy: 'ali', tags: ['node'], skills: ['extra-skill'], agents: [], mcp: [],
+  });
+  const logs = [];
+  const clone = fakeClone({
+    hubJson: {
+      defaultSetups: ['public:extra'],
+      setupSources: [{ name: 'public', url: 'https://x/public.git' }],
+    },
+  });
+  const code = await cmdInit({ hubUrl: 'https://x/hub.git', yes: true }, { homeDir: home, gitImpl: clone, log: (...a) => logs.push(a.join(' ')), err: () => {} });
+  assert.equal(code, 0);
+  const linked = path.join(home, '.claude', 'skills', 'extra-skill', 'SKILL.md');
+  assert.ok(fs.existsSync(linked), 'ikinci sync setup skillini linkledi');
+  assert.equal(fs.readFileSync(linked, 'utf8'), 'EXTRA-SKILL');
+  assert.ok(logs.join('\n').includes('extra'));
+});
+
+test('cmdInit --yes: bozuk/geçersiz defaultSetups girdileri uyarı+atlanır, config yazılır, exit 0', async () => {
+  const home = tmpdir();
+  fs.mkdirSync(path.join(home, '.claude'));
+  const logs = [];
+  const clone = fakeClone({ hubJson: { defaultSetups: ['../evil', 42] } });
+  const code = await cmdInit({ hubUrl: 'https://x/hub.git', yes: true }, { homeDir: home, gitImpl: clone, log: (...a) => logs.push(a.join(' ')), err: () => {} });
+  assert.equal(code, 0);
+  assert.ok(fs.existsSync(path.join(home, '.wise-skill-hub', 'config.json')), 'config yazıldı');
+  const out = logs.join('\n');
+  assert.ok(out.includes('../evil'), 'geçersiz defaultSetup adı uyarıldı');
+  assert.ok(out.includes('42'), 'metin olmayan defaultSetup uyarıldı');
+});
+
+test('cmdInit --yes: önbelleksiz kaynaktaki defaultSetup uyarısı setup list --refresh ipucu içerir', async () => {
+  const home = tmpdir();
+  fs.mkdirSync(path.join(home, '.claude'));
+  const logs = [];
+  const clone = fakeClone({
+    hubJson: {
+      defaultSetups: ['public:extra'],
+      setupSources: [{ name: 'public', url: 'https://x/public.git' }],
+    },
+  });
+  const code = await cmdInit({ hubUrl: 'https://x/hub.git', yes: true }, { homeDir: home, gitImpl: clone, log: (...a) => logs.push(a.join(' ')), err: () => {} });
+  assert.equal(code, 0);
+  assert.ok(logs.join('\n').includes('setup list --refresh'), 'refresh ipucu loglandı');
 });
 
 test('cmdInit onay reddedilince defaultSetups kurulmaz; var olmayan defaultSetup uyarı+0', async () => {

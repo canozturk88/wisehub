@@ -22,6 +22,31 @@ function cloneLegacyUpdates() {
   return Object.fromEntries(Object.entries(LEGACY_UPDATES).map(([k, v]) => [k, { ...v }]));
 }
 
+function defaultSetupLabel(name) {
+  if (typeof name === 'string') return name;
+  try {
+    const json = JSON.stringify(name);
+    return json === undefined ? String(name) : json;
+  } catch {
+    return String(name);
+  }
+}
+
+// defaultSetup bir kaynağa işaret ediyor ama o kaynağın önbelleği yoksa ipucu için kaynak adını döndür.
+function uncachedSourceOf(input, resolved) {
+  if (typeof input !== 'string') return null;
+  const idx = input.indexOf(':');
+  if (idx <= 0) return null;
+  const source = input.slice(0, idx);
+  if (source === 'hub') return null;
+  const sources = resolved && resolved.config && Array.isArray(resolved.config.setupSources)
+    ? resolved.config.setupSources
+    : [];
+  if (!sources.some(s => s && s.name === source)) return null;
+  if (resolved.paths && fs.existsSync(path.join(resolved.paths.sourcesDir, source))) return null;
+  return source;
+}
+
 /**
  * Init config nesnesi üretir (saf).
  * @param {{ mode: 'company'|'fresh-local'|'legacy-adopt', hubRoot: string, hubUrl?: string|null, harnesses?: object|null, lang?: string|null }} opts
@@ -210,9 +235,21 @@ async function cmdInit(opts = {}, deps = {}) {
   const defaultSetups = resolved.config.defaultSetups || [];
   const defaultPlans = [];
   for (const name of defaultSetups) {
-    const res = loadSetupPlan({ input: name, resolved });
+    const label = defaultSetupLabel(name);
+    let res;
+    try {
+      res = loadSetupPlan({ input: name, resolved });
+    } catch (e) {
+      if (e && e.code === 'EINVALID') {
+        log(T('init.defaultSetupMissing', { name: label }));
+        continue;
+      }
+      throw e;
+    }
     if (!res.ok) {
-      log(T('init.defaultSetupMissing', { name }));
+      log(T('init.defaultSetupMissing', { name: label }));
+      const uncachedSource = uncachedSourceOf(name, resolved);
+      if (uncachedSource) log(T('setup.warn.source-not-cached', { source: uncachedSource }));
       continue;
     }
     defaultPlans.push(res.plan);
@@ -238,10 +275,12 @@ async function cmdInit(opts = {}, deps = {}) {
     log,
   });
   let setupFailed = 0;
+  let setupDone = 0;
   let hubSkillsChanged = false;
   for (const plan of defaultPlans) {
     const res = applyInstallPlan(plan, { resolved, log });
     setupFailed += res.failed.length;
+    setupDone += res.done.length;
     if (res.done.some(a => a.kind === 'hub-skill-copy' || a.kind === 'hub-skill-overwrite')) {
       hubSkillsChanged = true;
     }
@@ -249,7 +288,11 @@ async function cmdInit(opts = {}, deps = {}) {
   }
   let syncCode2 = 0;
   if (hubSkillsChanged) syncCode2 = cmdSync({ resolved, log });
-  log(T('init.done', { failed: failed.length + setupFailed, count: mutating.length, harnesses: st.agents.length }));
+  log(T('init.done', {
+    failed: failed.length + setupFailed,
+    count: mutating.length + setupDone,
+    harnesses: st.agents.length,
+  }));
   log(T('init.nextSteps'));
   return (failed.length || setupFailed || syncCode2) ? 1 : 0;
 }

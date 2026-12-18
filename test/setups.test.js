@@ -189,6 +189,84 @@ test('invalid-source: metin olmayan kaynak adı ? olarak normalize edilir', () =
   assert.deepEqual(invalid.map(w => w.source), ['?', '?']);
 });
 
+test('refreshSources: git throw / kaynak dizini dosya olsa bile satır kaydeder ve diğer kaynağa devam eder', () => {
+  const home = tmpdir();
+  const r = resolvedWith(home, { hub: { root: path.join(home, 'company') }, setupSources: [
+    { name: 'boom', url: 'https://x/boom.git' },
+    { name: 'ok', url: 'https://x/ok.git' },
+  ] });
+  const boomDir = sourceCacheDir(r.paths, 'boom');
+  mkdirp(boomDir);
+  mkdirp(sourceCacheDir(r.paths, 'ok'));
+  const res = refreshSources({
+    config: r.config, paths: r.paths,
+    gitImpl: (args) => {
+      if (args[0] === '-C' && args[1] === boomDir) throw new Error('boom git');
+      return { status: 0, stdout: '', stderr: '' };
+    },
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.results.length, 2);
+  assert.equal(res.results[0].name, 'boom');
+  assert.equal(res.results[0].ok, false);
+  assert.equal(res.results[0].status, null);
+  assert.match(res.results[0].error, /boom git/);
+  assert.equal(res.results[1].name, 'ok');
+  assert.equal(res.results[1].ok, true);
+  assert.equal(res.results[1].error, null);
+
+  // sourcesDir bir dosya ise clone/mkdir hatası satır olarak döner, throw etmez
+  const home2 = tmpdir();
+  const r2 = resolvedWith(home2, { hub: { root: path.join(home2, 'company') }, setupSources: [
+    { name: 'uncached', url: 'https://x/uncached.git' },
+  ] });
+  fs.mkdirSync(path.dirname(r2.paths.sourcesDir), { recursive: true });
+  fs.writeFileSync(r2.paths.sourcesDir, 'not-a-dir');
+  let thrown = null;
+  let res2 = null;
+  try {
+    res2 = refreshSources({ config: r2.config, paths: r2.paths, gitImpl: () => ({ status: 0, stdout: '', stderr: '' }) });
+  } catch (e) { thrown = e; }
+  assert.equal(thrown, null);
+  assert.equal(res2.ok, false);
+  assert.equal(res2.results.length, 1);
+  assert.equal(res2.results[0].name, 'uncached');
+  assert.equal(res2.results[0].ok, false);
+  assert.equal(res2.results[0].status, null);
+  assert.ok(res2.results[0].error && res2.results[0].error.length > 0);
+});
+
+test('cmdSetupPublish: symlink hedefe yazmaz, exit 1, hedef dosya dokunulmaz (canlı + kırık)', () => {
+  const home = tmpdir();
+  const r = resolvedWith(home, { hub: { root: path.join(home, 'company') } });
+  const srcDir = tmpdir();
+  const file = path.join(srcDir, 'postgres.json');
+  writeJson(file, mkSetup('postgres'));
+  mkdirp(r.paths.setupsDir);
+  const target = path.join(r.paths.setupsDir, 'postgres.json');
+  const outside = path.join(home, 'outside-publish.json');
+  fs.writeFileSync(outside, 'OUTSIDE-PUBLISH');
+  fs.symlinkSync(outside, target, 'file');
+  const errs = [];
+  assert.equal(cmdSetupPublish({ file, resolved: r, log: () => {}, err: (...a) => errs.push(a.join(' ')) }), 1);
+  assert.ok(errs.length > 0);
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'OUTSIDE-PUBLISH');
+  assert.ok(fs.lstatSync(target).isSymbolicLink());
+
+  // kırık symlink hedefi: dış dosya oluşturulmaz, symlink korunur
+  const home2 = tmpdir();
+  const r2 = resolvedWith(home2, { hub: { root: path.join(home2, 'company') } });
+  mkdirp(r2.paths.setupsDir);
+  const target2 = path.join(r2.paths.setupsDir, 'postgres.json');
+  const missingOutside = path.join(home2, 'must-not-be-created.json');
+  fs.symlinkSync(missingOutside, target2, 'file');
+  const errs2 = [];
+  assert.equal(cmdSetupPublish({ file, resolved: r2, log: () => {}, err: (...a) => errs2.push(a.join(' ')) }), 1);
+  assert.ok(errs2.length > 0);
+  assert.ok(!fs.existsSync(missingOutside));
+  assert.ok(fs.lstatSync(target2).isSymbolicLink());
+});
+
 test('cmdSetupPublish: recommendedBy olmadan yayınlanan minimal setup katalogda okunur; tekrar yayın yedek üretmez', () => {
   const home = tmpdir();
   const r = resolvedWith(home, { hub: { root: path.join(home, 'company') } });

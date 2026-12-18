@@ -170,7 +170,7 @@ Tespit edilen: node, postgres, sql
     kur: wise-skill-hub setup install postgres
 ```
 
-`--json` sözleşmesi: `{ "detectedTags": [...], "recommendations": [{ "name", "source", "recommendedBy", "matchedTags", "score", "skills", "agents", "mcp" }] }`.
+`--json` sözleşmesi: `{ "detectedTags": [...], "recommendations": [{ "name", "source", "recommendedBy", "matchedTags", "score", "skills", "agents", "mcp", "description" }] }`.
 
 ## Bilinen sınır (M2)
 

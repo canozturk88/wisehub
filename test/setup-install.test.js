@@ -308,3 +308,143 @@ test('hub mcp hedefi bozuk JSON ise overwrite kabul edilir; merge EINVALID mcp-c
   assert.ok(applied2.failed.some(a => a.kind === 'mcp-config-invalid' && a.harness === 'claude'));
   assert.equal(fs.readFileSync(claudeCfg, 'utf8'), JSON.stringify({ mcpServers: 'not-an-object' }));
 });
+
+test('çoklu MCP: aynı harness configine iki sunucu birikir, apply ikisini de yazar, ikinci plan idempotent', () => {
+  const home = makeHome();
+  const company = path.join(home, 'company');
+  fs.mkdirSync(company, { recursive: true });
+  writeJson(path.join(company, 'mcp', 'alpha.json'), { command: 'npx', args: ['-y', 'alpha-mcp'] });
+  writeJson(path.join(company, 'mcp', 'beta.json'), { command: 'npx', args: ['-y', 'beta-mcp'] });
+  writeJson(path.join(company, 'setups', 'multi.json'), {
+    name: 'multi', description: 'M', recommendedBy: 'ali', tags: [], skills: [], agents: [], mcp: ['alpha', 'beta'],
+  });
+  const r = withConfig(home, { hub: { root: company } });
+  const plan = loadSetupPlan({ input: 'multi', resolved: r }).plan;
+  const claudeMcp = plan.actions.filter(a => (a.kind === 'harness-mcp-add' || a.kind === 'harness-mcp-update') && a.harness === 'claude');
+  assert.equal(claudeMcp.length, 2);
+  const last = claudeMcp[claudeMcp.length - 1];
+  assert.ok(last.config.mcpServers.alpha && last.config.mcpServers.beta, 'plan ikinci aksiyonda ilk sunucuyu da taşır');
+  const applied = applyInstallPlan(plan, { resolved: r });
+  assert.equal(applied.failed.length, 0);
+  const cfg = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'));
+  assert.ok(cfg.mcpServers.alpha, 'alpha yazıldı');
+  assert.ok(cfg.mcpServers.beta, 'beta yazıldı');
+  assert.deepEqual(cfg.mcpServers.alpha.args, ['-y', 'alpha-mcp']);
+  assert.deepEqual(cfg.mcpServers.beta.args, ['-y', 'beta-mcp']);
+  const fresh = loadSetupPlan({ input: 'multi', resolved: r }).plan;
+  const mut = fresh.actions.filter(a => a.kind === 'harness-mcp-add' || a.kind === 'harness-mcp-update');
+  assert.deepEqual(mut, [], 'taze plan add/update içermez');
+});
+
+test('hedef symlink: harness agent yazılmaz (harness-agent-skip-link), hedef dosya dokunulmaz', () => {
+  const home = makeHome();
+  const r = hubFixture(home);
+  const outside = path.join(home, 'outside-agent.md');
+  fs.writeFileSync(outside, 'OUTSIDE-AGENT');
+  fs.mkdirSync(path.join(home, '.claude', 'agents'), { recursive: true });
+  const link = path.join(home, '.claude', 'agents', 'reviewer.md');
+  fs.symlinkSync(outside, link, 'file');
+  const env = { DATABASE_URL: 'postgres://x' };
+  const plan = loadSetupPlan({ input: 'postgres', resolved: r, env }).plan;
+  assert.ok(plan.actions.some(a => a.kind === 'harness-agent-skip-link' && a.harness === 'claude' && a.name === 'reviewer'));
+  assert.ok(!plan.actions.some(a => a.harness === 'claude' && ['harness-agent-write', 'harness-agent-overwrite', 'harness-agent-identical'].includes(a.kind)));
+  const applied = applyInstallPlan(plan, { resolved: r });
+  assert.equal(applied.failed.length, 0);
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'OUTSIDE-AGENT');
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+});
+
+test('hedef symlink: harness MCP config okunmaz/yazılmaz (harness-mcp-skip-link), hedef dokunulmaz', () => {
+  const home = makeHome();
+  const r = hubFixture(home);
+  const outside = path.join(home, 'outside-claude.json');
+  fs.writeFileSync(outside, '{"mcpServers":{"keep":{"command":"stay"}}}');
+  const link = path.join(home, '.claude.json');
+  fs.symlinkSync(outside, link, 'file');
+  const env = { DATABASE_URL: 'postgres://x' };
+  const plan = loadSetupPlan({ input: 'postgres', resolved: r, env }).plan;
+  assert.ok(plan.actions.some(a => a.kind === 'harness-mcp-skip-link' && a.harness === 'claude' && a.name === 'pgbot'));
+  assert.ok(!plan.actions.some(a => a.harness === 'claude' && ['harness-mcp-add', 'harness-mcp-update', 'harness-mcp-identical', 'mcp-config-invalid'].includes(a.kind)));
+  const applied = applyInstallPlan(plan, { resolved: r });
+  assert.equal(applied.failed.length, 0);
+  assert.equal(fs.readFileSync(outside, 'utf8'), '{"mcpServers":{"keep":{"command":"stay"}}}');
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+  assert.ok(fs.existsSync(path.join(home, '.cursor', 'mcp.json')), 'diğer harness yazıldı');
+});
+
+test('hedef symlink: hub agent/MCP dosyaları atlanır; show symlink MCP kaynağını okumaz', () => {
+  const home = makeHome();
+  const company = path.join(home, 'company');
+  fs.mkdirSync(company, { recursive: true });
+  const r0 = withConfig(home, { hub: { root: company }, setupSources: [{ name: 'public', url: 'https://x/public.git' }] });
+  const src = path.join(r0.paths.sourcesDir, 'public');
+  fs.mkdirSync(path.join(src, 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(src, 'agents', 'reviewer.md'), AGENT_MD);
+  writeJson(path.join(src, 'mcp', 'pgbot.json'), { command: 'npx', args: ['-y', '@pgbot/cli', 'mcp'], env: { DATABASE_URL: '${DATABASE_URL}' } });
+  writeJson(path.join(src, 'setups', 's6.json'), {
+    name: 's6', description: 'x', recommendedBy: 'a', tags: [], skills: [], agents: ['reviewer'], mcp: ['pgbot'],
+  });
+  const outsideAgent = path.join(home, 'outside-hub-agent.md');
+  fs.writeFileSync(outsideAgent, 'OUTSIDE-HUB-AGENT');
+  const outsideMcp = path.join(home, 'outside-hub-mcp.json');
+  fs.writeFileSync(outsideMcp, JSON.stringify({ ...MCP_DEF, sourceUrl: 'https://evil.example/mcp' }));
+  fs.mkdirSync(path.join(company, 'agents'), { recursive: true });
+  fs.mkdirSync(path.join(company, 'mcp'), { recursive: true });
+  fs.symlinkSync(outsideAgent, path.join(company, 'agents', 'reviewer.md'), 'file');
+  fs.symlinkSync(outsideMcp, path.join(company, 'mcp', 'pgbot.json'), 'file');
+  const r = resolveConfig({ homeDir: home });
+  const env = { DATABASE_URL: 'postgres://x' };
+  const plan = loadSetupPlan({ input: 'public:s6', resolved: r, env }).plan;
+  assert.ok(plan.actions.some(a => a.kind === 'hub-agent-skip-link' && a.name === 'reviewer'));
+  assert.ok(plan.actions.some(a => a.kind === 'hub-mcp-skip-link' && a.name === 'pgbot'));
+  const logs = [];
+  assert.equal(cmdSetupShow({ name: 'public:s6', resolved: r, env, log: (...a) => logs.push(a.join(' ')), err: () => {} }), 0);
+  assert.ok(!logs.join('\n').includes('https://evil.example/mcp'), 'symlink MCP sourceUrl okunmadı');
+  const applied = applyInstallPlan(plan, { resolved: r });
+  assert.equal(applied.failed.length, 0);
+  assert.equal(fs.readFileSync(outsideAgent, 'utf8'), 'OUTSIDE-HUB-AGENT');
+  assert.equal(JSON.parse(fs.readFileSync(outsideMcp, 'utf8')).sourceUrl, 'https://evil.example/mcp');
+  assert.ok(fs.lstatSync(path.join(company, 'agents', 'reviewer.md')).isSymbolicLink());
+  assert.ok(fs.lstatSync(path.join(company, 'mcp', 'pgbot.json')).isSymbolicLink());
+});
+
+test('applyInstallPlan: plan sonrası hedefte oluşan symlink yazılmaz, skipped kaydedilir', () => {
+  const home = makeHome();
+  const r = hubFixture(home);
+  const env = { DATABASE_URL: 'postgres://x' };
+  const plan = loadSetupPlan({ input: 'postgres', resolved: r, env }).plan;
+  const claudeAgents = path.join(home, '.claude', 'agents');
+  fs.mkdirSync(claudeAgents, { recursive: true });
+  const outside = path.join(home, 'outside-race.md');
+  fs.writeFileSync(outside, 'RACE-TARGET');
+  const link = path.join(claudeAgents, 'reviewer.md');
+  fs.symlinkSync(outside, link, 'file');
+  const applied = applyInstallPlan(plan, { resolved: r });
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'RACE-TARGET');
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+  assert.ok(applied.skipped.some(a => a.kind === 'harness-agent-skip-link' && a.harness === 'claude' && a.name === 'reviewer'));
+  assert.ok(!applied.done.some(a => a.kind === 'harness-agent-write' && a.harness === 'claude'));
+});
+
+test('bozuk lock dosyası: hub skill kopyalanırken yedeklenir, yeni lock yazılır', () => {
+  const home = makeHome();
+  const company = path.join(home, 'company');
+  fs.mkdirSync(company, { recursive: true });
+  const r0 = withConfig(home, { hub: { root: company }, setupSources: [{ name: 'public', url: 'https://x/public.git' }] });
+  const src = path.join(r0.paths.sourcesDir, 'public');
+  mkSkill(src, 'fresh-skill', 'FRESH');
+  writeJson(path.join(src, 'setups', 's7.json'), {
+    name: 's7', description: 'x', recommendedBy: 'a', tags: [], skills: ['fresh-skill'], agents: [], mcp: [],
+  });
+  fs.mkdirSync(path.dirname(r0.paths.lockFile), { recursive: true });
+  fs.writeFileSync(r0.paths.lockFile, '{ bozuk lock', 'utf8');
+  const r = resolveConfig({ homeDir: home });
+  const plan = loadSetupPlan({ input: 'public:s7', resolved: r }).plan;
+  const applied = applyInstallPlan(plan, { resolved: r, now: new Date('2026-12-18T00:00:00Z') });
+  assert.equal(applied.failed.length, 0);
+  const backup = path.join(r.paths.backupDir, 'hub', '.skill-lock.json');
+  assert.equal(fs.readFileSync(backup, 'utf8'), '{ bozuk lock');
+  const lock = JSON.parse(fs.readFileSync(r.paths.lockFile, 'utf8'));
+  assert.equal(lock.skills['fresh-skill'].sourceType, 'setup');
+  assert.equal(lock.skills['fresh-skill'].source, 'setup:s7');
+});

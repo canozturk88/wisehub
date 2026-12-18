@@ -4,9 +4,9 @@
 // yalnız hub + önbellekteki kaynaklar ve yerel dosyalar okunur/yazılır.
 const fs = require('fs');
 const path = require('path');
-const { resolveConfig } = require('./config.js');
+const { resolveConfig, loadJsonFile } = require('./config.js');
 const { resolveHarnesses } = require('./harnesses.js');
-const { dirHash, readLock, cmdSync } = require('./sync.js');
+const { dirHash, cmdSync } = require('./sync.js');
 const { loadCatalog, findCatalogEntry } = require('./setups.js');
 const { validateAgentFile, agentFileForHarness, sameText } = require('./agents.js');
 const { stripMcpDef, expandMcpEnv, mergeMcpServer, readMcpConfig } = require('./mcp.js');
@@ -120,7 +120,9 @@ function buildInstallPlan({ entry, resolved, env = process.env } = {}) {
       continue;
     }
 
-    if (!fs.existsSync(hubAgentFile)) {
+    if (isSymlink(hubAgentFile)) {
+      actions.push({ kind: 'hub-agent-skip-link', name, file: hubAgentFile });
+    } else if (!fs.existsSync(hubAgentFile)) {
       actions.push({ kind: 'hub-agent-copy', name, fromFile, toFile: hubAgentFile });
     } else {
       const existing = readTextOrNull(hubAgentFile);
@@ -139,7 +141,9 @@ function buildInstallPlan({ entry, resolved, env = process.env } = {}) {
         continue;
       }
       const file = path.join(h.agentsDir, af.fileName);
-      if (!fs.existsSync(file)) {
+      if (isSymlink(file)) {
+        actions.push({ kind: 'harness-agent-skip-link', harness: h.id, name, file });
+      } else if (!fs.existsSync(file)) {
         actions.push({ kind: 'harness-agent-write', harness: h.id, name, file, content: af.content });
       } else {
         const existing = readTextOrNull(file);
@@ -153,6 +157,9 @@ function buildInstallPlan({ entry, resolved, env = process.env } = {}) {
   }
 
   // --- MCP aksiyonları ---
+  // Aynı harness config yoluna yazılan sunucular sırayla birikir: her merge başarılı
+  // olduktan sonra bekleyen config güncellenir; apply aksiyonları son hali yazsın diye.
+  const pendingMcp = new Map();
   for (const name of setup.mcp || []) {
     const sourceMcpFile = path.join(entry.sourceDir, 'mcp', `${name}.json`);
     const hubMcpFile = path.join(paths.mcpDir, `${name}.json`);
@@ -175,7 +182,9 @@ function buildInstallPlan({ entry, resolved, env = process.env } = {}) {
       continue;
     }
 
-    if (!fs.existsSync(hubMcpFile)) {
+    if (isSymlink(hubMcpFile)) {
+      actions.push({ kind: 'hub-mcp-skip-link', name, file: hubMcpFile });
+    } else if (!fs.existsSync(hubMcpFile)) {
       actions.push({ kind: 'hub-mcp-copy', name, fromFile, toFile: hubMcpFile });
     } else {
       let identical = false;
@@ -196,19 +205,31 @@ function buildInstallPlan({ entry, resolved, env = process.env } = {}) {
         actions.push({ kind: 'harness-mcp-unsupported', harness: h.id, name });
         continue;
       }
+      if (isSymlink(h.mcp.configPath)) {
+        actions.push({ kind: 'harness-mcp-skip-link', harness: h.id, name, file: h.mcp.configPath });
+        continue;
+      }
       const ex = expandMcpEnv(server, env);
       if (ex.missing.length) {
         actions.push({ kind: 'env-missing', harness: h.id, name, vars: ex.missing });
         continue;
       }
-      const cfg = readMcpConfig(h.mcp.configPath);
-      if (!cfg.ok) {
-        actions.push({ kind: 'mcp-config-invalid', harness: h.id, name, file: h.mcp.configPath, error: cfg.error });
+      let cfgState = pendingMcp.get(h.mcp.configPath);
+      if (!cfgState) {
+        const cfg = readMcpConfig(h.mcp.configPath);
+        cfgState = cfg.ok ? { ok: true, value: cfg.value } : { ok: false, error: cfg.error };
+        pendingMcp.set(h.mcp.configPath, cfgState);
+      }
+      if (!cfgState.ok) {
+        actions.push({
+          kind: 'mcp-config-invalid', harness: h.id, name, file: h.mcp.configPath, error: cfgState.error,
+        });
         continue;
       }
       let merged;
       try {
-        merged = mergeMcpServer(cfg.value || {}, h.mcp.keyPath, name, ex.server);
+        merged = mergeMcpServer(cfgState.value || {}, h.mcp.keyPath, name, ex.server);
+        cfgState.value = merged.config;
       } catch (e) {
         actions.push({
           kind: 'mcp-config-invalid', harness: h.id, name, file: h.mcp.configPath,
@@ -274,10 +295,36 @@ function logActionLine(action, { icon, detail = '', lang, log }) {
 function applyInstallPlan(plan, { resolved, now = new Date(), log = () => {} } = {}) {
   const done = [];
   const failed = [];
+  const skipped = [];
   const paths = resolved.paths;
   const backupRoot = paths.backupDir;
   const lang = langOf(resolved);
   const actions = plan && Array.isArray(plan.actions) ? plan.actions : [];
+  // Yazma aksiyonlarının hedefi: apply anında symlink'e dönüşmüşse asla takip etme.
+  const writeDestOf = {
+    'hub-skill-copy': (a) => a.toDir,
+    'hub-skill-overwrite': (a) => a.toDir,
+    'hub-agent-copy': (a) => a.toFile,
+    'hub-agent-overwrite': (a) => a.toFile,
+    'hub-mcp-copy': (a) => a.toFile,
+    'hub-mcp-overwrite': (a) => a.toFile,
+    'harness-agent-write': (a) => a.file,
+    'harness-agent-overwrite': (a) => a.file,
+    'harness-mcp-add': (a) => a.file,
+    'harness-mcp-update': (a) => a.file,
+  };
+  const skipLinkKindOf = {
+    'hub-skill-copy': 'hub-skill-skip-link',
+    'hub-skill-overwrite': 'hub-skill-skip-link',
+    'hub-agent-copy': 'hub-agent-skip-link',
+    'hub-agent-overwrite': 'hub-agent-skip-link',
+    'hub-mcp-copy': 'hub-mcp-skip-link',
+    'hub-mcp-overwrite': 'hub-mcp-skip-link',
+    'harness-agent-write': 'harness-agent-skip-link',
+    'harness-agent-overwrite': 'harness-agent-skip-link',
+    'harness-mcp-add': 'harness-mcp-skip-link',
+    'harness-mcp-update': 'harness-mcp-skip-link',
+  };
 
   const emit = (icon, action, detail = '') => {
     log(t(lang, 'setup.action', actionLineParams(action, icon, detail)));
@@ -301,6 +348,15 @@ function applyInstallPlan(plan, { resolved, now = new Date(), log = () => {} } =
       failed.push(a);
       emit('✗', a, actionDetail(a));
       continue;
+    }
+    if (writeDestOf[a.kind]) {
+      const dest = writeDestOf[a.kind](a);
+      if (dest && isSymlink(dest)) {
+        const skipAction = { ...a, kind: skipLinkKindOf[a.kind] };
+        skipped.push(skipAction);
+        emit('•', skipAction);
+        continue;
+      }
     }
     try {
       switch (a.kind) {
@@ -368,7 +424,14 @@ function applyInstallPlan(plan, { resolved, now = new Date(), log = () => {} } =
   const hubSkills = done.filter(a => a.kind === 'hub-skill-copy' || a.kind === 'hub-skill-overwrite');
   if (hubSkills.length > 0) {
     const lockFile = paths.lockFile;
-    let lock = readLock(lockFile);
+    const lockRead = loadJsonFile(lockFile);
+    if (lockRead.exists && lockRead.error) {
+      // Bozuk lock sessizce silinmesin: üzerine yazmadan önce yedekle.
+      const lockBackup = path.join(backupRoot, 'hub', '.skill-lock.json');
+      fs.mkdirSync(path.dirname(lockBackup), { recursive: true });
+      fs.copyFileSync(lockFile, lockBackup);
+    }
+    let lock = (lockRead.exists && !lockRead.error) ? lockRead.value : null;
     if (!lock || typeof lock !== 'object' || Array.isArray(lock)) lock = { skills: {} };
     if (!lock.skills || typeof lock.skills !== 'object' || Array.isArray(lock.skills)) lock.skills = {};
     const installedAt = now.toISOString();
@@ -379,7 +442,7 @@ function applyInstallPlan(plan, { resolved, now = new Date(), log = () => {} } =
     fs.writeFileSync(lockFile, JSON.stringify(lock, null, 2) + '\n', 'utf8');
   }
 
-  return { done, failed };
+  return { done, failed, skipped };
 }
 
 function logWarnings(warnings, lang, log) {
@@ -403,6 +466,7 @@ function mcpSourceUrlOf(entry, name, resolved) {
   if (entry.source !== 'hub') candidates.push(path.join(entry.sourceDir, 'mcp', `${name}.json`));
   candidates.push(path.join(resolved.paths.mcpDir, `${name}.json`));
   for (const file of candidates) {
+    if (isSymlink(file)) continue;
     try {
       const def = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (def && typeof def.sourceUrl === 'string' && def.sourceUrl.trim()) return def.sourceUrl.trim();
