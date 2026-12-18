@@ -71,6 +71,9 @@ const MESSAGES = {
     'site.copy': 'Copy',
     'site.recommendedBy': 'Recommended by: {name}',
     'site.written': 'Catalog written: {file} ({setups} setups, {skills} skills, {agents} agents, {mcp} MCP servers)',
+    'serve.invalidPort': 'Invalid port: {port} (must be an integer between 0 and 65535).',
+    'serve.listening': 'Serving catalog at {url} (localhost only, read-only).',
+    'serve.failed': 'Server failed: {message}',
   },
   tr: {
     'init.configExists': 'Config zaten mevcut: {path}; üzerine yazılmadı.',
@@ -140,6 +143,9 @@ const MESSAGES = {
     'site.copy': 'Kopyala',
     'site.recommendedBy': 'Öneren: {name}',
     'site.written': 'Katalog yazıldı: {file} ({setups} setup, {skills} skill, {agents} agent, {mcp} MCP sunucusu)',
+    'serve.invalidPort': 'Geçersiz port: {port} (0-65535 arası bir tam sayı olmalı).',
+    'serve.listening': 'Katalog sunuluyor: {url} (yalnız localhost, salt-okunur).',
+    'serve.failed': 'Sunucu başarısız: {message}',
   },
 };
 

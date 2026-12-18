@@ -17,6 +17,7 @@ const mcp = require('./src/mcp.js');
 const setupInstall = require('./src/setup-install.js');
 const scan = require('./src/scan.js');
 const site = require('./src/site.js');
+const serveMod = require('./src/serve.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -262,6 +263,9 @@ module.exports = {
   // Site modülü
   collectCatalogData: site.collectCatalogData, renderSiteHtml: site.renderSiteHtml,
   escapeHtml: site.escapeHtml, cmdSite: site.cmdSite,
+  // Serve modülü
+  createCatalogServer: serveMod.createCatalogServer, parsePort: serveMod.parsePort,
+  cmdServe: serveMod.cmdServe,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI
