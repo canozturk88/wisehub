@@ -7,7 +7,7 @@
 
 ## Vizyon
 
-wise-skill-hub'ı kişisel bir araçtan çıkarıp, **şirketlerin/ekiplerin kendi AI coding ortamlarını (skill, agent, MCP, hazır setup'lar) kendi git hub'larında yönettiği çok-harness'lı bir hub** haline getirmek. Şirket yeni bir geliştiriciye tek bir repo/URL verir; geliştirici tek komutla kendi makinesine (Mac / Windows / Linux) ve kullandığı her harness'a (Claude Code, opencode, pi, Codex, Cursor, Copilot + özel) otomatik kurar. Tavsiye edilen setup'lar hem şirket içi özel hub'dan hem herkese açık repolardan gelebilir; merkezi registry sonradan eklenebilecek şekilde tasarlanır.
+wise-skill-hub'ı kişisel bir araçtan çıkarıp, **şirketlerin/ekiplerin kendi AI coding ortamlarını (skill, agent, MCP, hazır setup'lar) kendi git hub'larında yönettiği çok-harness'lı bir hub** haline getirmek. Şirket yeni bir geliştiriciye tek bir repo/URL verir; geliştirici tek komutla kendi makinesine (Mac / Windows / Linux) ve kullandığı her harness'a (Claude Code, opencode, pi, Codex, Cursor, Copilot + özel) otomatik kurar. Tavsiye edilen setup'lar hem şirket içi özel hub'dan hem herkese açık repolardan gelebilir. Şirket çalışanları hub'ı **hem CLI'dan hem web'den** kullanır: hub içeriğinden üretilen statik katalog tarayıcıdan gezilir; sunuculu portal (login, web'den yayınlama/onay) M3'te gelir. Merkezi registry sonradan eklenebilecek şekilde tasarlanır.
 
 ## Problem
 
@@ -23,6 +23,7 @@ wise-skill-hub'ı kişisel bir araçtan çıkarıp, **şirketlerin/ekiplerin ken
 4. **Katkı:** geliştirici skill'ini hub reposuna `skills/<ad>/SKILL.md` olarak PR ile ekler.
 5. **Kişisel eski kullanım:** config dosyası yoksa bugünkü davranış aynen sürer.
 6. **Projeye göre öneri:** geliştirici projesini taratır (`scan`); projede kullanılan teknolojiler (ör. React Native + Expo, .NET, Python, Postgres) tespit edilir ve hub'daki etiketli setup'lar önerilir; isterse tek komutla kurar.
+7. **Web'den keşif:** çalışan tarayıcıdan şirket hub kataloğunu açar (statik host / GitHub Pages veya `wise-skill-hub serve`); setup/skill/agent/MCP'leri arar, filtreler, detayı ve kurulum komutunu görür.
 
 ## Hedefler / Hedef olmayanlar / Anti-hedefler
 
@@ -35,9 +36,10 @@ wise-skill-hub'ı kişisel bir araçtan çıkarıp, **şirketlerin/ekiplerin ken
 - G6. Güvenlik: preview/onay, backup, drift'e dokunmama, MCP merge çakışma tespiti, kaynak (provenance) gösterimi.
 - G7. Merkezi registry'ye (sunucu/API) genişleyebilir veri modeli (yaklaşım C).
 - G8. Proje tarama: projenin teknoloji yığınını tespit edip ilgili setup'ları (skill/agent/MCP içerebilen) önerir (`scan [path]`); öneri kural tabanlıdır, ağ gerektirmez.
+- G9. Web kataloğu: hub içeriğinden sıfır bağımlılıkla statik HTML kataloğu üretilir (`site`), yerelde önizlenir (`serve`); arama/filtre, detay, kurulum komutu. Sunucu gerektirmez.
 
 **Hedef olmayanlar (v1)**
-- Merkezi sunucu/API/web UI/auth/RBAC (`hub serve` sonraki faz — M3).
+- Sunuculu portal/registry: API, login, roller, web'den yayınlama/onay (M3).
 - Proje-seviye skill'ler; plugin marketplace senkronu.
 - Windows servisi/GUI; otomatik git push/commit.
 
@@ -58,6 +60,7 @@ wise-skill-hub'ı kişisel bir araçtan çıkarıp, **şirketlerin/ekiplerin ken
 | Referans model | BMAD v7 dağıtımı: git repo + `skills/` layout + çoklu tool hedefi + modül paylaşımı |
 | Kişisel hub + şirket `init` | **A:** şirket klonu aktif hub olur; `~/.agents` kişisel hub'ı dokunulmadan kalır (otomatik merge yok) |
 | `scan` öneri birimi | Yalnız **setup**'lar (skill/agent/MCP setup içinde gelir) |
+| Web yüzeyi | **C — Kademeli:** CLI çekirdeği → setup/scan → statik/yerel katalog (`site`/`serve`) → sunuculu portal (M3) |
 
 ## Yaklaşımlar (özet)
 
@@ -228,6 +231,18 @@ Böylece `scan`, Postgres kullanan bir projede bu setup'ı önerir: "Postgres te
 - Ajan destekli akış: `skill/wise-skill-hub/SKILL.md` güncellenir — ajan `scan --json` çalıştırıp kullanıcıya öneri sunar, kurulum için onay ister.
 - v1 bilinçli olarak LLM'siz ve kural tabanlıdır; ağ çağrısı yapmaz. AI destekli sıralama ileride (M3) opsiyoneldir.
 
+### Web yüzeyi (katalog + portal)
+
+**Kademe 1 — Statik/yerel katalog (M2.5):**
+
+- **`wise-skill-hub site [--out <dizin>]`** — hub kökündeki `skills/` (SKILL.md ad + description), `agents/`, `mcp/`, `setups/` ve `hub.json`'dan tek sayfalık statik HTML (+ gömülü JSON veri) üretir (varsayılan çıktı `./wise-skill-hub-site/`). Vanilla HTML/CSS/JS; harici CDN yok; sıfır bağımlılık.
+- İçerik: setup kartları (ad, açıklama, `recommendedBy`, `tags`, içerdiği skill/agent/MCP, kopyalanabilir kurulum komutu `wise-skill-hub setup install <ad>`), skill/agent/MCP dizini, metin arama + tag filtresi. Dil `lang` config'ine göre tr/en.
+- **`wise-skill-hub serve [--port <port>]`** — aynı kataloğu `node:http` ile yalnız `127.0.0.1` üzerinde sunar (varsayılan port 4173); terminale URL basar; salt-okunur.
+- Yayınlama: statik çıktı herhangi bir statik host'a (GitHub Pages / GitLab Pages / intranet) konur; hub reposunda CI ile üretim opsiyonel örnek workflow olarak dokümante edilir.
+- Güvenlik: kullanıcı girdisi yok, salt-okunur; SKILL.md/setup açıklamalarından gelen metinler HTML'e yazılırken escape edilir (XSS).
+
+**Kademe 2 — Sunuculu portal (M3):** registry API + auth + roller + web'den yayınlama/onay; CLI'ın konuştuğu aynı veri modeli.
+
 ### Komut yüzeyi
 
 Mevcut komutlar korunur ve config'e duyarlı hale gelir: `report`, `check`, `sync [--dry-run]`, `apply [--bmad] [isim...]`, `export-hub`, `import-hub`.
@@ -248,6 +263,8 @@ Yeni komutlar:
 - **`setup install <name> [--apply]`** — varsayılan önizleme; `--apply` uygular, sonunda sync.
 - **`setup publish <dosya>`** — doğrular, `setups/<name>.json` olarak hub'a kopyalar; commit/push kullanıcıda (v1: yalnız kopyalar + git komutunu önerir).
 - **`scan [path] [--json]`** — proje dizinini (varsayılan `.`) tarar, teknoloji etiketlerini çıkarır ve `tags` eşleşen setup'ları önerir (salt-okunur, ağsız).
+- **`site [--out <dizin>]`** — hub içeriğinden statik HTML kataloğu üretir (M2.5).
+- **`serve [--port <port>]`** — kataloğu `127.0.0.1`'de localhost'ta açığa çıkarır (M2.5, salt-okunur).
 
 Çıktı / exit kodları: 0 = başarı, 1 = başarısız action var; önizleme komutları 0.
 
@@ -310,7 +327,8 @@ Bu bir **proje** — 3 milestone:
 
 - **M1 — Çekirdek çok-harness + config + git hub + onboarding:** config altyapısı; adapter tablosu (claude/opencode/pi/codex/cursor/copilot + custom); mevcut komutların config'e taşınması; `init`, `harnesses`, `hub pull`, `config`; git klon; legacy uyum; modülerleşme. Skills seviyesinde onboarding burada çalışır.
 - **M2 — Setup/tavsiye katmanı + proje tarama:** setup şeması (`tags` dahil), kaynaklar, `setup list/show/install/publish`; agent kurulumu; JSON MCP merge; provenance; backup; `scan [path] [--json]` (teknoloji tespiti → setup önerisi); SKILL.md sarmalayıcı güncellemesi.
-- **M3 — Registry (opsiyonel/sonraki):** merkezi katalog / `hub serve` / API / auth; kurumsal yönetim; ticari paketleme.
+- **M2.5 — Web kataloğu (statik/yerel):** `site [--out]` + `serve [--port]`; arama/filtre, setup detayı + kurulum komutu, XSS escape, tr/en; örnek CI workflow'u.
+- **M3 — Registry + portal (opsiyonel/sonraki):** merkezi katalog API'si, auth/roller, web'den yayınlama/onay, kurumsal yönetim; ticari paketleme.
 
 ## Plan fazında araştırılacaklar (açık maddeler)
 
@@ -321,6 +339,8 @@ Bu bir **proje** — 3 milestone:
 5. Agent formatlarının harness'lar arası taşınabilirliği (hangi harness agent'ı nasıl tanımlıyor).
 6. `init` sonrası harness yeniden başlatma dışında ek adım gerekli mi.
 7. `scan` dedektör kapsamı ve etiket sözlüğü (v1: node, typescript, react, nextjs, react-native, expo, python, dotnet, go, rust, docker, github-actions, postgres, sql; genişletme config'ten mi kodla mı).
+8. Web kataloğu: statik çıktı tek dosya HTML mi ayrı varlıklar mı; SKILL.md frontmatter `description` ayıklama; örnek CI workflow'u.
+9. **Bilinen kırık (plan fazında düzeltilecek):** mevcut `export-hub`/`import-hub` testlerinin 4'ü bu Windows makinesinde kırık — `tar --force-local` bu makinedeki bsdtar tarafından desteklenmiyor; tar uyumluluğu (destek tespiti/fallback) düzeltilmeli.
 
 ## Kapsam dışı (YAGNI)
 
