@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const transfer = require('./src/transfer.js');
 
 const HOME = os.homedir();
 const P = {
@@ -444,159 +445,7 @@ async function cmdApply(names, flags, deps = {}) {
   return updateFailed ? 1 : 0;
 }
 
-// --- Task 6: export-hub / import-hub (makinelar arası hub transferi) ---
-
-function defaultTarImpl(args) {
-  const { spawnSync } = require('child_process');
-  return spawnSync('tar', args, { encoding: 'utf8', shell: process.platform === 'win32' });
-}
-
-// Windows GNU tar, `C:\...` yolundaki iki noktayı uzak host sözdizimi (host:path) sanır
-// → "--force-local" şart. macOS bsdtar bu seçeneği desteklemez; macOS yollarında
-// colon olmadığı için remote belirsiliği hiç doğmaz → yalnız win32'de ekle.
-function tarPlatformArgs(args) {
-  return process.platform === 'win32' ? ['--force-local', ...args] : args;
-}
-
-const EXPORT_LOCK_NAME = '.skill-lock-export.json';
-
-function cmdExportHub({ out, hubDir = P.hub, lockFile = P.lockFile, homeDir = HOME, tarImpl } = {}) {
-  tarImpl = tarImpl || defaultTarImpl;
-  if (!out) out = path.join(homeDir, `wise-skill-hub-export-${new Date().toISOString().slice(0, 10)}.tar.gz`);
-  let st = null;
-  try { st = fs.statSync(hubDir); } catch {}
-  if (!st || !st.isDirectory()) { console.error(`Hub dizini yok: ${hubDir}`); return 1; }
-  // Seçilen basit yol: lockfile'ı hub içine geçici kopyala → tek tar çağrısı → kopyayı sil.
-  // Archive yapısı her iki platformda aynı olur: tek üst dizin = hub.
-  const lockCopy = path.join(hubDir, EXPORT_LOCK_NAME);
-  try {
-    if (fs.existsSync(lockFile)) fs.copyFileSync(lockFile, lockCopy);
-    const r = tarImpl(tarPlatformArgs(['-czf', out, '-C', path.dirname(hubDir), path.basename(hubDir)]));
-    if (!r || r.status !== 0) {
-      console.error(`tar başarısız (exit ${r ? r.status : '?'}): ${((r && r.stderr) || '').trim()}`);
-      return 1;
-    }
-    const size = fs.statSync(out).size;
-    console.log(`Export tamam: ${out} (${size} bayt, ${scanDir(hubDir).size} hub skill)`);
-    return 0;
-  } finally {
-    try { fs.rmSync(lockCopy, { force: true }); } catch {}
-  }
-}
-
-function cmdImportHub(file, { apply = false, hubDir = P.hub, lockFile = P.lockFile, tarImpl, backupDir, syncImpl = () => cmdSync({}) } = {}) {
-  tarImpl = tarImpl || defaultTarImpl;
-  if (!file) { console.error('Kullanım: wise-skill-hub import-hub <dosya> [--apply]'); return 1; }
-  let fst = null;
-  try { fst = fs.statSync(file); } catch {}
-  if (!fst || !fst.isFile()) { console.error(`Dosya yok/geçersiz: ${file}`); return 1; }
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsync-import-'));
-  try {
-    const r = tarImpl(tarPlatformArgs(['-xzf', file, '-C', temp]));
-    if (!r || r.status !== 0) {
-      console.error(`Extract başarısız (exit ${r ? r.status : '?'}): ${((r && r.stderr) || '').trim()}`);
-      return 1;
-    }
-    // Archive: tek üst dizin (= kaynak hub'ın basename'i) → içine in.
-    // Birden çok üst girdi → düz/eski format → temp doğrudan hub dizini.
-    const topScan = scanDir(temp);
-    if (topScan.size === 0) { console.error('Archive içeriği çözümlenemedi (boş)'); return 1; }
-    let tempHub = topScan.size === 1 ? path.join(temp, [...topScan.keys()][0]) : temp;
-    // Eski format fallback'i: temp/skills alt dizini
-    if (scanDir(tempHub).size === 0 && !fs.existsSync(path.join(tempHub, EXPORT_LOCK_NAME))) {
-      const alt = path.join(temp, 'skills');
-      if (fs.existsSync(alt)) tempHub = alt;
-      else { console.error('Archive içinde hub dizini bulunamadı'); return 1; }
-    }
-
-    // Sınıflandır: PROTECTED asla kopyalanmaz; local symlink üzerine yazılmaz.
-    const incomingScan = scanDir(tempHub);
-    const localScan = scanDir(hubDir);
-    const missing = [], different = [], identical = [];
-    let skippedProtected = 0, skippedLink = 0;
-    for (const name of incomingScan.keys()) {
-      if (PROTECTED.has(name)) { skippedProtected++; continue; }
-      const le = localScan.get(name);
-      if (le && le.type === 'symlink') { skippedLink++; continue; }
-      if (!le) { missing.push(name); continue; }
-      let same = false;
-      try {
-        same = dirHash(path.join(tempHub, name)) === dirHash(path.join(hubDir, name));
-      } catch { same = false; } // throw → different kabul et (güvenli taraf: yedekle + üzerine yaz)
-      (same ? identical : different).push(name);
-    }
-    console.log(`=== wise-skill-hub import-hub (${file}) ===`);
-    console.log(`Gelen: ${incomingScan.size} · Local: ${localScan.size}`);
-    console.log(`identical: ${identical.length} · missing: ${missing.length} · different: ${different.length} · skipped-protected: ${skippedProtected} · skipped-link: ${skippedLink}`);
-    if (missing.length) console.log(`Missing: ${missing.join(', ')}`);
-    if (different.length) console.log(`Different: ${different.join(', ')}`);
-    if (skippedLink) console.log('Not: local symlink\'ler üzerine yazılmadı (skipped-link).');
-
-    if (!apply) {
-      console.log(`\nÖnizleme — uygulamak için: wise-skill-hub import-hub ${file} --apply`);
-      return 0;
-    }
-
-    const bDir = backupDir !== undefined ? backupDir : defaultBackupDir();
-    fs.mkdirSync(hubDir, { recursive: true });
-    const imported = [];
-    let copyFailed = false;
-    for (const name of missing) {
-      try {
-        fs.cpSync(path.join(tempHub, name), path.join(hubDir, name), { recursive: true });
-        imported.push(name);
-        console.log(`  + ${name} (missing → kopyalandı)`);
-      } catch (e) { copyFailed = true; console.error(`  ✗ ${name}: ${e.message}`); }
-    }
-    for (const name of different) {
-      try {
-        const localPath = path.join(hubDir, name);
-        if (bDir && fs.existsSync(localPath)) {
-          fs.cpSync(localPath, path.join(bDir, 'hub', name), { recursive: true });
-          console.log(`  yedek: hub/${name}`);
-        }
-        fs.rmSync(localPath, { recursive: true, force: true });
-        fs.cpSync(path.join(tempHub, name), localPath, { recursive: true });
-        imported.push(name);
-        console.log(`  ~ ${name} (different → yedeklendi + üzerine yazıldı)`);
-      } catch (e) { copyFailed = true; console.error(`  ✗ ${name}: ${e.message}`); }
-    }
-
-    // Lockfile merge: imported (missing/different) isimlerden local'de olmayanları incoming'dan ekle.
-    const incomingLockPath = path.join(tempHub, EXPORT_LOCK_NAME);
-    if (fs.existsSync(incomingLockPath)) {
-      let incoming = null;
-      try { incoming = JSON.parse(fs.readFileSync(incomingLockPath, 'utf8')); } catch {}
-      if (incoming && typeof incoming === 'object') {
-        const j = readLock(lockFile); // bozuk/eksik → {skills:{}} fallback
-        if (!j.skills || typeof j.skills !== 'object') j.skills = {};
-        const incSkills = (incoming.skills && typeof incoming.skills === 'object') ? incoming.skills : {};
-        for (const name of imported) {
-          if (!Object.prototype.hasOwnProperty.call(j.skills, name) && Object.prototype.hasOwnProperty.call(incSkills, name)) {
-            j.skills[name] = incSkills[name];
-          }
-        }
-        try {
-          fs.mkdirSync(path.dirname(lockFile), { recursive: true });
-          fs.writeFileSync(lockFile, JSON.stringify(j, null, 2));
-          console.log(`Lockfile merge: ${lockFile}`);
-        } catch (e) { console.error(`⚠ Lockfile yazılamadı: ${e.message}`); }
-      }
-    }
-
-    // Sync: yeni hub skill'lerini ajanlara linkle (TESTLERDE fake enjekte edilir — gerçek sync gerçek ajan dizinlerine dokunur).
-    let syncCode = 0;
-    try {
-      syncCode = syncImpl() ?? 0;
-    } catch (e) {
-      console.error(`⚠ sync adımı hata: ${e.message}`);
-      syncCode = 1;
-    }
-    return syncCode || (copyFailed ? 1 : 0);
-  } finally {
-    try { fs.rmSync(temp, { recursive: true, force: true }); } catch {}
-  }
-}
+// --- Task 6: export-hub / import-hub src/transfer.js'e taşındı (Task 1: modül ayrımı) ---
 
 const HELP = `wise-skill-hub — hub → ajan skill senkronu + güncelleme kontrolü
 
@@ -618,10 +467,10 @@ async function main(argv) {
     case 'sync': return cmdSync({ dryRun: !!flags['dry-run'] });
     case 'check': return cmdCheck();
     case 'apply': return cmdApply(rest, flags);
-    case 'export-hub': return cmdExportHub({ out: rest[0] });
+    case 'export-hub': return transfer.cmdExportHub({ out: rest[0] });
     case 'import-hub':
       if (!rest[0]) { console.error('Kullanım: wise-skill-hub import-hub <dosya> [--apply]'); return 1; }
-      return cmdImportHub(rest[0], { apply: !!flags.apply });
+      return transfer.cmdImportHub(rest[0], { apply: !!flags.apply });
     case undefined: case '-h': case '--help': case 'help':
       console.log(HELP); return 0;
     default:
@@ -632,7 +481,7 @@ async function main(argv) {
 module.exports = { HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD, scanDir, dirHash, isEmptyDir, makeLink, planSync,
   executePlan, readLock, collectState, defaultBackupDir, cmdReport, cmdSync,
   repoFromUrl, checkUpstream, parseBmadManifest, parseBmodToml, checkBmad, cmdCheck, cmdApply,
-  cmdExportHub, cmdImportHub, main };
+  cmdExportHub: transfer.cmdExportHub, cmdImportHub: transfer.cmdImportHub, main };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then(code => { process.exitCode = code ?? 0; });

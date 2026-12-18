@@ -6,5 +6,5 @@
   "main": "wise-skill-hub.js",
   "bin": { "wise-skill-hub": "./wise-skill-hub.js" },
   "engines": { "node": ">=18" },
-  "scripts": { "test": "node --test wise-skill-hub.test.js" }
+  "scripts": { "test": "node --test" }
 }
