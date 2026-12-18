@@ -548,3 +548,56 @@ test('CLI snapshot: create/list/show/diff/verify/restore akışı, --apply + yed
   const diffNone = spawnSync(process.execPath, [BIN, 'snapshot', 'diff'], { encoding: 'utf8', env: emptyEnv });
   assert.equal(diffNone.status, 1);
 });
+
+test('CLI version + deps: version --json, deps list/check/tree, --strict, exit kodları, help', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-deps-'));
+  const hub = path.join(home, 'hub');
+  const w = (rel, c) => { const f = path.join(hub, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof c === 'string' ? c : JSON.stringify(c, null, 2)); };
+  fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: hub }, lang: 'en' }));
+  w('hub.json', { minCliVersion: '0.0.1' });
+  w('skills/alpha/SKILL.md', '---\nname: alpha\ndescription: Alpha\n---\n\nBody\n');
+  w('skills/alpha/deps.json', { version: 1, skills: ['beta'], commands: ['definitely-not-a-real-cmd-xyz'], env: ['WSH_DEFINITELY_MISSING_ENV'] });
+  w('skills/beta/SKILL.md', '---\nname: beta\ndescription: Beta\n---\n\nBody\n');
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  delete env.WSH_DEFINITELY_MISSING_ENV;
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env });
+
+  const ver = run('version', '--json');
+  assert.equal(ver.status, 0, ver.stderr);
+  const vinfo = JSON.parse(ver.stdout);
+  assert.equal(vinfo.name, 'wise-skill-hub');
+  assert.equal(vinfo.hub.compatible, true);
+  assert.equal(vinfo.hub.minCliVersion, '0.0.1');
+
+  const list = run('deps', 'list', '--json');
+  assert.equal(list.status, 0, list.stderr);
+  const listed = JSON.parse(list.stdout);
+  assert.equal(listed.declarations.length, 1);
+  assert.equal(listed.declarations[0].skill, 'alpha');
+  assert.deepEqual(listed.declarations[0].deps.skills, ['beta']);
+
+  const check = run('deps', 'check', '--json');
+  assert.equal(check.status, 0, check.stderr);
+  const checked = JSON.parse(check.stdout);
+  assert.equal(checked.ok, true);
+  assert.equal(checked.summary.warnings, 2);
+
+  assert.equal(run('deps', 'check', '--strict').status, 1);
+
+  const tree = run('deps', 'tree', 'alpha', '--json');
+  assert.equal(tree.status, 0, tree.stderr);
+  const treeRes = JSON.parse(tree.stdout);
+  assert.deepEqual(treeRes.skills, ['beta']);
+  assert.equal(treeRes.ok, true);
+
+  assert.equal(run('deps', 'tree').status, 1);
+  assert.equal(run('deps', 'tree', 'nope').status, 1);
+  assert.equal(run('deps', 'nope').status, 1);
+  const help = run('--help');
+  assert.ok(help.stdout.includes('deps check'));
+  assert.ok(help.stdout.includes('version'));
+
+  fs.writeFileSync(path.join(hub, 'hub.json'), JSON.stringify({ minCliVersion: '99.0.0' }));
+  assert.equal(run('version').status, 1);
+});

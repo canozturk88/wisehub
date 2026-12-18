@@ -131,6 +131,16 @@ Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - **`restore`:** preview by default (writes nothing). `--apply` copies missing files and backs up differing files under `~/wise-skill-hub-backup-<date>/hub/<relative path>` before overwriting; extra hub files are never deleted; protected names (`skip-protected`), symlink/junction targets (`skip-symlink`), and non-regular-file targets (`skip-other`) are skipped; corrupt snapshots are rejected before any write. JSON contract `{ snapshot, applied, backupDir, summary: { restore, overwrite, skipProtected, skipSymlink, skipOther, unchanged, failed }, changes: [{ path, action }], failures }`.
 - **Exit codes:** `0` on success; `1` on errors (`SNAPSHOT_NOT_FOUND`, `SNAPSHOT_INVALID`, `SNAPSHOT_CORRUPT`, invalid id/label), verify problems, restore write failures, unknown subcommands or missing `<id>`, and `diff` with no snapshots.
 
+### 13. Dependency declarations and version (`deps` / `version`)
+
+- Optional `skills/<name>/deps.json` declares external dependencies with `version: 1` and arrays `skills`, `agents`, `mcp`, `commands`, and `env` (missing fields default to `[]`; arrays are deduplicated and sorted). Unknown fields, non-array values, invalid names, and non-`1` versions are rejected. Hub names use `[a-z0-9][a-z0-9._-]*` (`..`, `/`, absolute paths rejected), commands `[A-Za-z0-9][A-Za-z0-9._+-]*`, and env names `[A-Za-z_][A-Za-z0-9_]*`.
+- `deps list [--json]` scans non-hidden, non-symlink skill directories for `deps.json`; JSON contract `{ declarations: [{ skill, file, valid, deps, error }] }` with POSIX relative `file`.
+- `deps check [--strict] [--json]` validates schema and hub references (skills, `agents/*.md`, `mcp/*.json`), skill→skill cycles (canonical, deduplicated, sorted), PATH command presence, and env variable presence. Issue shape `{ severity, code, skill, target, message }` with codes `deps.invalid`, `deps.missing-skill`, `deps.missing-agent`, `deps.missing-mcp`, `deps.cycle` (`error`) and `deps.command-not-found`, `deps.env-missing` (`warn`). JSON contract `{ summary: { skillsChecked, declarations, errors, warnings }, issues, ok }` with `ok = errors === 0`; exit 1 on errors, or with `--strict` on warnings.
+- `deps tree <skill> [--json]` resolves transitive dependencies: unique post-order `skills` (root excluded), unioned/sorted `agents`/`mcp`/`commands`/`env`, sorted `missing: [{ from, type, name }]`, canonical `cycles: [[...]]`, and `invalid: [{ skill, error }]`. `ok` is true only when all three are empty; exit `ok ? 0 : 1`. Invalid or unknown skill names (including `../evil`) fail with `DEPS_NOT_FOUND` (exit 1) before path resolution.
+- **Env privacy:** env variables are checked and reported by name only; env values are never printed in human output or JSON.
+- `version [--json]` compares the `package.json` CLI version with `hub.json` `minCliVersion` using strict `X.Y.Z` semver (no ranges); JSON contract `{ name, version, node, hub: { minCliVersion, compatible } }`. Missing/null `minCliVersion` is compatible; malformed or newer requirements set `compatible: false` and exit 1; the raw value is preserved.
+- All `deps` and `version` commands are read-only and offline: nothing is installed or executed, and no files are written.
+
 ## Supported harnesses
 
 | Harness | Skills | Agents | MCP |
@@ -168,6 +178,8 @@ wise-skill-hub/
 │   ├── mcp-probe.js         # live MCP probe (stdio NDJSON + HTTP/SSE), secret redaction
 │   ├── security.js          # static security scan engine, secret-safe findings, cmdSecurityScan
 │   ├── snapshot.js          # local hub snapshots: manifest, diff, verify, safe restore
+│   ├── deps.js              # deps.json schema/check engine (refs, cycles, PATH/env names) + deps commands
+│   ├── version.js           # CLI version + hub.json minCliVersion compatibility
 │   ├── site.js              # catalog data + static HTML generation
 │   └── serve.js             # read-only local HTTP server (127.0.0.1)
 ├── skill/wise-skill-hub/    # agent skill wrapper (SKILL.md + SKILL.tr.md)
@@ -186,8 +198,8 @@ wise-skill-hub/
 
 ## Quality and current state
 
-- **219 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore), site generation, HTTP serving, and CLI subprocess behavior.
-- **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog). Quality layer started: static `doctor` health check, MCP health (`mcp list|doctor|test`), `harnesses --json`, static security scan (`security scan`), and local hub snapshots (`snapshot`).
+- **226 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore), dependency declarations and version compatibility (`deps list/check/tree`, `minCliVersion`), site generation, HTTP serving, and CLI subprocess behavior.
+- **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog). Quality layer started: static `doctor` health check, MCP health (`mcp list|doctor|test`), `harnesses --json`, static security scan (`security scan`), local hub snapshots (`snapshot`), and dependency declarations + version check (`deps`, `version`).
 - **Next milestone (M3):** central registry/portal — catalog API, authentication and roles, web-based publishing and approval.
 
 ## Known limitations
@@ -197,10 +209,12 @@ wise-skill-hub/
 - In company hubs, skill updates are Git-based (`hub pull`); `apply` skips the skills CLI step.
 - The catalog is a snapshot: re-run `site` after hub updates.
 - Hub snapshots are local-only (`~/.wise-skill-hub/snapshots`); there is no scheduling or cloud storage, and `diff` compares a snapshot only against the current hub (not two snapshots).
+- Dependency declarations are opt-in (`skills/<name>/deps.json`): there is no automatic installation or setup dependency resolution, agents cannot declare dependencies (they are only dependency targets), and semver ranges (`^`, `~`, `>=`) are not supported — `minCliVersion` requires exact `X.Y.Z`.
 
 ## Documentation
 
 - `README.md` (English) and `README.tr.md` (Turkish): installation, commands, configuration, setups, scanning, web catalog, GitHub Actions example, backup/rollback, policies.
 - `skill/wise-skill-hub/SKILL.md` and `SKILL.tr.md`: agent-facing usage guide.
 - `docs/specs/2026-12-18-company-skill-hub-design.md`: product design specification.
+- `docs/specs/2026-12-18-dependency-management-design.md`: dependency declarations and version compatibility design.
 - `docs/plans/`: implementation plans for M1, M2, M2.5.

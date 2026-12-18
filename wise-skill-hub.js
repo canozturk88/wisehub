@@ -110,6 +110,10 @@ Usage:
   wise-skill-hub scan [dir] [--json]     Scan the project and recommend setups by technology
   wise-skill-hub site [--out <dir>]      Generate a static web catalog from hub content (default: ./wise-skill-hub-site)
   wise-skill-hub serve [--port <port>]   Serve the catalog on localhost (127.0.0.1, default port 4173)
+  wise-skill-hub version [--json]        Print CLI version and check hub minCliVersion compatibility
+  wise-skill-hub deps list [--json]      List skill dependency declarations (deps.json)
+  wise-skill-hub deps check [--strict] [--json]  Check hub refs, cycles, PATH commands and env names (--strict fails on warnings)
+  wise-skill-hub deps tree <skill> [--json]  Show transitive dependencies for a skill
 
 Note: registry/portal is coming in M3.`;
 
@@ -145,6 +149,10 @@ Kullanım:
   wise-skill-hub scan [dizin] [--json]   Projeyi tara, teknolojilere göre setup öner
   wise-skill-hub site [--out <dizin>]     Hub içeriğinden statik web kataloğu üret (default: ./wise-skill-hub-site)
   wise-skill-hub serve [--port <port>]    Kataloğu localhost'ta aç (127.0.0.1, default port 4173)
+  wise-skill-hub version [--json]        CLI sürümünü yazdırır ve hub minCliVersion uyumluluğunu kontrol eder
+  wise-skill-hub deps list [--json]      Skill bağımlılık bildirimlerini listeler (deps.json)
+  wise-skill-hub deps check [--strict] [--json]  Hub başvurularını, döngüleri, PATH komutlarını ve env adlarını denetler (--strict uyarılarda da başarısız olur)
+  wise-skill-hub deps tree <skill> [--json]  Bir skill'in geçişli bağımlılıklarını gösterir
 
 Not: registry/portal M3'te gelecek.`;
 
@@ -163,6 +171,7 @@ function uiLang() {
 const RESOLVED_COMMANDS = new Set([
   'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
   'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp', 'security', 'snapshot',
+  'version', 'deps',
 ]);
 
 async function main(argv = []) {
@@ -341,6 +350,26 @@ async function main(argv = []) {
           return await snapshotMod.cmdSnapshotRestore({ id: rest[1], apply: !!flags.apply, resolved, json: !!flags.json });
         }
         usage('wise-skill-hub snapshot <create|list|show|diff|restore|verify> ...');
+        return 1;
+      }
+      case 'version':
+        return await versionMod.cmdVersion({ resolved, json: !!flags.json });
+      case 'deps': {
+        const sub = rest[0];
+        if (sub === 'list') {
+          return await depsMod.cmdDepsList({ resolved, json: !!flags.json });
+        }
+        if (sub === 'check') {
+          return await depsMod.cmdDepsCheck({ resolved, strict: !!flags.strict, json: !!flags.json });
+        }
+        if (sub === 'tree') {
+          if (!rest[1]) {
+            usage('wise-skill-hub deps tree <skill> [--json]');
+            return 1;
+          }
+          return await depsMod.cmdDepsTree({ skill: rest[1], resolved, json: !!flags.json });
+        }
+        usage('wise-skill-hub deps <list|check|tree> ...');
         return 1;
       }
       default:

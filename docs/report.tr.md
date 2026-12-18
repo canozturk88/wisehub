@@ -131,6 +131,16 @@ Komutlar: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - **`restore`:** varsayılan olarak önizleme (hiçbir şey yazmaz). `--apply` eksik dosyaları kopyalar, farklı dosyaları üzerine yazmadan önce `~/wise-skill-hub-backup-<tarih>/hub/<göreli yol>` altına yedekler; fazla hub dosyaları asla silinmez; korunan isimler (`skip-protected`), symlink/junction hedefleri (`skip-symlink`) ve düzenli dosya olmayan hedefler (`skip-other`) atlanır; bozuk snapshot'lar hiçbir şey yazılmadan reddedilir. JSON sözleşmesi `{ snapshot, applied, backupDir, summary: { restore, overwrite, skipProtected, skipSymlink, skipOther, unchanged, failed }, changes: [{ path, action }], failures }`.
 - **Çıkış kodları:** başarıda `0`; hatalarda (`SNAPSHOT_NOT_FOUND`, `SNAPSHOT_INVALID`, `SNAPSHOT_CORRUPT`, geçersiz id/etiket), verify problemlerinde, restore yazma hatalarında, bilinmeyen alt komut veya eksik `<id>` durumunda ve snapshot yokken `diff` komutunda `1`.
 
+### 13. Bağımlılık bildirimleri ve sürüm (`deps` / `version`)
+
+- İsteğe bağlı `skills/<ad>/deps.json` dış bağımlılıkları `version: 1` ve `skills`, `agents`, `mcp`, `commands`, `env` dizileriyle bildirir (eksik alanlar `[]` olur; diziler tekilleştirilir ve sıralanır). Bilinmeyen alanlar, dizi olmayan değerler, geçersiz adlar ve `1` dışı sürümler reddedilir. Hub adları `[a-z0-9][a-z0-9._-]*` (`..`, `/`, mutlak yollar reddedilir), komutlar `[A-Za-z0-9][A-Za-z0-9._+-]*`, env adları `[A-Za-z_][A-Za-z0-9_]*` desenini kullanır.
+- `deps list [--json]` gizli olmayan, symlink olmayan skill dizinlerinde `deps.json` arar; JSON sözleşmesi `{ declarations: [{ skill, file, valid, deps, error }] }` (POSIX göreli `file`).
+- `deps check [--strict] [--json]` şemayı ve hub başvurularını (skill'ler, `agents/*.md`, `mcp/*.json`), skill→skill döngülerini (kanonik, tekilleştirilmiş, sıralı), PATH komut varlığını ve env değişkeni varlığını doğrular. Issue şekli `{ severity, code, skill, target, message }`; kodlar `deps.invalid`, `deps.missing-skill`, `deps.missing-agent`, `deps.missing-mcp`, `deps.cycle` (`error`) ve `deps.command-not-found`, `deps.env-missing` (`warn`). JSON sözleşmesi `{ summary: { skillsChecked, declarations, errors, warnings }, issues, ok }`, `ok = errors === 0`; hatalarda veya `--strict` ile uyarılarda çıkış 1.
+- `deps tree <skill> [--json]` geçişli bağımlılıkları çözer: tekilleştirilmiş post-order `skills` (kök hariç), birleşik/sıralı `agents`/`mcp`/`commands`/`env`, sıralı `missing: [{ from, type, name }]`, kanonik `cycles: [[...]]` ve `invalid: [{ skill, error }]`. `ok` yalnız üçü de boşsa true olur; çıkış `ok ? 0 : 1`. Geçersiz veya bilinmeyen skill adları (`../evil` dahil) yol çözümünden önce `DEPS_NOT_FOUND` (çıkış 1) ile başarısız olur.
+- **Env gizliliği:** ortam değişkenleri yalnız adıyla kontrol edilir ve raporlanır; env değerleri insan çıktısında veya JSON'da asla yazdırılmaz.
+- `version [--json]`, `package.json` CLI sürümünü `hub.json` `minCliVersion` ile katı `X.Y.Z` semver kullanarak karşılaştırır (aralık yok); JSON sözleşmesi `{ name, version, node, hub: { minCliVersion, compatible } }`. Eksik/`null` `minCliVersion` uyumludur; bozuk veya daha yeni gereksinimler `compatible: false` ve çıkış 1 üretir; ham değer korunur.
+- Tüm `deps` ve `version` komutları salt-okunur ve çevrimdışıdır: hiçbir şey kurulmaz veya çalıştırılmaz, hiçbir dosya yazılmaz.
+
 ## Desteklenen harness'lar
 
 | Harness | Skill'ler | Agent'lar | MCP |
@@ -168,6 +178,8 @@ wise-skill-hub/
 │   ├── mcp-probe.js         # canlı MCP probu (stdio NDJSON + HTTP/SSE), secret redaksiyonu
 │   ├── security.js          # statik güvenlik tarama motoru, secret-güvenli bulgular, cmdSecurityScan
 │   ├── snapshot.js          # yerel hub snapshot'ları: manifest, diff, verify, güvenli restore
+│   ├── deps.js              # deps.json şema/denetim motoru (başvurular, döngüler, PATH/env adları) + deps komutları
+│   ├── version.js           # CLI sürümü + hub.json minCliVersion uyumluluğu
 │   ├── site.js              # katalog verisi + statik HTML üretimi
 │   └── serve.js             # salt-okunur yerel HTTP sunucusu (127.0.0.1)
 ├── skill/wise-skill-hub/    # ajan skill sarmalayıcısı (SKILL.md + SKILL.tr.md)
@@ -186,8 +198,8 @@ wise-skill-hub/
 
 ## Kalite ve mevcut durum
 
-- **219 test geçiyor** (`node --test`): config çözümleme, harness tespiti, senkron planlama, setup kurulumu, MCP birleştirme, tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular ve CLI sözleşmesi), yerel hub snapshot'ları (manifest bütünlüğü, path traversal, diff/verify, önizleme + yedekli restore), site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
-- **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu). Kalite katmanı başladı: statik `doctor` sağlık kontrolü, MCP sağlığı (`mcp list|doctor|test`), `harnesses --json`, statik güvenlik taraması (`security scan`) ve yerel hub snapshot'ları (`snapshot`).
+- **226 test geçiyor** (`node --test`): config çözümleme, harness tespiti, senkron planlama, setup kurulumu, MCP birleştirme, tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular ve CLI sözleşmesi), yerel hub snapshot'ları (manifest bütünlüğü, path traversal, diff/verify, önizleme + yedekli restore), bağımlılık bildirimleri ve sürüm uyumluluğu (`deps list/check/tree`, `minCliVersion`), site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
+- **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu). Kalite katmanı başladı: statik `doctor` sağlık kontrolü, MCP sağlığı (`mcp list|doctor|test`), `harnesses --json`, statik güvenlik taraması (`security scan`), yerel hub snapshot'ları (`snapshot`) ve bağımlılık bildirimleri + sürüm kontrolü (`deps`, `version`).
 - **Sıradaki milestone (M3):** merkezi registry/portal — katalog API'si, kimlik doğrulama ve roller, web'den yayınlama ve onay.
 
 ## Bilinen sınırlar
@@ -197,10 +209,12 @@ wise-skill-hub/
 - Şirket hub'larında skill güncellemeleri Git tabanlıdır (`hub pull`); `apply` skills CLI adımını atlar.
 - Katalog bir anlık görüntüdür: hub güncellendikten sonra `site` yeniden çalıştırılmalıdır.
 - Hub snapshot'ları yalnız yereldir (`~/.wise-skill-hub/snapshots`); zamanlama veya bulut depolama yoktur ve `diff` yalnız bir snapshot'ı güncel hub ile (iki snapshot'ı değil) karşılaştırır.
+- Bağımlılık bildirimleri isteğe bağlıdır (`skills/<ad>/deps.json`): otomatik kurulum veya setup bağımlılık çözümü yoktur, agent'lar bağımlılık bildiremez (yalnız bağımlılık hedefi olabilir) ve semver aralıkları (`^`, `~`, `>=`) desteklenmez — `minCliVersion` tam `X.Y.Z` gerektirir.
 
 ## Dokümantasyon
 
 - `README.md` (İngilizce) ve `README.tr.md` (Türkçe): kurulum, komutlar, yapılandırma, setup'lar, tarama, web kataloğu, GitHub Actions örneği, yedekleme/geri alma, politikalar.
 - `skill/wise-skill-hub/SKILL.md` ve `SKILL.tr.md`: ajanlara yönelik kullanım rehberi.
 - `docs/specs/2026-12-18-company-skill-hub-design.md`: ürün tasarım spesifikasyonu.
+- `docs/specs/2026-12-18-dependency-management-design.md`: bağımlılık bildirimleri ve sürüm uyumluluğu tasarımı.
 - `docs/plans/`: M1, M2, M2.5 uygulama planları.

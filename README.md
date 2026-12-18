@@ -16,6 +16,7 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 - **MCP health** — `mcp list` / `mcp doctor` statically inspect hub MCP definitions and harness MCP configs; `mcp test <name> --live` probes one server (`initialize` + `tools/list`) without ever printing secrets.
 - **Security scan** — `security scan` statically flags risky patterns in hub content (destructive commands, prompt injection, hardcoded secrets, data exfiltration, suspicious URLs, and more) without ever printing matched secrets.
 - **Local snapshots** — `snapshot create/list/show/diff/verify/restore` saves hub content as a manifest + content copy outside the hub repository, diffs a snapshot against the current hub, verifies SHA-256 integrity, and restores with preview-by-default and backup safety.
+- **Dependency declarations & version check** — optional `skills/<name>/deps.json` declares skill, agent, MCP, command, and env-name dependencies; `deps list`, `deps check`, and `deps tree` validate references, cycles, PATH commands, and env names (values are never printed), while `version` checks CLI compatibility with `hub.json` `minCliVersion`.
 - **Web catalog** — `site` generates a self-contained static HTML catalog; `serve` hosts it locally on `127.0.0.1`.
 - **Safe by default** — preview before apply, timestamped backups, drift protection, protected names, local symlink protection, and deterministic offline behavior.
 
@@ -77,6 +78,10 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub scan [dir] [--json]` | Scan a project directory and recommend setups by technology (read-only, offline) |
 | `wise-skill-hub site [--out dir]` | Generate a single-file static HTML web catalog from hub content |
 | `wise-skill-hub serve [--port port]` | Serve the catalog locally on `127.0.0.1` (read-only; default port 4173) |
+| `wise-skill-hub version [--json]` | Print CLI version and check `hub.json` `minCliVersion` compatibility (strict `X.Y.Z`; incompatible/invalid exits 1) |
+| `wise-skill-hub deps list [--json]` | List skill dependency declarations (`skills/<name>/deps.json`; valid and invalid) |
+| `wise-skill-hub deps check [--strict] [--json]` | Check hub skill/agent/MCP refs, cycles, PATH commands, and env variable names (`--strict` fails on warnings; values never printed) |
+| `wise-skill-hub deps tree <skill> [--json]` | Show transitive dependencies for a skill (missing, cycles, or invalid files exit 1) |
 
 ### Custom update checks
 
@@ -106,7 +111,7 @@ Two layers are merged; CLI flags always take precedence:
 
 Precedence: CLI flag > user config > `<hubRoot>/hub.json` > built-in defaults. `protected` is merged as a union; `updates` merge per key (user wins); `harnesses` are defined in user config and merge per field against built-in adapter defaults. `wise-skill-hub config` prints the effective result. Invalid JSON or an unsupported `lang` fails with a clear error and exit code 1 — never silently.
 
-**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, `mcp`, `security`, and `snapshot` commands, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
+**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, `mcp`, `security`, `snapshot`, `deps`, and `version` commands, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
 
 **Legacy compatibility:** when `~/.wise-skill-hub/config.json` does not exist, the CLI runs in legacy mode: hub root `~/.agents`, `claude`/`opencode`/`pi` enabled, `protected = {aso, ego-browser}`, `lang = tr`, skill updates via the skills CLI; no custom `updates` are configured by default.
 
@@ -400,6 +405,45 @@ wise-skill-hub snapshot restore <id> --apply       # back up differing files, th
 - **JSON contracts (`--json` prints only JSON on stdout):** `create` → `{ id, createdAt, label, summary }`; `list` → `{ snapshots: [{ id, createdAt, label, summary }] }` (newest first); `show` → the full manifest; `diff` → `{ snapshot, summary: { added, removed, changed, unchanged }, changes: [{ path, status }] }` with `status` `added|removed|changed`; `verify` → `{ snapshot, ok, checked, problems: [{ path, reason }] }` with `reason` `missing|size|hash`; `restore` → `{ snapshot, applied, backupDir, summary: { restore, overwrite, skipProtected, skipSymlink, skipOther, unchanged, failed }, changes: [{ path, action }], failures }` with `action` `restore|overwrite|skip-protected|skip-symlink|skip-other` (`backupDir` is `null` unless `--apply` wrote at least one backup).
 - **Exit codes:** `0` on success; `1` on errors (`SNAPSHOT_NOT_FOUND`, `SNAPSHOT_INVALID`, `SNAPSHOT_CORRUPT`, invalid id/label), on `verify` problems, on restore write failures, on unknown subcommands or missing `<id>`, and on `diff` when no snapshots exist. `restore` preview exits `0`.
 
+## Dependencies and version (`deps`, `version`)
+
+Skills can optionally declare their external dependencies in `skills/<name>/deps.json`:
+
+```json
+{
+  "version": 1,
+  "skills": ["other-skill"],
+  "agents": ["reviewer"],
+  "mcp": ["pgbot"],
+  "commands": ["gh", "jq"],
+  "env": ["GITHUB_TOKEN"]
+}
+```
+
+| Field | Required | Rules |
+|---|---|---|
+| `version` | yes | Must be `1` |
+| `skills`, `agents`, `mcp` | no | Arrays of hub names matching `[a-z0-9][a-z0-9._-]*` (`..`, `/`, absolute paths rejected) |
+| `commands` | no | Arrays of command names matching `[A-Za-z0-9][A-Za-z0-9._+-]*` |
+| `env` | no | Arrays of environment variable names matching `[A-Za-z_][A-Za-z0-9_]*` |
+
+- Missing fields default to `[]`; arrays are deduplicated and sorted alphabetically. Unknown fields, non-array values, and invalid names reject the file (`deps.invalid`).
+- `deps.json` is optional and opt-in: skills without the file declare no dependencies. `deps check` and `deps tree` are read-only, offline, and never install or execute anything.
+- **Env privacy:** only environment variable names are checked for presence; env values are never printed in human output or JSON — only variable names appear in issues and reports.
+- **Invalid files and cycles:** malformed JSON or schema errors become `deps.invalid` (`error`); skill→skill cycles are reported canonically (smallest name first, repeated at the end, e.g. `beta -> gamma -> beta`), deduplicated, and sorted.
+
+```bash
+wise-skill-hub deps list [--json]              # all declarations (valid + invalid)
+wise-skill-hub deps check [--strict] [--json]  # refs, cycles, PATH commands, env names
+wise-skill-hub deps tree <skill> [--json]      # transitive dependencies of one skill
+wise-skill-hub version [--json]                # CLI version + hub minCliVersion check
+```
+
+- **`deps list [--json]`** scans non-hidden, non-symlink skill directories under `skills/` for `deps.json` and prints a list (or JSON `{ declarations: [{ skill, file, valid, deps, error }] }`, where `file` is the POSIX relative path `skills/<skill>/deps.json` and `deps` is `null` when invalid). Exit `0`.
+- **`deps check [--strict] [--json]`** validates schema and hub references and returns `{ summary: { skillsChecked, declarations, errors, warnings }, issues: [{ severity, code, skill, target, message }], ok }` with `ok = errors === 0`. Issue codes: `deps.invalid`, `deps.missing-skill`, `deps.missing-agent`, `deps.missing-mcp`, `deps.cycle` (`error`); `deps.command-not-found` (command not found in `PATH`) and `deps.env-missing` (missing/empty env variable) (`warn`). Exit `1` when `errors > 0`, or when `--strict` is set and `warnings > 0`; otherwise `0` (warnings alone pass by default).
+- **`deps tree <skill> [--json]`** returns `{ skill, skills, agents, mcp, commands, env, missing: [{ from, type, name }], cycles: [[...]], invalid: [{ skill, error }], ok }`: unique post-order transitive skills (root excluded), unioned/sorted agents/MCP/commands/env, missing skill/agent/MCP targets, canonical cycles, and reached invalid `deps.json` files. `ok` is true only when `missing`, `cycles`, and `invalid` are all empty; exit `ok ? 0 : 1`. Unknown or invalid skill names (including `../evil`) fail with `DEPS_NOT_FOUND` (exit `1`) before any path is resolved.
+- **`version [--json]`** prints `{ name, version, node, hub: { minCliVersion, compatible } }`; human output is `wise-skill-hub <version> (Node <version>)` plus a compatibility line when `hub.json` defines `minCliVersion`. Versions are strict `X.Y.Z` (no `^`, `~`, or `>=` ranges). A missing or null `minCliVersion` is compatible; a malformed requirement or a CLI version lower than `minCliVersion` yields `compatible: false` and exit `1`. The raw `minCliVersion` value is preserved as-is.
+
 ## Web catalog (`site` / `serve`)
 
 ```bash
@@ -503,7 +547,7 @@ npm test   # node --test — root wise-skill-hub.test.js + test/*.test.js
 - **M1** complete: config layers, multi-harness adapters, Git hub root, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
 - **M2** complete: setup schema/sources, `setup list/show/install/publish`, agent (Markdown + Codex TOML) and MCP (JSON merge) installation, `scan`, `init` default setups.
 - **M2.5** complete: static/local web catalog (`site` / `serve`).
-- **Quality layer** started: static hub health check (`doctor`), MCP health (`mcp list|doctor|test`), `harnesses --json`, static security scan (`security scan`), and local hub snapshots with diff, verify, and safe restore (`snapshot`).
+- **Quality layer** started: static hub health check (`doctor`), MCP health (`mcp list|doctor|test`), `harnesses --json`, static security scan (`security scan`), local hub snapshots with diff, verify, and safe restore (`snapshot`), and dependency declarations + version check (`deps`, `version`).
 - **M3** planned: central registry/portal (catalog API, authentication/roles, web-based publishing).
 - MCP writes are supported on JSON-config harnesses (`claude`, `cursor`); other harnesses report `harness-mcp-unsupported`. No Codex TOML MCP writer yet.
 - In a company hub, skill updates are performed with `hub pull`; `apply` skips the skills CLI step.
