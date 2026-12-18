@@ -8,6 +8,7 @@ const os = require('os');
 const crypto = require('crypto');
 const transfer = require('./src/transfer.js');
 const config = require('./src/config.js');
+const harnesses = require('./src/harnesses.js');
 
 const HOME = os.homedir();
 const P = {
@@ -486,7 +487,9 @@ module.exports = { HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD, scanDir, dirHash
   expandHome: config.expandHome, loadJsonFile: config.loadJsonFile, configPaths: config.configPaths,
   mergeConfig: config.mergeConfig, resolveConfig: config.resolveConfig, legacyResolved: config.legacyResolved,
   isLegacyHubRoot: config.isLegacyHubRoot, legacyPaths: config.legacyPaths,
-  LEGACY_PROTECTED: config.LEGACY_PROTECTED, LEGACY_UPDATES: config.LEGACY_UPDATES, main };
+  LEGACY_PROTECTED: config.LEGACY_PROTECTED, LEGACY_UPDATES: config.LEGACY_UPDATES,
+  BUILTIN_HARNESSES: harnesses.BUILTIN_HARNESSES, resolveHarnesses: harnesses.resolveHarnesses,
+  harnessAgents: harnesses.harnessAgents, main };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then(code => { process.exitCode = code ?? 0; });
