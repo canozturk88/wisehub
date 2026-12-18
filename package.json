@@ -1,10 +1,10 @@
 {
-  "name": "skill-sync",
+  "name": "wise-skill-hub",
   "version": "0.1.0",
   "description": "Hub-based skill sync + update checker for Claude Code, opencode, pi",
   "type": "commonjs",
-  "main": "skill-sync.js",
-  "bin": { "skill-sync": "./skill-sync.js" },
+  "main": "wise-skill-hub.js",
+  "bin": { "wise-skill-hub": "./wise-skill-hub.js" },
   "engines": { "node": ">=18" },
-  "scripts": { "test": "node --test skill-sync.test.js" }
+  "scripts": { "test": "node --test wise-skill-hub.test.js" }
 }

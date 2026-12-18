@@ -1,21 +1,21 @@
 ---
-name: skill-sync
+name: wise-skill-hub
 description: Üç coding ajanın (Claude Code, opencode, pi) skill hub'ını senkronlar ve güncelleme kontrolü yapar. Skill güncellemesi/senkronu istendiğinde, "skill'lerim güncel mi", "skill'leri eşitle" denildiğinde kullan.
 ---
 
-# skill-sync
+# wise-skill-hub
 
-`skill-sync` CLI'ı Bash üzerinden çalıştırılır. Hub = `~/.agents/skills` (tek doğruluk kaynağı).
+`wise-skill-hub` CLI'ı Bash üzerinden çalıştırılır. Hub = `~/.agents/skills` (tek doğruluk kaynağı).
 
 ## Komutlar
 
 | Komut | Ne yapar | Ne zaman |
 |---|---|---|
-| `skill-sync report` | Envanter matrix'i + drift/öksüz/kırık bulguları | Durum görmek için |
-| `skill-sync check` | Salt-rapor güncelleme kontrolü (GitHub API + npm) | "Güncel mi?" sorusunda |
-| `skill-sync sync` | Hub→3 ajan senkronu (eksik link, kopya→link) | Senkron bozulduğunda |
-| `skill-sync apply [isim...]` | Güncellemeleri UYGULAR | **Yalnız kullanıcı onayıyla** |
-| `skill-sync apply --bmad` | bmad reinstall (`@latest` pin — 7.x) | **Yalnız kullanıcı onayıyla** |
+| `wise-skill-hub report` | Envanter matrix'i + drift/öksüz/kırık bulguları | Durum görmek için |
+| `wise-skill-hub check` | Salt-rapor güncelleme kontrolü (GitHub API + npm) | "Güncel mi?" sorusunda |
+| `wise-skill-hub sync` | Hub→3 ajan senkronu (eksik link, kopya→link) | Senkron bozulduğunda |
+| `wise-skill-hub apply [isim...]` | Güncellemeleri UYGULAR | **Yalnız kullanıcı onayıyla** |
+| `wise-skill-hub apply --bmad` | bmad reinstall (`@latest` pin — 7.x) | **Yalnız kullanıcı onayıyla** |
 
 ## Kurallar
 

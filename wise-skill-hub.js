@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// skill-sync — hub (tek doğruluk kaynağı) → ajan dizinleri senkron + güncelleme raporu.
+// wise-skill-hub — hub (tek doğruluk kaynağı) → ajan dizinleri senkron + güncelleme raporu.
 // Çapraz platform: Windows junction, Unix symlink. Sıfır bağımlılık, Node >= 18.
 const fs = require('fs');
 const path = require('path');
@@ -216,7 +216,7 @@ function executePlan(actions, { hub, agentsByName, backupDir, log = console.log 
 }
 
 function defaultBackupDir() {
-  return path.join(HOME, `skill-sync-backup-${new Date().toISOString().slice(0, 10)}`);
+  return path.join(HOME, `wise-skill-hub-backup-${new Date().toISOString().slice(0, 10)}`);
 }
 
 function collectState() {
@@ -248,7 +248,7 @@ function cmdReport({ mdPath } = {}) {
     rows.push({ name: n, cells });
   }
   const summary = `hub ${hubScan.size} · claude ${agents[0].scan.size} · opencode ${agents[1].scan.size} · pi ${agents[2].scan.size} · birleşik ${names.size}`;
-  const lines = [`# skill-sync report`, `_Üretim: ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC_`, '', `**Durum:** ${summary}`, '',
+  const lines = [`# wise-skill-hub report`, `_Üretim: ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC_`, '', `**Durum:** ${summary}`, '',
     '| Skill | Claude | opencode | pi | Hub |', '|---|---|---|---|---|'];
   for (const r of rows) lines.push(`| ${r.name} | ${r.cells.claude} | ${r.cells.opencode} | ${r.cells.pi} | ${hubScan.has(r.name) ? '✓' : '—'} |`);
   lines.push('', '## Bulgular', '', `### Drift (kopya ≠ hub): ${findings.drift.length}`);
@@ -361,7 +361,7 @@ function checkBmad({ manifestPath = P.bmadManifest, v7Path = P.bmadV7Marker, run
 async function cmdCheck() {
   const lock = readLock(P.lockFile);
   const hubScan = scanDir(P.hub);
-  console.log('=== skill-sync check (salt-rapor) ===\n');
+  console.log('=== wise-skill-hub check (salt-rapor) ===\n');
   const results = await checkUpstream(lock.skills || {});
   const outdated = results.filter(r => r.outdated);
   const errored = results.filter(r => r.error);
@@ -373,8 +373,8 @@ async function cmdCheck() {
   if (noSource.length) console.log(`\nKaynak kaydı yok (manuel güncelleme): ${noSource.join(', ')}`);
   const b = checkBmad({});
   console.log(`\nbmad: yerel ${b.local || 'bilinmiyor'}${b.lastUpdated ? ` (${b.lastUpdated.slice(0, 10)})` : ''} · npm latest ${b.latest || (b.npmError ? `? (${b.npmError})` : '?')}${b.outdated ? ' ⬆ GÜNCELLEME VAR' : ''}`);
-  if (outdated.length) console.log(`\nUygulamak için: skill-sync apply ${outdated.map(r => r.name).join(' ')}`);
-  if (b.outdated) console.log(`bmad güncellemesi için: skill-sync apply --bmad`);
+  if (outdated.length) console.log(`\nUygulamak için: wise-skill-hub apply ${outdated.map(r => r.name).join(' ')}`);
+  if (b.outdated) console.log(`bmad güncellemesi için: wise-skill-hub apply --bmad`);
   return 0;
 }
 
@@ -392,7 +392,7 @@ async function cmdApply(names, flags, deps = {}) {
   });
   const collect = deps.collectStateImpl || collectState;
   const backupDir = deps.backupDir !== undefined ? deps.backupDir : defaultBackupDir();
-  console.log('=== skill-sync apply ===');
+  console.log('=== wise-skill-hub apply ===');
   // 1) Hub yedeği (güncellenecek skill'ler; isimsiz apply = full update → TÜM hub yedeklenir)
   if (backupDir) {
     const st0 = collect();
@@ -462,7 +462,7 @@ const EXPORT_LOCK_NAME = '.skill-lock-export.json';
 
 function cmdExportHub({ out, hubDir = P.hub, lockFile = P.lockFile, homeDir = HOME, tarImpl } = {}) {
   tarImpl = tarImpl || defaultTarImpl;
-  if (!out) out = path.join(homeDir, `skill-hub-export-${new Date().toISOString().slice(0, 10)}.tar.gz`);
+  if (!out) out = path.join(homeDir, `wise-skill-hub-export-${new Date().toISOString().slice(0, 10)}.tar.gz`);
   let st = null;
   try { st = fs.statSync(hubDir); } catch {}
   if (!st || !st.isDirectory()) { console.error(`Hub dizini yok: ${hubDir}`); return 1; }
@@ -486,7 +486,7 @@ function cmdExportHub({ out, hubDir = P.hub, lockFile = P.lockFile, homeDir = HO
 
 function cmdImportHub(file, { apply = false, hubDir = P.hub, lockFile = P.lockFile, tarImpl, backupDir, syncImpl = () => cmdSync({}) } = {}) {
   tarImpl = tarImpl || defaultTarImpl;
-  if (!file) { console.error('Kullanım: skill-sync import-hub <dosya> [--apply]'); return 1; }
+  if (!file) { console.error('Kullanım: wise-skill-hub import-hub <dosya> [--apply]'); return 1; }
   let fst = null;
   try { fst = fs.statSync(file); } catch {}
   if (!fst || !fst.isFile()) { console.error(`Dosya yok/geçersiz: ${file}`); return 1; }
@@ -525,7 +525,7 @@ function cmdImportHub(file, { apply = false, hubDir = P.hub, lockFile = P.lockFi
       } catch { same = false; } // throw → different kabul et (güvenli taraf: yedekle + üzerine yaz)
       (same ? identical : different).push(name);
     }
-    console.log(`=== skill-sync import-hub (${file}) ===`);
+    console.log(`=== wise-skill-hub import-hub (${file}) ===`);
     console.log(`Gelen: ${incomingScan.size} · Local: ${localScan.size}`);
     console.log(`identical: ${identical.length} · missing: ${missing.length} · different: ${different.length} · skipped-protected: ${skippedProtected} · skipped-link: ${skippedLink}`);
     if (missing.length) console.log(`Missing: ${missing.join(', ')}`);
@@ -533,7 +533,7 @@ function cmdImportHub(file, { apply = false, hubDir = P.hub, lockFile = P.lockFi
     if (skippedLink) console.log('Not: local symlink\'ler üzerine yazılmadı (skipped-link).');
 
     if (!apply) {
-      console.log(`\nÖnizleme — uygulamak için: skill-sync import-hub ${file} --apply`);
+      console.log(`\nÖnizleme — uygulamak için: wise-skill-hub import-hub ${file} --apply`);
       return 0;
     }
 
@@ -598,15 +598,15 @@ function cmdImportHub(file, { apply = false, hubDir = P.hub, lockFile = P.lockFi
   }
 }
 
-const HELP = `skill-sync — hub → ajan skill senkronu + güncelleme kontrolü
+const HELP = `wise-skill-hub — hub → ajan skill senkronu + güncelleme kontrolü
 
 Kullanım:
-  skill-sync report [--md <dosya>]   Envanter matrix'i + drift/öksüz/kırık bulguları
-  skill-sync check                   Upstream güncelleme raporu (salt-rapor, GitHub API + npm)
-  skill-sync apply [--bmad] [isim...] Onaylanan güncellemeleri uygula + senkronla
-  skill-sync sync [--dry-run]        Hub→3 ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
-  skill-sync export-hub [dosya]      Hub + lock'u tar.gz olarak dışa aktar (default: ~/skill-hub-export-<tarih>.tar.gz)
-  skill-sync import-hub <dosya> [--apply]  Archive'dan hub'ı karşılaştırmalı kur (default salt-rapor; --apply yedekleyip yazar)`;
+  wise-skill-hub report [--md <dosya>]   Envanter matrix'i + drift/öksüz/kırık bulguları
+  wise-skill-hub check                   Upstream güncelleme raporu (salt-rapor, GitHub API + npm)
+  wise-skill-hub apply [--bmad] [isim...] Onaylanan güncellemeleri uygula + senkronla
+  wise-skill-hub sync [--dry-run]        Hub→3 ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
+  wise-skill-hub export-hub [dosya]      Hub + lock'u tar.gz olarak dışa aktar (default: ~/wise-skill-hub-export-<tarih>.tar.gz)
+  wise-skill-hub import-hub <dosya> [--apply]  Archive'dan hub'ı karşılaştırmalı kur (default salt-rapor; --apply yedekleyip yazar)`;
 
 async function main(argv) {
   const cmd = argv[0];
@@ -620,7 +620,7 @@ async function main(argv) {
     case 'apply': return cmdApply(rest, flags);
     case 'export-hub': return cmdExportHub({ out: rest[0] });
     case 'import-hub':
-      if (!rest[0]) { console.error('Kullanım: skill-sync import-hub <dosya> [--apply]'); return 1; }
+      if (!rest[0]) { console.error('Kullanım: wise-skill-hub import-hub <dosya> [--apply]'); return 1; }
       return cmdImportHub(rest[0], { apply: !!flags.apply });
     case undefined: case '-h': case '--help': case 'help':
       console.log(HELP); return 0;
