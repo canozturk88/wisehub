@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — salt-okunur registry + isteğe bağlı token'lı publish API'si ve portal/dashboard.
-// Sıfır bağımlılık, Node >= 18. Sunucu yalnız 127.0.0.1'e bağlanır; token yoksa yazma kapalıdır.
+// Sıfır bağımlılık, Node >= 22. Sunucu yalnız 127.0.0.1'e bağlanır; token yoksa yazma kapalıdır.
 const http = require('node:http');
 const fs = require('fs');
 const path = require('path');

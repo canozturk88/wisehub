@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — doctor motoru: statik hub sağlık denetimi (frontmatter + kontroller + skor).
-// Salt-okunur, çevrimdışı; sıfır bağımlılık, Node >= 18. Hiçbir dosya yazmaz, ağa çıkmaz.
+// Salt-okunur, çevrimdışı; sıfır bağımlılık, Node >= 22. Hiçbir dosya yazmaz, ağa çıkmaz.
 
 const fs = require('fs');
 const path = require('path');

@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — proje tarama + setup önerileri (salt-okunur, ağsız).
-// Sıfır bağımlılık, Node >= 18. Yalnız manifest/compose dosyaları okunur; .env* asla okunmaz.
+// Sıfır bağımlılık, Node >= 22. Yalnız manifest/compose dosyaları okunur; .env* asla okunmaz.
 const fs = require('fs');
 const path = require('path');
 const { resolveConfig } = require('./config.js');

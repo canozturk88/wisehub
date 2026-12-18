@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — canlı MCP probu (stdio NDJSON JSON-RPC + HTTP/SSE Streamable HTTP).
-// Sıfır bağımlılık, Node >= 18. Sunucu stderr'i asla okunmaz/yazdırılmaz; hata metinleri redakte edilir.
+// Sıfır bağımlılık, Node >= 22. Sunucu stderr'i asla okunmaz/yazdırılmaz; hata metinleri redakte edilir.
 const { spawn } = require('child_process');
 
 const PROTOCOL_VERSION = '2024-11-05';

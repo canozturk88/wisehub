@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — CLI sürümü + hub.json minCliVersion uyumluluk kontrolü.
-// Sıfır bağımlılık, Node >= 18. Yalnız okur; hiçbir dosyayı yazmaz.
+// Sıfır bağımlılık, Node >= 22. Yalnız okur; hiçbir dosyayı yazmaz.
 const path = require('path');
 const { resolveConfig, loadJsonFile } = require('./config.js');
 const { t } = require('./messages.js');

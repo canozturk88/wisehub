@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — setup install plan/apply + show/install komutları.
-// Sıfır bağımlılık, Node >= 18. Plan/apply/show/install ağa çıkmaz:
+// Sıfır bağımlılık, Node >= 22. Plan/apply/show/install ağa çıkmaz:
 // yalnız hub + önbellekteki kaynaklar ve yerel dosyalar okunur/yazılır.
 const fs = require('fs');
 const path = require('path');

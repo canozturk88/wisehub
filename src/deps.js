@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — bağımlılık bildirimleri (skills/<name>/deps.json) motoru + deps komutları.
-// Sıfır bağımlılık, Node >= 18. Yalnız okur; env değerleri asla okunmaz/yazdırılmaz.
+// Sıfır bağımlılık, Node >= 22. Yalnız okur; env değerleri asla okunmaz/yazdırılmaz.
 const fs = require('fs');
 const path = require('path');
 const { resolveConfig, loadJsonFile } = require('./config.js');

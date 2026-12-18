@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — skill sürümleri, semver aralıkları, hub lockfile ve outdated raporu.
-// Sıfır bağımlılık, Node >= 18. Salt-okunur (lock --apply hariç); symlink'ler okunmaz.
+// Sıfır bağımlılık, Node >= 22. Salt-okunur (lock --apply hariç); symlink'ler okunmaz.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');

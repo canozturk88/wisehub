@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — AI ortam snapshot'ı: harness'lar, skill/agent/MCP adları, hub envanteri + karşılaştırma.
-// Sıfır bağımlılık, Node >= 18. Secret değerleri (env/header/URL query) asla toplanmaz/yazılmaz.
+// Sıfır bağımlılık, Node >= 22. Secret değerleri (env/header/URL query) asla toplanmaz/yazılmaz.
 const fs = require('fs');
 const path = require('path');
 const { resolveConfig, loadJsonFile } = require('./config.js');

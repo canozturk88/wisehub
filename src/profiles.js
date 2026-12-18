@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — proje profilleri: hub'daki profiles/<ad>.json tanımları, proje eşleştirme, yakalama.
-// Sıfır bağımlılık, Node >= 18. Hub okuma symlink'lere uymaz; create preview-by-default'dır.
+// Sıfır bağımlılık, Node >= 22. Hub okuma symlink'lere uymaz; create preview-by-default'dır.
 const fs = require('fs');
 const path = require('path');
 const { resolveConfig, loadJsonFile } = require('./config.js');

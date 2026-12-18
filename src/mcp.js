@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — MCP primitifleri: tanım sadeleştirme, ${VAR} genişletme, config merge, okuma.
-// Sıfır bağımlılık, Node >= 18. Dosya yazmaz (yalnız readMcpConfig okur).
+// Sıfır bağımlılık, Node >= 22. Dosya yazmaz (yalnız readMcpConfig okur).
 
 const { loadJsonFile } = require('./config.js');
 

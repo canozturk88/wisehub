@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — statik katalog (M2.5): hub içeriğinden tek dosyalık HTML üretimi.
-// Sıfır bağımlılık, Node >= 18. Yalnız --out dizinine yazar; harici kaynak yüklemez.
+// Sıfır bağımlılık, Node >= 22. Yalnız --out dizinine yazar; harici kaynak yüklemez.
 
 const fs = require('fs');
 const path = require('path');

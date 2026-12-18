@@ -34,7 +34,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.1.0`.
+Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.2.0`.
 
 > Examples below use the short form `wise-skill-hub <command>`. If the CLI is not on your PATH, replace `wise-skill-hub` with `npx -y github:canozturk88/wise-skill-hub`.
 
@@ -670,7 +670,7 @@ Each machine has an independent hub. Use the transfer commands to move a hub bet
 npm test   # node --test — root wise-skill-hub.test.js + test/*.test.js
 ```
 
-CI (`.github/workflows/ci.yml`) runs `npm test` on Ubuntu, Windows, and macOS with Node 18, 20, and 22.
+CI (`.github/workflows/ci.yml`) runs `npm test` on Ubuntu, Windows, and macOS with Node 22, 24, and 26 (Node.js >= 22 is required; Node 18 and 20 are end-of-life).
 
 ## Scope and roadmap
 

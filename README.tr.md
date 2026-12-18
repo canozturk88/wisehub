@@ -34,7 +34,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.1.0`.
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.2.0`.
 
 > Aşağıdaki örnekler kısa biçim olan `wise-skill-hub <komut>` kullanır. CLI PATH'te değilse `wise-skill-hub` yerine `npx -y github:canozturk88/wise-skill-hub` yazın.
 
@@ -670,7 +670,7 @@ Her makinenin hub'ı bağımsızdır. Hub'ı makineler arasında taşımak için
 npm test   # node --test — kök wise-skill-hub.test.js + test/*.test.js
 ```
 
-CI (`.github/workflows/ci.yml`) `npm test` komutunu Ubuntu, Windows ve macOS üzerinde Node 18, 20 ve 22 ile çalıştırır.
+CI (`.github/workflows/ci.yml`) `npm test` komutunu Ubuntu, Windows ve macOS üzerinde Node 22, 24 ve 26 ile çalıştırır (Node.js >= 22 gerekir; Node 18 ve 20 kullanım ömrünü tamamladı).
 
 ## Kapsam ve yol haritası
 

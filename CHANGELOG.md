@@ -2,6 +2,13 @@
 
 All notable changes to `wise-skill-hub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-18
+
+### Changed
+
+- **Node.js requirement raised to `>=22`:** Node 18 (EOL April 2025) and Node 20 (EOL April 2026) support dropped; `package.json` `engines.node` is now `>=22`.
+- **CI matrix updated:** tests run on Ubuntu, Windows, and macOS with Node 22, 24, and 26 (9-cell matrix).
+
 ## [1.1.0] - 2026-12-18
 
 Advanced extensions release.

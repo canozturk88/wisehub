@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — config çekirdeği: katmanlı config (user + hub.json), legacy mod, türetilmiş yollar.
-// Sıfır bağımlılık, Node >= 18. Sadece okur; hiçbir dosyayı yazmaz.
+// Sıfır bağımlılık, Node >= 22. Sadece okur; hiçbir dosyayı yazmaz.
 
 const fs = require('fs');
 const path = require('path');

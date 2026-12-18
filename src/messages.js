@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — tr/en mesaj tablosu (M1: init, harnesses, config, hub pull).
-// Sıfır bağımlılık, Node >= 18.
+// Sıfır bağımlılık, Node >= 22.
 
 const MESSAGES = {
   en: {

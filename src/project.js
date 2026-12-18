@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — proje bazlı AI ortamı: .wise/profile.json + project detect/apply/report.
-// Sıfır bağımlılık, Node >= 18. apply varsayılan önizlemedir; symlink hedeflerine yazmaz.
+// Sıfır bağımlılık, Node >= 22. apply varsayılan önizlemedir; symlink hedeflerine yazmaz.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');

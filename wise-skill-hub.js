@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // wise-skill-hub — hub (tek doğruluk kaynağı) → ajan dizinleri senkron + güncelleme raporu.
-// Çapraz platform: Windows junction, Unix symlink. Sıfır bağımlılık, Node >= 18.
+// Çapraz platform: Windows junction, Unix symlink. Sıfır bağımlılık, Node >= 22.
 const path = require('path');
 const os = require('os');
 const transfer = require('./src/transfer.js');

@@ -1,6 +1,6 @@
 'use strict';
 // wise-skill-hub — MCP doctor statik motoru + mcp list/doctor komutları.
-// Statik varsayılan: ağa çıkmaz, süreç başlatmaz. Sıfır bağımlılık, Node >= 18.
+// Statik varsayılan: ağa çıkmaz, süreç başlatmaz. Sıfır bağımlılık, Node >= 22.
 const fs = require('fs');
 const path = require('path');
 const { resolveConfig, loadJsonFile } = require('./config.js');
