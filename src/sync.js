@@ -118,7 +118,7 @@ function planSync({ hub, agents, hubScan, protected: protectedSet = PROTECTED })
         if (!e.alive && (hubNames.has(name) || canonical.has(name))) {
           actions.push({ kind: 'fix-broken', agent: agent.name, name, target: targetFor(name) });
         } else if (!e.alive) {
-          // Ölü link: skill artık hiçbir yerde yok (ör. bmad setup retired'ları sildi)
+          // Ölü link: skill artık hiçbir yerde yok (ör. bir kurulum aracı eski skill'i kaldırdı)
           // → linki kaldır. (12.12.2026 öncesi skip-symlink'e düşüp kırık junction'ı
           // sonsuza kadar bırakıyordu — gerçek v6→v7 temizliğinde 30 kırık junction bulundu.)
           actions.push({ kind: 'remove-broken', agent: agent.name, name });

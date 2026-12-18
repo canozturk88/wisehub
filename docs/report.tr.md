@@ -30,8 +30,8 @@ wise-skill-hub bunu hub merkezli bir model, adaptör tabanlı harness desteği v
 
 ### 2. Güncelleme kontrolü ve kontrollü güncelleme
 
-- `check`, güncelliği geçmiş skill'leri (lockfile ile GitHub commit tarihi/SHA karşılaştırması) ve yapılandırılmış sürümlü araçları (ör. npm üzerinden BMAD Method) salt-okunur raporlar.
-- `apply`, hub'ı yedekler, legacy hub kökünde skills CLI güncellemesini çalıştırır (şirket hub'ında atlar), tanımlı güncelleme komutlarını çalıştırır ve yeniden senkronlar.
+- `check`, güncelliği geçmiş skill'leri (lockfile ile GitHub commit tarihi/SHA karşılaştırması) ve yapılandırılmış sürümlü araçları (generic `updates` haritası ve npm üzerinden) salt-okunur raporlar.
+- `apply`, hub'ı yedekler, legacy hub kökünde skills CLI güncellemesini çalıştırır (şirket hub'ında atlar), `--update <id>` ile yapılandırılmış güncelleme komutunu çalıştırır ve yeniden senkronlar.
 - `hub pull`, şirket hub'ını `git pull --ff-only` ile günceller ve senkronlar.
 - `report`, envanter matrisi (skill × harness) ile drift, öksüz, kırık link ve hub'sız skill bulgularını yazdırır.
 
@@ -148,7 +148,7 @@ wise-skill-hub/
 
 ## Kalite ve mevcut durum
 
-- **172 test geçiyor** (`node --test`): config çözümleme, harness tespiti, senkron planlama, setup kurulumu, MCP birleştirme, tarama, site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
+- **170 test geçiyor** (`node --test`): config çözümleme, harness tespiti, senkron planlama, setup kurulumu, MCP birleştirme, tarama, site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
 - **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu).
 - **Sıradaki milestone (M3):** merkezi registry/portal — katalog API'si, kimlik doğrulama ve roller, web'den yayınlama ve onay.
 

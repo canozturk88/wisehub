@@ -24,7 +24,7 @@ test('resolveConfig: config yoksa legacy mod (bugünkü davranış)', () => {
   assert.equal(r.config.lang, 'tr');
   assert.equal(r.config.hub.root, path.join(home, '.agents'));
   assert.deepEqual(r.config.protected, ['aso', 'ego-browser']);
-  assert.equal(r.config.updates.bmad.pkg, 'bmad-method');
+  assert.deepEqual(r.config.updates, {});
   assert.equal(r.paths.skillsDir, path.join(home, '.agents', 'skills'));
   assert.equal(r.paths.lockFile, path.join(home, '.agents', '.skill-lock.json'));
   assert.ok(r.paths.backupDir.startsWith(path.join(home, 'wise-skill-hub-backup-')));
@@ -37,7 +37,7 @@ test('resolveConfig: katmanlama — skalar user>hub>varsayılan; protected union
     version: 1,
     hub: { root: company, remote: 'git@x:acme/hub.git', branch: 'main' },
     protected: ['mine'],
-    updates: { bmad: { kind: 'npm', pkg: 'bmad-user', cmd: 'npx bmad-user' } },
+    updates: { tool: { kind: 'npm', pkg: 'tool-user', cmd: 'npx tool-user' } },
     setupSources: [{ name: 'pub', url: 'https://dup' }, { name: 'u', url: 'https://u.git' }],
     harnesses: { claude: { enabled: false } },
   });
@@ -45,7 +45,7 @@ test('resolveConfig: katmanlama — skalar user>hub>varsayılan; protected union
     lang: 'tr',
     protected: ['team-protect'],
     updates: {
-      bmad: { kind: 'npm', pkg: 'bmad-hub', cmd: 'npx bmad-hub' },
+      tool: { kind: 'npm', pkg: 'tool-hub', cmd: 'npx tool-hub' },
       other: { kind: 'npm', pkg: 'o', cmd: 'echo o' },
     },
     setupSources: [{ name: 'pub', url: 'https://hub-pub.git' }],
@@ -56,7 +56,7 @@ test('resolveConfig: katmanlama — skalar user>hub>varsayılan; protected union
   assert.equal(r.config.lang, 'tr');
   assert.equal(r.config.hub.root, company);
   assert.deepEqual(r.config.protected, ['team-protect', 'mine']);
-  assert.equal(r.config.updates.bmad.pkg, 'bmad-user');
+  assert.equal(r.config.updates.tool.pkg, 'tool-user');
   assert.equal(r.config.updates.other.pkg, 'o');
   assert.deepEqual(r.config.setupSources.map(s => s.name), ['pub', 'u']);
   assert.equal(r.config.setupSources[0].url, 'https://hub-pub.git');
@@ -96,7 +96,7 @@ test('isLegacyHubRoot + legacyPaths + loadJsonFile yolları', () => {
   const home = tmpdir();
   assert.equal(isLegacyHubRoot(path.join(home, '.agents'), home), true);
   assert.equal(isLegacyHubRoot(path.join(home, 'company'), home), false);
-  const lp = { home, hubRoot: path.join(home, '.agents'), skillsDir: path.join(home, '.agents', 'skills'), lockFile: path.join(home, '.agents', '.skill-lock.json'), bmadManifest: path.join(home, '_bmad', '_config', 'manifest.yaml'), bmadV7Marker: path.join(home, '.agents', 'skills', 'bmod-core-tools', 'bmod.toml') };
+  const lp = { home, hubRoot: path.join(home, '.agents'), skillsDir: path.join(home, '.agents', 'skills'), lockFile: path.join(home, '.agents', '.skill-lock.json') };
   const lr = legacyResolved(home);
   assert.equal(lr.paths.hubRoot, lp.hubRoot);
   assert.equal(lr.paths.skillsDir, lp.skillsDir);
@@ -106,7 +106,7 @@ test('isLegacyHubRoot + legacyPaths + loadJsonFile yolları', () => {
   assert.equal(missing.value, null);
   assert.equal(missing.error, null);
   assert.equal(LEGACY_PROTECTED.length, 2);
-  assert.ok(LEGACY_UPDATES.bmad.cmd.includes('bmad-method@latest'));
+  assert.deepEqual(LEGACY_UPDATES, {});
   assert.equal(mergeConfig({ legacy: true, hubConfig: null, userConfig: null, homeDir: home }).lang, 'tr');
 });
 

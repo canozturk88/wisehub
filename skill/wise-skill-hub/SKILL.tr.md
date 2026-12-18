@@ -18,8 +18,7 @@ description: Kodlama ajanı harness'larının (Claude Code, opencode, pi, Codex,
 | `wise-skill-hub report` | Envanter matrix'i + drift/öksüz/kırık bulguları | Durum görmek için |
 | `wise-skill-hub check` | Salt-rapor güncelleme kontrolü (GitHub API + npm) | "Güncel mi?" sorusunda |
 | `wise-skill-hub sync` | Hub→ajan senkronu (eksik link, kopya→link) | Senkron bozulduğunda |
-| `wise-skill-hub apply [isim...]` | Güncellemeleri UYGULAR | **Yalnız kullanıcı onayıyla** |
-| `wise-skill-hub apply --bmad` | bmad reinstall (`@latest` pin — 7.x) | **Yalnız kullanıcı onayıyla** |
+| `wise-skill-hub apply [--update <id>] [isim...]` | Güncellemeleri UYGULAR (skill güncellemesi ve `--update <id>` ile yapılandırılmış güncelleyici) | **Yalnız kullanıcı onayıyla** |
 | `wise-skill-hub setup list [--refresh] [--source <ad>]` | Hub + kaynaklardaki setup'ları listeler (`--refresh` kaynakları git ile günceller) | Setup keşfi |
 | `wise-skill-hub setup show <ad>` | Setup içeriği + kurulum önizlemesi (salt-önizleme) | Kullanıcı bir setup'ı incelemek istediğinde |
 | `wise-skill-hub setup install <ad> [--apply]` | Varsayılan **önizleme**; `--apply` yazar (skill/agent/MCP, backup, lockfile, sonunda sync) | **`--apply` yalnız kullanıcı onayıyla** |

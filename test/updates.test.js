@@ -13,18 +13,23 @@ function ctx(root) {
   return { hub, agents, agentsByName: Object.fromEntries(agents.map(a => [a.name, a.dir])) };
 }
 
-test('checkUpdate: versionFile (bmod.toml) ve manifestFile fallback + npm karşılaştırma', () => {
+test('checkUpdate: versionFile ve manifestFile fallback + npm karşılaştırma', () => {
   const home = tmpdir();
-  const vf = path.join(home, '.agents', 'skills', 'bmod-core-tools', 'bmod.toml');
+  const vf = path.join(home, '.toolx', 'version.toml');
   fs.mkdirSync(path.dirname(vf), { recursive: true });
-  fs.writeFileSync(vf, '[bmod]\nversion = "9.9.9"\n');
-  const def = { kind: 'npm', pkg: 'bmad-method', versionFile: '~/.agents/skills/bmod-core-tools/bmod.toml', manifestFile: '~/_bmad/_config/manifest.yaml', cmd: 'x' };
-  const r1 = checkUpdate('bmad', def, { homeDir: home, runImpl: () => ({ status: 0, stdout: '9.9.9\n' }) });
+  fs.writeFileSync(vf, '[toolx]\nversion = "9.9.9"\n');
+  const def = { kind: 'npm', pkg: 'toolx', versionFile: '~/.toolx/version.toml', manifestFile: '~/.toolx/manifest.yaml', cmd: 'x' };
+  const r1 = checkUpdate('toolx', def, { homeDir: home, runImpl: () => ({ status: 0, stdout: '9.9.9\n' }) });
   assert.equal(r1.local, '9.9.9'); assert.equal(r1.latest, '9.9.9'); assert.equal(r1.outdated, false);
-  const r2 = checkUpdate('bmad', def, { homeDir: home, runImpl: () => ({ status: 0, stdout: '10.0.0\n' }) });
+  const r2 = checkUpdate('toolx', def, { homeDir: home, runImpl: () => ({ status: 0, stdout: '10.0.0\n' }) });
   assert.equal(r2.outdated, true);
-  const r3 = checkUpdate('bmad', { ...def, manifestFile: path.join(__dirname, '..', 'fixtures', 'manifest.yaml') }, { homeDir: tmpdir(), runImpl: () => ({ status: 1, stdout: '' }) });
+  const home2 = tmpdir();
+  const mf = path.join(home2, '.toolx', 'manifest.yaml');
+  fs.mkdirSync(path.dirname(mf), { recursive: true });
+  fs.writeFileSync(mf, 'installation:\n  version: 6.12.4\n  lastUpdated: 2026-10-19T14:21:02.176Z\n');
+  const r3 = checkUpdate('toolx', def, { homeDir: home2, runImpl: () => ({ status: 1, stdout: '' }) });
   assert.equal(r3.local, '6.12.4');
+  assert.ok(r3.lastUpdated);
   assert.ok(r3.npmError);
 });
 
@@ -104,6 +109,28 @@ test('cmdCheck: sourceType setup girdileri upstream kontrolüne girmez', async (
   assert.ok(!lines.join('\n').includes('set-skill'), 'setup girdisi çıktıya düşmedi');
 });
 
+test('cmdCheck: güncelliği geçmiş yapılandırılmış update için --update ipucu verir', async () => {
+  const home = tmpdir();
+  const company = path.join(home, 'company');
+  fs.mkdirSync(company, { recursive: true });
+  fs.mkdirSync(path.join(home, '.toolx'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.toolx', 'version.toml'), 'version = "1.0.0"\n');
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), {
+    version: 1,
+    hub: { root: company },
+    updates: { toolx: { kind: 'npm', pkg: 'toolx', versionFile: '~/.toolx/version.toml', cmd: 'npx toolx@latest install' } },
+  });
+  const r = resolveConfig({ homeDir: home });
+  const lines = [];
+  await cmdCheck({
+    resolved: r,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => [] }),
+    runImpl: () => ({ status: 0, stdout: '2.0.0\n' }),
+    log: (...a) => lines.push(a.join(' ')),
+  });
+  assert.ok(lines.join('\n').includes('apply --update toolx'));
+});
+
 test('cmdApply: şirket kökünde skills CLI çağrılmaz, yapılandırılmış update çalışır', async () => {
   const root = tmpdir();
   const home = path.join(root, 'home');
@@ -111,7 +138,7 @@ test('cmdApply: şirket kökünde skills CLI çağrılmaz, yapılandırılmış 
   writeJson(path.join(home, '.wise-skill-hub', 'config.json'), {
     version: 1,
     hub: { root: company },
-    updates: { bmad: { kind: 'npm', pkg: 'bmad-method', cmd: 'npx custom-bmad@1 install' } },
+    updates: { toolx: { kind: 'npm', pkg: 'toolx', cmd: 'npx toolx@1 install' } },
   });
   const r = resolveConfig({ homeDir: home });
   mkSkill(company, 'skill-a', 'A');
@@ -119,13 +146,13 @@ test('cmdApply: şirket kökünde skills CLI çağrılmaz, yapılandırılmış 
   const base = ctx(root);
   const fakeSpawn = (cmd, args) => { calls.push({ cmd, args }); return { status: 0, stdout: '', stderr: '' }; };
   const fakeCollect = () => ({ ...base, hub: company, hubScan: scanDir(company) });
-  const code = await cmdApply(['skill-a'], { bmad: true }, { resolved: r, spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: null });
+  const code = await cmdApply(['skill-a'], { update: 'toolx' }, { resolved: r, spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: null });
   assert.equal(code, 0);
   assert.ok(!calls.some(c => c.cmd === 'npx' && c.args.includes('update')), 'skills CLI update çağrılmadı');
-  assert.ok(calls.some(c => c.cmd === 'npx' && c.args.includes('custom-bmad@1')), 'yapılandırılmış bmad komutu çalıştı');
+  assert.ok(calls.some(c => c.cmd === 'npx' && c.args.includes('toolx@1')), 'yapılandırılmış update komutu çalıştı');
 });
 
-test('cmdApply: --bmad ama updates.bmad yoksa kod 1', async () => {
+test('cmdApply: --update <id> ama updates.<id> yoksa kod 1', async () => {
   const root = tmpdir();
   const home = path.join(root, 'home');
   writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: path.join(home, 'company') } });
@@ -133,7 +160,7 @@ test('cmdApply: --bmad ama updates.bmad yoksa kod 1', async () => {
   const calls = [];
   const fakeSpawn = (cmd, args) => { calls.push({ cmd, args }); return { status: 0 }; };
   const fakeCollect = () => ({ ...ctx(root), hubScan: scanDir(path.join(root, 'hub')) });
-  const code = await cmdApply([], { bmad: true }, { resolved: r, spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: null });
+  const code = await cmdApply([], { update: 'missing' }, { resolved: r, spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: null });
   assert.equal(code, 1);
   assert.equal(calls.length, 0);
 });

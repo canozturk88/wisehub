@@ -49,8 +49,7 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub report [--md file]` | Inventory matrix plus drift, orphan, and broken-link findings |
 | `wise-skill-hub check` | Read-only update report (GitHub API date/SHA + npm version) |
 | `wise-skill-hub sync [--dry-run]` | Hub → enabled harness synchronization (links, copy→link conversion, moves, dead-link cleanup) |
-| `wise-skill-hub apply [name...]` | Applies approved updates (hub backup, skills CLI update on legacy root, automatic sync) |
-| `wise-skill-hub apply --bmad` | Reinstalls BMAD Method (`npx bmad-method@latest install`) |
+| `wise-skill-hub apply [--update <id>] [name...]` | Applies approved updates (hub backup, skills CLI update on legacy root, configured update command with `--update <id>`, automatic sync) |
 | `wise-skill-hub export-hub [file]` | Export hub + lockfile as `tar.gz` |
 | `wise-skill-hub import-hub <file> [--apply]` | Compare an archive against the hub (default read-only report; `--apply` backs up and writes) |
 | `wise-skill-hub harnesses` | Harness table: built-ins and custom, enabled/detected state, capabilities |
@@ -64,11 +63,24 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub site [--out dir]` | Generate a single-file static HTML web catalog from hub content |
 | `wise-skill-hub serve [--port port]` | Serve the catalog locally on `127.0.0.1` (read-only; default port 4173) |
 
-### Update checks
+### Custom update checks
 
-`check` and `apply --bmad` target npm `latest` (BMAD 7.x). Local version markers: v7 reads `~/.agents/skills/bmod-core-tools/bmod.toml` (`[bmod] version`); the v6 `~/_bmad/_config/manifest.yaml` is used only as a legacy fallback.
+Any external tool can be tracked through the generic `updates` map in the user config or `hub.json`:
 
-> Python/uv note: the BMAD v7 installer runs `uv run setup.py`. If the uv-managed Python fails with a TLS error (`OPENSSL_Uplink … no OPENSSL_Applink`), set `UV_PYTHON` to a working system Python.
+```json
+{
+  "updates": {
+    "my-tool": {
+      "kind": "npm",
+      "pkg": "some-tool",
+      "versionFile": "~/.some-tool/version.toml",
+      "cmd": "npx some-tool@latest install"
+    }
+  }
+}
+```
+
+`check` reads the local version from `versionFile` (any text containing a `version` key in TOML `version = "x.y.z"` or YAML `version: x.y.z` form; falls back to `manifestFile`), compares it with the npm `latest` version, and prints an `apply --update <id>` hint when outdated. `wise-skill-hub apply --update <id>` runs the configured `cmd` (only with user approval, like every `apply`).
 
 ## Configuration
 
@@ -81,7 +93,7 @@ Precedence: CLI flag > user config > `<hubRoot>/hub.json` > built-in defaults. `
 
 **Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, and `serve`, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
 
-**Legacy compatibility:** when `~/.wise-skill-hub/config.json` does not exist, the CLI runs in legacy mode: hub root `~/.agents`, `claude`/`opencode`/`pi` enabled, `protected = {aso, ego-browser}`, `lang = tr`, updates via `updates.bmad` and the skills CLI.
+**Legacy compatibility:** when `~/.wise-skill-hub/config.json` does not exist, the CLI runs in legacy mode: hub root `~/.agents`, `claude`/`opencode`/`pi` enabled, `protected = {aso, ego-browser}`, `lang = tr`, skill updates via the skills CLI; no custom `updates` are configured by default.
 
 ### Example user config
 

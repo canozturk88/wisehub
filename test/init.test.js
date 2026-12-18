@@ -221,7 +221,7 @@ test('cmdInit: kişisel hub var, URL yok → legacy-adopt config; onay yoksa lin
   const cfg = JSON.parse(fs.readFileSync(path.join(home, '.wise-skill-hub', 'config.json'), 'utf8'));
   assert.equal(cfg.hub.root, path.join(home, '.agents'));
   assert.deepEqual(cfg.protected, ['aso', 'ego-browser']);
-  assert.equal(cfg.updates.bmad.cmd, 'npx bmad-method@latest install');
+  assert.deepEqual(cfg.updates, {});
   assert.equal(cfg.lang, 'tr');
   assert.ok(!fs.existsSync(path.join(home, '.pi', 'agent', 'skills', 'personal')), 'onaysız sync yok');
 

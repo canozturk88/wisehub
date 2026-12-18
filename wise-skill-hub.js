@@ -26,8 +26,6 @@ const LEGACY_PATHS = config.legacyPaths(HOME);
 const P = {
   hub: LEGACY_PATHS.skillsDir,
   lockFile: LEGACY_PATHS.lockFile,
-  bmadManifest: LEGACY_PATHS.bmadManifest,
-  bmadV7Marker: LEGACY_PATHS.bmadV7Marker,
 };
 const AGENTS = [
   { name: 'claude', dir: path.join(HOME, '.claude', 'skills') },
@@ -35,9 +33,8 @@ const AGENTS = [
   { name: 'pi', dir: path.join(HOME, '.pi', 'agent', 'skills') },
 ];
 const PROTECTED = new Set(config.LEGACY_PROTECTED);
-const BMAD_UPDATE_CMD = config.LEGACY_UPDATES.bmad.cmd;
 
-const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md', 'source', 'out', 'port']);
+const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md', 'source', 'out', 'port', 'update']);
 
 /**
  * Komut sonrası argümanları ayrıştırır.
@@ -81,7 +78,7 @@ Usage:
                                          Setup: clone the company hub or adopt the personal hub
   wise-skill-hub report [--md <file>]    Inventory matrix + drift/orphan/broken findings
   wise-skill-hub check                   Upstream update report (read-only, GitHub API + npm)
-  wise-skill-hub apply [--bmad] [name...] Apply approved updates + sync
+  wise-skill-hub apply [--update <id>] [name...] Apply approved updates + sync
   wise-skill-hub sync [--dry-run]        Hub→agent sync (missing links, copy→link, moves into hub)
   wise-skill-hub export-hub [file]       Export hub + lock as tar.gz (default: ~/wise-skill-hub-export-<date>.tar.gz)
   wise-skill-hub import-hub <file> [--apply]  Compare archive against hub (default report; --apply backs up and writes)
@@ -105,7 +102,7 @@ Kullanım:
                                          Kurulum: şirket hub'ı klonla veya kişisel hub'ı sahiplen
   wise-skill-hub report [--md <dosya>]   Envanter matrix'i + drift/öksüz/kırık bulguları
   wise-skill-hub check                   Upstream güncelleme raporu (salt-rapor, GitHub API + npm)
-  wise-skill-hub apply [--bmad] [isim...] Onaylanan güncellemeleri uygula + senkronla
+  wise-skill-hub apply [--update <id>] [isim...] Onaylanan güncellemeleri uygula + senkronla
   wise-skill-hub sync [--dry-run]        Hub→ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
   wise-skill-hub export-hub [dosya]      Hub + lock'u tar.gz olarak dışa aktar (default: ~/wise-skill-hub-export-<tarih>.tar.gz)
   wise-skill-hub import-hub <dosya> [--apply]  Archive'dan hub'ı karşılaştırmalı kur (default salt-rapor; --apply yedekleyip yazar)
@@ -261,7 +258,7 @@ async function main(argv = []) {
 
 module.exports = {
   // Geriye uyumlu sabitler
-  HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD,
+  HOME, P, AGENTS, PROTECTED,
   // Sync modülü
   scanDir: sync.scanDir, dirHash: sync.dirHash, isEmptyDir: sync.isEmptyDir,
   makeLink: sync.makeLink, isLinkTarget: sync.isLinkTarget, planSync: sync.planSync,
@@ -269,8 +266,8 @@ module.exports = {
   collectState: sync.collectState, cmdReport: sync.cmdReport, cmdSync: sync.cmdSync,
   // Updates modülü
   repoFromUrl: updates.repoFromUrl, checkUpstream: updates.checkUpstream,
-  parseBmadManifest: updates.parseBmadManifest, parseBmodToml: updates.parseBmodToml,
-  checkBmad: updates.checkBmad, shellSplit: updates.shellSplit,
+  parseVersionMarker: updates.parseVersionMarker,
+  shellSplit: updates.shellSplit,
   checkUpdate: updates.checkUpdate, cmdCheck: updates.cmdCheck, cmdApply: updates.cmdApply,
   // Transfer modülü
   cmdExportHub: transfer.cmdExportHub, cmdImportHub: transfer.cmdImportHub,

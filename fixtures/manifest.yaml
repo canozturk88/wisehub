@@ -1,8 +1,0 @@
-installation:
-  version: 6.12.4
-  installDate: 2026-02-12T07:46:09.108Z
-  lastUpdated: 2026-10-19T14:21:02.176Z
-  installShims: false
-modules:
-  - name: core
-    version: 6.12.4

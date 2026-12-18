@@ -145,7 +145,7 @@ test('planSync: PROTECTED atlanır, boş klasör remove-empty, PROTECTED ölü s
   assert.ok(!actions.some(a => a.kind === 'fix-broken' && a.name === 'ego-browser'), 'PROTECTED ölü symlinke de dokunmaz');
 });
 
-// --- 12.12.2026: ölü junction regresyonu (bmad setup retired temizliği sonrası gerçek bulgu) ---
+// --- ölü junction regresyonu (harici kurulum eski skill'leri kaldırdığında oluşan gerçek bulgu) ---
 
 test('planSync: skill hiçbir yerde yoksa ölü symlink → remove-broken', () => {
   const root = tmpdir();
@@ -273,9 +273,9 @@ test('executePlan: bilinmeyen skip-olmayan kind yalnız failed\'a düşer, done\
   assert.ok(!fs.existsSync(path.join(c.agents[0].dir, 'x')), 'fs tarafında değişiklik yok');
 });
 
-// --- Task 4: check komutu (GitHub API + bmad) ---
+// --- check komutu (GitHub API + generic version markers) ---
 
-const { repoFromUrl, checkUpstream, parseBmadManifest, parseBmodToml, checkBmad } = require('./wise-skill-hub.js');
+const { repoFromUrl, checkUpstream, parseVersionMarker } = require('./wise-skill-hub.js');
 
 test('repoFromUrl: GitHub URL\'den owner/repo çıkarır', () => {
   assert.deepEqual(repoFromUrl('https://github.com/vercel-labs/agent-browser.git'), { owner: 'vercel-labs', repo: 'agent-browser' });
@@ -305,44 +305,17 @@ test('checkUpstream: tarih karşılaştırması + pinned commit + hata yolları'
   assert.ok(by['limitli'].error, '403 → error kaydı');
 });
 
-test('parseBmadManifest: installation.version ve lastUpdated çıkarır', () => {
-  const txt = fs.readFileSync(path.join(__dirname, 'fixtures', 'manifest.yaml'), 'utf8');
-  const r = parseBmadManifest(txt);
-  assert.equal(r.version, '6.12.4');
-  assert.ok(r.lastUpdated);
-});
-
-test('checkBmad: v6 fallback — manifest.yaml (v7 marker yok)', () => {
-  const fakeRun = (cmd, args) => ({ status: 0, stdout: '6.13.0\n' });
-  const r = checkBmad({
-    manifestPath: path.join(__dirname, 'fixtures', 'manifest.yaml'),
-    v7Path: path.join(__dirname, 'fixtures', 'yok-bmod.toml'),
-    runImpl: fakeRun,
-  });
-  assert.equal(r.local, '6.12.4');
-  assert.equal(r.latest, '6.13.0');
-  assert.equal(r.outdated, true);
-});
-
-test('parseBmodToml: [bmod] bölümünden version çıkarır', () => {
-  const txt = '[bmod]\ncode = "core-tools"\nversion = "9.9.9"\nskills = ["a", "b"]\n[[bmod.config_questions]]\nkey = "k"\ndefault = "1.0"\n';
-  assert.equal(parseBmodToml(txt), '9.9.9');
-});
-
-test('checkBmad: v7 marker (bmod.toml) v6 manifestine öncelikli', () => {
-  const fakeRun = (cmd, args) => ({ status: 0, stdout: '9.9.9\n' });
-  const r = checkBmad({
-    manifestPath: path.join(__dirname, 'fixtures', 'manifest.yaml'),
-    v7Path: path.join(__dirname, 'fixtures', 'bmod.toml'),
-    runImpl: fakeRun,
-  });
-  assert.equal(r.local, '9.9.9', 'v7 sürümü manifest yerine kullanıldı');
-  assert.equal(r.outdated, false, '9.9.9 == 9.9.9 → outdated değil');
+test('parseVersionMarker: TOML ve YAML sürüm işaretlerini çıkarır', () => {
+  assert.deepEqual(parseVersionMarker('[tool]\nversion = "9.9.9"\n'), { version: '9.9.9', lastUpdated: null });
+  const yaml = 'installation:\n  version: 6.12.4\n  lastUpdated: 2026-10-19T14:21:02.176Z\n';
+  assert.deepEqual(parseVersionMarker(yaml), { version: '6.12.4', lastUpdated: '2026-10-19T14:21:02.176Z' });
+  assert.equal(parseVersionMarker('no version here'), null);
+  assert.equal(parseVersionMarker(null), null);
 });
 
 // --- Task 5: apply komutu ---
 
-const { cmdApply, legacyResolved } = require('./wise-skill-hub.js');
+const { cmdApply, legacyResolved, resolveConfig } = require('./wise-skill-hub.js');
 
 test('cmdApply: isimleri skills update\'e geçirir, hub\'ı yedekler, kod 0 döner', async () => {
   const root = tmpdir();
@@ -363,17 +336,23 @@ test('cmdApply: isimleri skills update\'e geçirir, hub\'ı yedekler, kod 0 dön
   assert.ok(fs.existsSync(path.join(deps.backupDir, 'hub', 'skill-a')), 'hub yedeği alındı');
 });
 
-test('cmdApply --bmad: BMAD_UPDATE_CMD çalıştırılır', async () => {
+test('cmdApply --update <id>: yapılandırılmış güncelleme komutunu çalıştırır', async () => {
   const root = tmpdir();
+  fs.mkdirSync(path.join(root, '.wise-skill-hub'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.wise-skill-hub', 'config.json'), JSON.stringify({
+    version: 1,
+    hub: { root: path.join(root, 'hub') },
+    updates: { toolx: { kind: 'npm', pkg: 'toolx', cmd: 'npx toolx@1 install' } },
+  }));
+  const resolved = resolveConfig({ homeDir: root });
   const calls = [];
   const fakeSpawn = (cmd, args, opts) => { calls.push({ cmd, args }); return { status: 0 }; };
-  const c = ctx(root);
   const fakeCollect = () => ({ ...ctx(root), hubScan: scanDir(path.join(root, 'hub')) });
-  const code = await cmdApply([], { bmad: true }, { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: null, resolved: legacyResolved(root) });
+  const code = await cmdApply([], { update: 'toolx' }, { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: null, resolved });
   assert.equal(code, 0);
-  const bmad = calls.find(x => x.cmd === 'npx' && Array.isArray(x.args) && x.args.some(a => String(a).includes('bmad-method')));
-  assert.ok(bmad, 'bmad update komutu parçalanıp çalıştırıldı');
-  assert.ok(bmad.args.includes('bmad-method@latest'), '@latest pin spawn edilen args\'te');
+  const upd = calls.find(x => x.cmd === 'npx' && Array.isArray(x.args) && x.args.includes('toolx@1'));
+  assert.ok(upd, 'yapılandırılmış update komutu parçalanıp çalıştırıldı');
+  assert.ok(upd.args.includes('install'));
 });
 
 // --- Final review fix: apply exit-code yayılımı (spec "Hata yönetimi": CLI başarısız → çıkış kodu 1) ---

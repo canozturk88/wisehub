@@ -7,14 +7,6 @@ const os = require('os');
 const { resolveConfig, isLegacyHubRoot, expandHome } = require('./config.js');
 const { scanDir, planSync, executePlan, readLock, defaultBackupDir, collectState } = require('./sync.js');
 
-const HOME = os.homedir();
-const P = {
-  hub: path.join(HOME, '.agents', 'skills'),
-  lockFile: path.join(HOME, '.agents', '.skill-lock.json'),
-  bmadManifest: path.join(HOME, '_bmad', '_config', 'manifest.yaml'),
-  bmadV7Marker: path.join(HOME, '.agents', 'skills', 'bmod-core-tools', 'bmod.toml'),
-};
-
 function repoFromUrl(url) {
   const m = /github\.com[/:]([^/]+)\/([^/.#]+)/.exec(url || '');
   return m ? { owner: m[1], repo: m[2] } : null;
@@ -52,43 +44,14 @@ async function checkUpstream(lockSkills, fetchImpl = fetch) {
   return out;
 }
 
-function parseBmadManifest(text) {
-  const v = /installation:\s*\n\s+version:\s*([\w.\-]+)/.exec(text);
-  const u = /lastUpdated:\s*([\dT:.\-Z]+)/.exec(text);
-  return v ? { version: v[1], lastUpdated: u ? u[1] : null } : null;
-}
-
-// v7 sürüm işareti: .agents/skills/bmod-core-tools/bmod.toml → [bmod] version (7.x geçişi, 2026-12-11)
-function parseBmodToml(text) {
-  const sec = /\[bmod\]([\s\S]*?)(?=\n\[|$)/.exec(text);
-  const v = /version\s*=\s*"([^"]+)"/.exec(sec ? sec[1] : '');
-  return v ? v[1] : null;
-}
-
-function checkBmad({ manifestPath = P.bmadManifest, v7Path = P.bmadV7Marker, runImpl } = {}) {
-  if (!runImpl) {
-    const { spawnSync } = require('child_process');
-    runImpl = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8', shell: process.platform === 'win32' });
-  }
-  let local = null;
-  try { local = parseBmadManifest(fs.readFileSync(manifestPath, 'utf8')); } catch {}
-  // v7 önceliği: bmod.toml varsa onun sürümü esastır (manifest.yaml v6 artığıdır)
-  try {
-    const v7 = parseBmodToml(fs.readFileSync(v7Path, 'utf8'));
-    if (v7) local = { version: v7, lastUpdated: null };
-  } catch {}
-  let latest = null, npmError = null;
-  try {
-    const r = runImpl('npm', ['view', 'bmad-method', 'version']);
-    latest = ((r.stdout || '').trim() || null);
-    if (r && r.status !== 0) npmError = `npm view exit ${r.status}`;
-  } catch (e) { npmError = String((e && e.message) || e); }
-  return {
-    local: local ? local.version : null,
-    lastUpdated: local ? local.lastUpdated : null,
-    latest, npmError,
-    outdated: !!(local && latest && local.version !== latest),
-  };
+// Generic version marker parser: finds a `version` key in TOML (`version = "1.2.3"`)
+// or YAML (`version: 1.2.3`), plus an optional `lastUpdated` timestamp.
+function parseVersionMarker(text) {
+  if (typeof text !== 'string') return null;
+  const v = /^[ \t]*version[ \t]*[:=][ \t]*["']?([\w.\-]+)["']?/m.exec(text);
+  if (!v) return null;
+  const u = /lastUpdated[ \t]*[:=][ \t]*["']?([\dT:.\-Z]+)["']?/.exec(text);
+  return { version: v[1], lastUpdated: u ? u[1] : null };
 }
 
 function checkUpdate(id, def, { homeDir = os.homedir(), runImpl } = {}) {
@@ -102,8 +65,8 @@ function checkUpdate(id, def, { homeDir = os.homedir(), runImpl } = {}) {
     try {
       const vf = expandHome(d.versionFile, homeDir);
       if (fs.existsSync(vf)) {
-        const v = parseBmodToml(fs.readFileSync(vf, 'utf8'));
-        if (v) local = { version: v, lastUpdated: null };
+        const v = parseVersionMarker(fs.readFileSync(vf, 'utf8'));
+        if (v) local = v;
       }
     } catch {}
   }
@@ -111,7 +74,7 @@ function checkUpdate(id, def, { homeDir = os.homedir(), runImpl } = {}) {
     try {
       const mf = expandHome(d.manifestFile, homeDir);
       if (fs.existsSync(mf)) {
-        const m = parseBmadManifest(fs.readFileSync(mf, 'utf8'));
+        const m = parseVersionMarker(fs.readFileSync(mf, 'utf8'));
         if (m) local = m;
       }
     } catch {}
@@ -159,12 +122,18 @@ async function cmdCheck({ resolved = resolveConfig(), fetchImpl = fetch, runImpl
     log(`\n${u.id}: yerel ${u.local || 'bilinmiyor'}${u.lastUpdated ? ` (${u.lastUpdated.slice(0, 10)})` : ''} · npm latest ${u.latest || (u.npmError ? `? (${u.npmError})` : '?')}${u.outdated ? ' ⬆ GÜNCELLEME VAR' : ''}`);
   }
   if (outdated.length) log(`\nUygulamak için: wise-skill-hub apply ${outdated.map(r => r.name).join(' ')}`);
-  if (updateResults.some(u => u.id === 'bmad' && u.outdated)) log(`bmad güncellemesi için: wise-skill-hub apply --bmad`);
+  for (const u of updateResults) {
+    if (!u.outdated) continue;
+    const def = updates[u.id];
+    if (def && typeof def.cmd === 'string' && def.cmd.trim()) {
+      log(`\n${u.id} güncellemesi için: wise-skill-hub apply --update ${u.id}`);
+    }
+  }
   return 0;
 }
 
 function shellSplit(cmd) {
-  // Basit split (tırnak içermeyen komutlar için): "npx bmad-method@latest install" → ['npx','bmad-method@latest','install']
+  // Basit split (tırnak içermeyen komutlar için): "npx some-tool@latest install" → ['npx','some-tool@latest','install']
   return cmd.trim().split(/\s+/);
 }
 
@@ -215,16 +184,17 @@ async function cmdApply(names, flags, deps = {}) {
   } else {
     console.log('\nskills CLI update atlandı — güncellemeler `hub pull` ile');
   }
-  // 3) bmad güncellemesi (yalnız --bmad ile; kullanıcı apply'ı elle çalıştırdı = onay)
-  if (flags.bmad) {
-    const def = resolved.config.updates && resolved.config.updates.bmad;
+  // 3) Yapılandırılmış araç güncellemesi (--update <id>; kullanıcı apply'ı elle çalıştırdı = onay)
+  if (flags.update) {
+    const id = typeof flags.update === 'string' ? flags.update : null;
+    const def = id && resolved.config.updates && resolved.config.updates[id];
     if (def && typeof def.cmd === 'string' && def.cmd.trim()) {
-      console.log(`\n$ ${def.cmd} (installer soruları ekrana gelir; önceki cevaplar hatırlanır)`);
+      console.log(`\n$ ${def.cmd}`);
       const parts = shellSplit(def.cmd);
       const r2 = spawnImpl(parts[0], parts.slice(1), { stdio: 'inherit' });
-      if (r2 && r2.status !== 0) { updateFailed = true; console.error(`bmad update exit ${r2.status}`); }
+      if (r2 && r2.status !== 0) { updateFailed = true; console.error(`update ${id} exit ${r2.status}`); }
     } else {
-      console.error('Hata: updates.bmad yapılandırılmamış — --bmad çalıştırılamıyor');
+      console.error(`Hata: updates.${id || '?'} yapılandırılmamış — --update çalıştırılamıyor`);
       updateFailed = true;
     }
   }
@@ -245,6 +215,6 @@ async function cmdApply(names, flags, deps = {}) {
 }
 
 module.exports = {
-  repoFromUrl, checkUpstream, parseBmadManifest, parseBmodToml, checkBmad,
+  repoFromUrl, checkUpstream, parseVersionMarker,
   checkUpdate, shellSplit, cmdCheck, cmdApply,
 };

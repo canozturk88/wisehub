@@ -18,8 +18,7 @@ If `wise-skill-hub` is not available on PATH, invoke the same commands as `npx -
 | `wise-skill-hub report` | Inventory matrix + drift/orphan/broken findings | To see current state |
 | `wise-skill-hub check` | Read-only update report (GitHub API + npm) | When asked "is it up to date?" |
 | `wise-skill-hub sync` | Hub→agent sync (missing links, copy→link) | When sync is out of date |
-| `wise-skill-hub apply [name...]` | APPLIES updates | **Only with user approval** |
-| `wise-skill-hub apply --bmad` | bmad reinstall (`@latest` pin — 7.x) | **Only with user approval** |
+| `wise-skill-hub apply [--update <id>] [name...]` | APPLIES updates (skills update, and the configured updater with `--update <id>`) | **Only with user approval** |
 | `wise-skill-hub setup list [--refresh] [--source <name>]` | Lists setups in hub + sources (`--refresh` pulls sources via git) | Setup discovery |
 | `wise-skill-hub setup show <name>` | Setup content + install preview (read-only) | When the user wants to inspect a setup |
 | `wise-skill-hub setup install <name> [--apply]` | Default is **preview**; `--apply` writes (skill/agent/MCP, backup, lockfile, then sync) | **`--apply` only with user approval** |

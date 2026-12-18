@@ -30,8 +30,8 @@ wise-skill-hub addresses this with a hub-centric model, adapter-based harness su
 
 ### 2. Update checks and controlled updates
 
-- `check` reports outdated skills (GitHub commit date/SHA versus the lockfile) and configured versioned tools (e.g., BMAD Method via npm), read-only.
-- `apply` backs up the hub, runs the skills CLI update on the legacy hub root (skipped for company hubs), runs configured update commands, and re-syncs.
+- `check` reports outdated skills (GitHub commit date/SHA versus the lockfile) and configured versioned tools (via the generic `updates` map and npm), read-only.
+- `apply` backs up the hub, runs the skills CLI update on the legacy hub root (skipped for company hubs), runs a configured update command with `--update <id>`, and re-syncs.
 - `hub pull` updates a company hub with `git pull --ff-only` and syncs.
 - `report` prints an inventory matrix (skill × harness) plus drift, orphan, broken-link, and hub-less findings.
 
@@ -148,7 +148,7 @@ wise-skill-hub/
 
 ## Quality and current state
 
-- **172 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, site generation, HTTP serving, and CLI subprocess behavior.
+- **170 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, site generation, HTTP serving, and CLI subprocess behavior.
 - **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog).
 - **Next milestone (M3):** central registry/portal — catalog API, authentication and roles, web-based publishing and approval.
 

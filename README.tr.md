@@ -49,8 +49,7 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 | `wise-skill-hub report [--md dosya]` | Envanter matrisi ve drift, öksüz, kırık link bulguları |
 | `wise-skill-hub check` | Salt-okunur güncelleme raporu (GitHub API tarih/SHA + npm sürümü) |
 | `wise-skill-hub sync [--dry-run]` | Hub → etkin harness senkronu (link, kopya→link dönüşümü, taşıma, ölü link temizliği) |
-| `wise-skill-hub apply [isim...]` | Onaylanan güncellemeleri uygular (hub yedeği, legacy kökte skills CLI güncellemesi, otomatik senkron) |
-| `wise-skill-hub apply --bmad` | BMAD Method yeniden kurulumu (`npx bmad-method@latest install`) |
+| `wise-skill-hub apply [--update <id>] [isim...]` | Onaylanan güncellemeleri uygular (hub yedeği, legacy kökte skills CLI güncellemesi, `--update <id>` ile yapılandırılmış komut, otomatik senkron) |
 | `wise-skill-hub export-hub [dosya]` | Hub + lockfile'ı `tar.gz` olarak dışa aktarır |
 | `wise-skill-hub import-hub <dosya> [--apply]` | Arşivi hub ile karşılaştırır (varsayılan salt-okunur rapor; `--apply` yedekleyip yazar) |
 | `wise-skill-hub harnesses` | Harness tablosu: yerleşik ve özel, etkin/tespit durumu, yetenekler |
@@ -64,11 +63,24 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 | `wise-skill-hub site [--out dizin]` | Hub içeriğinden tek dosyalık statik HTML web kataloğu üretir |
 | `wise-skill-hub serve [--port port]` | Kataloğu yalnız `127.0.0.1` üzerinde sunar (salt-okunur; varsayılan port 4173) |
 
-### Güncelleme kontrolleri
+### Özel güncelleme kontrolleri
 
-`check` ve `apply --bmad` npm `latest` (BMAD 7.x) hedefini kullanır. Yerel sürüm işaretleri: v7 için `~/.agents/skills/bmod-core-tools/bmod.toml` (`[bmod] version`); v6 `~/_bmad/_config/manifest.yaml` yalnız eski sürüm yedeği olarak okunur.
+Herhangi bir harici araç, kullanıcı config'i veya `hub.json` içindeki generic `updates` haritasıyla izlenebilir:
 
-> Python/uv notu: BMAD v7 kurulumu `uv run setup.py` çalıştırır. uv'nin yönettiği Python TLS hatası verirse (`OPENSSL_Uplink … no OPENSSL_Applink`), `UV_PYTHON` değişkenini çalışan bir sistem Python'una yönlendirin.
+```json
+{
+  "updates": {
+    "my-tool": {
+      "kind": "npm",
+      "pkg": "some-tool",
+      "versionFile": "~/.some-tool/version.toml",
+      "cmd": "npx some-tool@latest install"
+    }
+  }
+}
+```
+
+`check`, yerel sürümü `versionFile` içinden okur (TOML `version = "x.y.z"` veya YAML `version: x.y.z` biçimindeki herhangi bir metin; bulunamazsa `manifestFile`'a düşer), npm `latest` sürümüyle karşılaştırır ve güncel değilse `apply --update <id>` ipucu yazdırır. `wise-skill-hub apply --update <id>` yapılandırılmış `cmd` komutunu çalıştırır (her `apply` gibi yalnız kullanıcı onayıyla).
 
 ## Yapılandırma
 
@@ -81,7 +93,7 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 
 **Dil:** kullanıcı config'i varken varsayılan İngilizce'dir (`lang: "en"`); Türkçe için `"lang": "tr"` ayarlanır. `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve` mesajları ile `--help` ve kullanım hataları tamamen yerelleştirilmiştir. Eski komut çıktıları (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) Türkçe kalır.
 
-**Legacy uyumluluk:** `~/.wise-skill-hub/config.json` yoksa CLI legacy modda çalışır: hub kökü `~/.agents`, `claude`/`opencode`/`pi` etkin, `protected = {aso, ego-browser}`, `lang = tr`, güncellemeler `updates.bmad` ve skills CLI üzerinden.
+**Legacy uyumluluk:** `~/.wise-skill-hub/config.json` yoksa CLI legacy modda çalışır: hub kökü `~/.agents`, `claude`/`opencode`/`pi` etkin, `protected = {aso, ego-browser}`, `lang = tr`, skill güncellemeleri skills CLI üzerinden; varsayılan olarak özel `updates` tanımlı değildir.
 
 ### Örnek kullanıcı config'i
 

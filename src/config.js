@@ -61,15 +61,9 @@ const os = require('os');
 
 const LEGACY_PROTECTED = ['aso', 'ego-browser'];
 
-const LEGACY_UPDATES = {
-  bmad: {
-    kind: 'npm',
-    pkg: 'bmad-method',
-    versionFile: '~/.agents/skills/bmod-core-tools/bmod.toml',
-    manifestFile: '~/_bmad/_config/manifest.yaml',
-    cmd: 'npx bmad-method@latest install',
-  },
-};
+// Updates are fully generic: configure them per project/hub via `updates` in config.
+// Example: { "<id>": { "kind": "npm", "pkg": "some-tool", "versionFile": "~/.some-tool/version.toml", "cmd": "npx some-tool@latest install" } }
+const LEGACY_UPDATES = {};
 
 function configError(message) {
   const err = new Error(message);
@@ -252,8 +246,6 @@ function legacyPaths(homeDir = os.homedir()) {
     hubRoot,
     skillsDir: path.join(hubRoot, 'skills'),
     lockFile: path.join(hubRoot, '.skill-lock.json'),
-    bmadManifest: path.join(homeDir, '_bmad', '_config', 'manifest.yaml'),
-    bmadV7Marker: path.join(hubRoot, 'skills', 'bmod-core-tools', 'bmod.toml'),
   };
 }
 
