@@ -55,7 +55,7 @@ Statik/çevrimdışı, sıfır bağımlılık; ağ çağrısı yok, süreç baş
    - `show`: tam manifest (`version, id, createdAt, label, summary, files`)
    - `diff`: `{ snapshot, summary: { added, removed, changed, unchanged }, changes: [{ path, status: 'added'|'removed'|'changed' }] }` (`path` sıralı)
    - `verify`: `{ snapshot, ok, checked, problems: [{ path, reason }] }`
-   - `restore`: `{ snapshot, applied, backupDir, summary: { restore, overwrite, skipProtected, skipSymlink, skipOther, unchanged, failed }, changes: [{ path, action }], failures: [] }` (`action`: `restore|overwrite|skip-protected|skip-symlink|skip-other`; `backupDir` yalnız uygulandıysa ve en az bir yedek yazıldıysa dolu, aksi `null`)
+   - `restore`: `{ snapshot, applied, backupDir, summary: { restore, overwrite, skipProtected, skipSymlink, skipOther, unchanged, failed }, changes: [{ path, action }], failures: [] }` (`action`: `restore|overwrite|skip-protected|skip-symlink|skip-other|failed` (yazma hatası alan giriş `changes`'te `failed` olarak raporlanır); `backupDir` yalnız uygulandıysa ve en az bir yedek yazıldıysa dolu, aksi `null`)
 8. **Çıkış kodları:** `create/list/show/diff` başarıda 0, hata 1; `verify` problem varsa 1; `restore` preview her zaman 0 (hata yoksa), `--apply` yazma hatası (`failures.length > 0`) varsa 1; bilinmeyen alt komut / eksik argüman usage + 1.
 9. **Dil:** tüm insan çıktıları ve hatalar `messages.js` (`snapshot.*`) üzerinden tr/en; test anahtar eşitliği korunur.
 

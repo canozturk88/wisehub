@@ -41,35 +41,40 @@ function emptyDeps() {
   return { version: DEPS_VERSION, skills: [], agents: [], mcp: [], commands: [], env: [] };
 }
 
-function validateDeps(raw) {
-  if (!isPlainObject(raw)) return { ok: false, error: 'deps.json must be a JSON object' };
+function validateDeps(raw, { lang = 'en' } = {}) {
+  const msg = (key, params) => t(lang, `deps.validation.${key}`, params || {});
+  if (!isPlainObject(raw)) return { ok: false, error: msg('not-object') };
   if (raw.version !== DEPS_VERSION) {
-    return { ok: false, error: `"version" must be ${DEPS_VERSION}` };
+    return { ok: false, error: msg('version', { version: DEPS_VERSION }) };
   }
   for (const key of Object.keys(raw)) {
     if (!ALLOWED_KEYS.includes(key)) {
-      return { ok: false, error: `unknown field ${JSON.stringify(key)}` };
+      return { ok: false, error: msg('unknown-field', { field: JSON.stringify(key) }) };
     }
   }
   const specs = {
-    skills: { valid: isValidName, label: 'skill name' },
-    agents: { valid: isValidName, label: 'agent name' },
-    mcp: { valid: isValidName, label: 'MCP server name' },
-    commands: { valid: (v) => COMMAND_RE.test(v), label: 'command' },
-    env: { valid: (v) => ENV_RE.test(v), label: 'environment variable name' },
+    skills: { valid: isValidName, labelKey: 'label.skills' },
+    agents: { valid: isValidName, labelKey: 'label.agents' },
+    mcp: { valid: isValidName, labelKey: 'label.mcp' },
+    commands: { valid: (v) => COMMAND_RE.test(v), labelKey: 'label.commands' },
+    env: { valid: (v) => ENV_RE.test(v), labelKey: 'label.env' },
   };
   const deps = { version: DEPS_VERSION };
   for (const field of DEP_FIELDS) {
     const value = raw[field];
     if (value !== undefined) {
       if (!Array.isArray(value)) {
-        return { ok: false, error: `"${field}" must be an array` };
+        return { ok: false, error: msg('not-array', { field }) };
       }
       for (const item of value) {
         if (typeof item !== 'string' || !specs[field].valid(item)) {
           return {
             ok: false,
-            error: `invalid ${specs[field].label} in "${field}": ${JSON.stringify(item)}`,
+            error: msg('invalid-entry', {
+              field,
+              label: msg(specs[field].labelKey),
+              value: JSON.stringify(item),
+            }),
           };
         }
       }
@@ -129,6 +134,7 @@ function collectDeps({ resolved = resolveConfig() } = {}) {
   const out = [];
   const skillsDir = resolved && resolved.paths ? resolved.paths.skillsDir : null;
   if (typeof skillsDir !== 'string') return [];
+  const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
   for (const skill of listSkillDirs(resolved)) {
     const full = path.join(skillsDir, skill, DEPS_FILE);
     // Symlink/junction veya düzenli dosya olmayan deps.json asla açılmaz/okunmaz.
@@ -138,10 +144,11 @@ function collectDeps({ resolved = resolveConfig() } = {}) {
     if (!read.exists) continue;
     const file = `skills/${skill}/${DEPS_FILE}`;
     if (read.error) {
-      out.push({ skill, file, valid: false, deps: null, error: read.error });
+      // Parse hataları ham içerik parçası içerebildiğinden genel, yerelleştirilmiş mesaj kullanılır.
+      out.push({ skill, file, valid: false, deps: null, error: t(lang, 'deps.validation.invalid-json') });
       continue;
     }
-    const validated = validateDeps(read.value);
+    const validated = validateDeps(read.value, { lang });
     if (!validated.ok) {
       out.push({ skill, file, valid: false, deps: null, error: validated.error });
       continue;

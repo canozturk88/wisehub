@@ -215,15 +215,15 @@ wise-skill-hub/
 ## Distribution and usage
 
 - Distributed directly from GitHub; no npm publication required. Run `npx -y github:canozturk88/wise-skill-hub <command>`.
-- Version pinning: `github:canozturk88/wise-skill-hub#v1.0.0`.
+- Version pinning: `github:canozturk88/wise-skill-hub#v1.0.1`.
 - License: MIT. Package metadata (`repository`, `homepage`, `bugs`, `files`, `keywords`) is configured for a future npm release if desired. See `CHANGELOG.md` for release history.
 
 ## Quality and current state
 
-- **241 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore, symlink hardening), dependency declarations and version compatibility (`deps list/check/tree`, `minCliVersion`), project profiles (`profile list/show/match/create`), static skill evaluation (`eval`), read-only registry index/API (`registry`), site generation, HTTP serving, and CLI subprocess behavior.
+- **245 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore, symlink hardening), dependency declarations and version compatibility (`deps list/check/tree`, `minCliVersion`), project profiles (`profile list/show/match/create`), static skill evaluation (`eval`), read-only registry index/API (`registry`), site generation, HTTP serving, and CLI subprocess behavior.
 - **CI:** `.github/workflows/ci.yml` runs `npm test` on Ubuntu, Windows, and macOS with Node 18, 20, and 22 (9-cell matrix).
 - **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog), and the full quality layer: static `doctor` health check, MCP health (`mcp list|doctor|test`), `harnesses --json`, static security scan (`security scan`), local hub snapshots (`snapshot`), dependency declarations + version check (`deps`, `version`), project profiles (`profile`), static skill evaluation (`eval`), and read-only registry (`registry index|serve`).
-- **Release:** `1.0.0` (see `CHANGELOG.md`); M3 registry/portal is delivered as a read-only catalog API/portal with Git/GitHub PR based publishing and approval (no write API or server-side authentication).
+- **Release:** `1.0.1` (see `CHANGELOG.md`); M3 registry/portal is delivered as a read-only catalog API/portal with Git/GitHub PR based publishing and approval (no write API or server-side authentication).
 
 ## Known limitations
 

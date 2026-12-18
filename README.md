@@ -32,7 +32,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.0.0`.
+Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.0.1`.
 
 > Examples below use the short form `wise-skill-hub <command>`. If the CLI is not on your PATH, replace `wise-skill-hub` with `npx -y github:canozturk88/wise-skill-hub`.
 
@@ -413,7 +413,7 @@ wise-skill-hub snapshot restore <id> --apply       # back up differing files, th
 - **`diff`:** compares the snapshot (the latest one when `<id>` is omitted) with the current hub and reports added, removed, changed, and unchanged items.
 - **`verify`:** checks that every manifest entry exists in snapshot `content/` as a regular file with matching size and SHA-256; exits `1` when any `missing`, `size`, or `hash` problem is found.
 - **`restore`:** **preview by default** — it prints the plan and writes nothing. With `--apply`, missing files are copied back and differing files are first backed up under `~/wise-skill-hub-backup-<date>/hub/<relative path>` and then overwritten; files that exist in the hub but not in the snapshot are **never deleted**. Protected names (`skills/<protected>/...`) → `skip-protected`; symlink/junction components → `skip-symlink`; non-regular-file targets → `skip-other`. A corrupt snapshot is rejected before any write.
-- **JSON contracts (`--json` prints only JSON on stdout):** `create` → `{ id, createdAt, label, summary }`; `list` → `{ snapshots: [{ id, createdAt, label, summary }] }` (newest first); `show` → the full manifest; `diff` → `{ snapshot, summary: { added, removed, changed, unchanged }, changes: [{ path, status }] }` with `status` `added|removed|changed`; `verify` → `{ snapshot, ok, checked, problems: [{ path, reason }] }` with `reason` `missing|size|hash`; `restore` → `{ snapshot, applied, backupDir, summary: { restore, overwrite, skipProtected, skipSymlink, skipOther, unchanged, failed }, changes: [{ path, action }], failures }` with `action` `restore|overwrite|skip-protected|skip-symlink|skip-other` (`backupDir` is `null` unless `--apply` wrote at least one backup).
+- **JSON contracts (`--json` prints only JSON on stdout):** `create` → `{ id, createdAt, label, summary }`; `list` → `{ snapshots: [{ id, createdAt, label, summary }] }` (newest first); `show` → the full manifest; `diff` → `{ snapshot, summary: { added, removed, changed, unchanged }, changes: [{ path, status }] }` with `status` `added|removed|changed`; `verify` → `{ snapshot, ok, checked, problems: [{ path, reason }] }` with `reason` `missing|size|hash`; `restore` → `{ snapshot, applied, backupDir, summary: { restore, overwrite, skipProtected, skipSymlink, skipOther, unchanged, failed }, changes: [{ path, action }], failures }` with `action` `restore|overwrite|skip-protected|skip-symlink|skip-other|failed` (failed write actions are reported as `failed` in `changes` and in `failures`; `backupDir` is `null` unless `--apply` wrote at least one backup).
 - **Exit codes:** `0` on success; `1` on errors (`SNAPSHOT_NOT_FOUND`, `SNAPSHOT_INVALID`, `SNAPSHOT_CORRUPT`, invalid id/label), on `verify` problems, on restore write failures, on unknown subcommands or missing `<id>`, and on `diff` when no snapshots exist. `restore` preview exits `0`.
 
 ## Dependencies and version (`deps`, `version`)

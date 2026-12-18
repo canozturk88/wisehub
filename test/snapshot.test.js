@@ -325,3 +325,20 @@ test('snapshot ID sıralaması: aynı saniyede 10+ çakışmada sayısal sonek s
   assert.deepEqual(listed, [`${base}-10`, `${base}-9`, `${base}-8`, `${base}-7`, `${base}-6`, `${base}-5`, `${base}-4`, `${base}-3`, `${base}-2`, base]);
   assert.equal(diffSnapshot({ resolved }).snapshot, `${base}-10`);
 });
+
+test('snapshot restore: --apply yazma hatası failed action olarak raporlanır (changes/summary tutarlı)', () => {
+  const { resolved, hub, home } = mkHub({ 'agents/a.md': 'v1\n' });
+  const snap = createSnapshot({ resolved, now: NOW });
+  fs.writeFileSync(path.join(hub, 'agents', 'a.md'), 'v2\n');
+  const bk = path.join(home, 'bk-blocked');
+  fs.mkdirSync(bk, { recursive: true });
+  fs.writeFileSync(path.join(bk, 'hub'), 'not a directory');
+  const res = restoreSnapshot({ resolved, id: snap.id, apply: true, backupDir: bk });
+  assert.equal(res.summary.overwrite, 0);
+  assert.equal(res.summary.failed, 1);
+  assert.equal(res.failures.length, 1);
+  assert.equal(res.failures[0].path, 'agents/a.md');
+  assert.deepEqual(res.changes, [{ path: 'agents/a.md', action: 'failed' }]);
+  assert.equal(res.backupDir, null);
+  assert.equal(fs.readFileSync(path.join(hub, 'agents', 'a.md'), 'utf8'), 'v2\n');
+});

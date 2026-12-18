@@ -2,6 +2,15 @@
 
 All notable changes to `wise-skill-hub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-18
+
+### Fixed
+
+- Snapshot restore failures now report `action: "failed"` in `changes`, consistent with `summary.failed` and `failures`.
+- Dependency validation errors (`deps.json` schema and invalid JSON) are localized in English and Turkish; invalid-JSON errors no longer echo raw parser snippets.
+- `deps list` invalid rows include the relative `deps.json` file path.
+- Added Turkish help/usage assertions to the CLI test suite and a `readFileSync` regression test proving symlinked `deps.json` files are never opened by `deps tree`.
+
 ## [1.0.0] - 2026-12-18
 
 First platform release completing the quality layer and the read-only registry.

@@ -528,6 +528,7 @@ function restoreSnapshot({ resolved = resolveConfig(), id, apply = false, backup
     }
 
     summary[action]++;
+    let finalAction = action;
     if (apply) {
       try {
         const source = path.join(contentDir, ...parts);
@@ -544,9 +545,10 @@ function restoreSnapshot({ resolved = resolveConfig(), id, apply = false, backup
         bumpSummary(summary, action, -1);
         summary.failed++;
         failures.push({ path: entry.path, error: err && err.message ? err.message : String(err) });
+        finalAction = 'failed';
       }
     }
-    changes.push({ path: entry.path, action });
+    changes.push({ path: entry.path, action: finalAction });
   }
 
   return {

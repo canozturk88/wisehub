@@ -67,7 +67,10 @@ test('deps validate + collect + list: şema, normalizasyon, geçersizler, JSON/h
 
   const humanLogs = [];
   assert.equal(cmdDepsList({ resolved, log: (...a) => humanLogs.push(a.join(' ')) }), 0);
-  assert.ok(humanLogs.join('\n').includes('alpha'));
+  const humanText = humanLogs.join('\n');
+  assert.ok(humanText.includes('alpha'));
+  assert.ok(humanText.includes('skills/broken/deps.json'), 'geçersiz satır dosya adını içermeli');
+  assert.ok(humanText.includes('Invalid JSON in deps.json'));
   const empty = mkHub();
   const emptyLogs = [];
   assert.equal(cmdDepsList({ resolved: empty.resolved, log: (...a) => emptyLogs.push(a.join(' ')) }), 0);
@@ -251,4 +254,62 @@ test('deps: symlink/junction veya düzenli dosya olmayan deps.json atlanır ve h
   for (const forbidden of [marker, outsideDir, outsideFile, 'leakdir', 'dirfile', 'leakfile']) {
     assert.ok(!output.includes(forbidden), `output must not include ${forbidden}`);
   }
+});
+
+test('deps doğrulama hataları tr/en yerelleştirilir ve list satırı dosya adını gösterir', () => {
+  const trHub = mkHub({}, { lang: 'tr' });
+  write(path.join(trHub.hub, 'skills', 'trskill', 'deps.json'), JSON.stringify({ version: 1, unknown: [] }));
+  write(path.join(trHub.hub, 'skills', 'trbroken', 'deps.json'), '{bad');
+  const entries = collectDeps({ resolved: trHub.resolved });
+  const trSkill = entries.find((e) => e.skill === 'trskill');
+  const trBroken = entries.find((e) => e.skill === 'trbroken');
+  assert.equal(trSkill.valid, false);
+  assert.ok(trSkill.error.includes('Bilinmeyen alan'));
+  assert.equal(trBroken.error, 'deps.json içinde geçersiz JSON');
+  const human = [];
+  assert.equal(cmdDepsList({ resolved: trHub.resolved, log: (...a) => human.push(a.join(' ')) }), 0);
+  assert.ok(human.join('\n').includes('skills/trbroken/deps.json'));
+  const enHub = mkHub({}, { lang: 'en' });
+  write(path.join(enHub.hub, 'skills', 'enskill', 'deps.json'), JSON.stringify({ version: 1, env: ['1BAD'] }));
+  const enEntry = collectDeps({ resolved: enHub.resolved }).find((e) => e.skill === 'enskill');
+  assert.equal(enEntry.valid, false);
+  assert.ok(enEntry.error.includes('Invalid environment variable name'));
+  const enHuman = [];
+  assert.equal(cmdDepsList({ resolved: enHub.resolved, log: (...a) => enHuman.push(a.join(' ')) }), 0);
+  assert.ok(enHuman.join('\n').includes('skills/enskill/deps.json'));
+});
+
+test('deps tree + symlinkli deps.json: dosya hiç okunmaz (readFileSync spy)', () => {
+  const { resolved, home } = mkHub();
+  const outsideFile = path.join(home, 'outside-secret.json');
+  write(outsideFile, '{"version":1,"skills":["ghost"]}');
+  const skillDir = path.join(resolved.paths.skillsDir, 'leak');
+  fs.mkdirSync(skillDir, { recursive: true });
+  let linked = false;
+  try {
+    fs.symlinkSync(outsideFile, path.join(skillDir, 'deps.json'), 'file');
+    linked = true;
+  } catch {
+    linked = false;
+  }
+  if (!linked) {
+    const outsideDir = path.join(home, 'outside-dir');
+    fs.mkdirSync(outsideDir, { recursive: true });
+    fs.symlinkSync(outsideDir, path.join(skillDir, 'deps.json'), process.platform === 'win32' ? 'junction' : 'dir');
+  }
+  const reads = [];
+  const orig = fs.readFileSync;
+  fs.readFileSync = function (p, ...args) {
+    reads.push(String(p));
+    return orig.call(fs, p, ...args);
+  };
+  let tree;
+  try {
+    tree = depsTree({ resolved, skill: 'leak' });
+  } finally {
+    fs.readFileSync = orig;
+  }
+  assert.deepEqual(tree.skills, []);
+  assert.equal(tree.ok, true);
+  assert.ok(!reads.some((p) => p.includes(`${path.sep}leak${path.sep}deps.json`)), 'symlinkli deps.json okunmamalı');
 });

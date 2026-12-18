@@ -716,3 +716,22 @@ test('CLI registry: index --json, bilinmeyen alt komut, help', () => {
   const help = run('--help');
   assert.ok(help.stdout.includes('registry serve'));
 });
+
+test('CLI TR yardım/usage: yeni komut satırları ve hata mesajları Türkçe', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-tr-'));
+  fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: path.join(home, 'hub') }, lang: 'tr' }));
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const help = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env });
+  assert.equal(help.status, 0);
+  for (const line of ['snapshot create', 'deps check', 'version [--json]', 'profile match', 'eval [skill...]', 'registry serve']) {
+    assert.ok(help.stdout.includes(line), `TR help eksik: ${line}`);
+  }
+  assert.ok(help.stdout.includes('Kullanım:'));
+  const usage = spawnSync(process.execPath, [BIN, 'deps', 'tree'], { encoding: 'utf8', env });
+  assert.equal(usage.status, 1);
+  assert.ok(usage.stderr.includes('Kullanım:'));
+  const badEval = spawnSync(process.execPath, [BIN, 'eval', '--min-score', 'abc'], { encoding: 'utf8', env });
+  assert.equal(badEval.status, 1);
+  assert.ok(badEval.stderr.includes('Geçersiz --min-score'));
+});

@@ -215,15 +215,15 @@ wise-skill-hub/
 ## Dağıtım ve kullanım
 
 - Doğrudan GitHub üzerinden dağıtılır; npm yayını gerekmez: `npx -y github:canozturk88/wise-skill-hub <komut>`.
-- Sürüm sabitleme: `github:canozturk88/wise-skill-hub#v1.0.0`.
+- Sürüm sabitleme: `github:canozturk88/wise-skill-hub#v1.0.1`.
 - Lisans: MIT. Paket metadata'sı (`repository`, `homepage`, `bugs`, `files`, `keywords`) ileride npm yayını istenirse hazırdır. Sürüm geçmişi için `CHANGELOG.md`'ye bakın.
 
 ## Kalite ve mevcut durum
 
-- **241 test geçiyor** (`node --test`): config çözümleme, harness tespiti, senkron planlama, setup kurulumu, MCP birleştirme, tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular ve CLI sözleşmesi), yerel hub snapshot'ları (manifest bütünlüğü, path traversal, diff/verify, önizleme + yedekli restore, symlink sertleştirmesi), bağımlılık bildirimleri ve sürüm uyumluluğu (`deps list/check/tree`, `minCliVersion`), proje profilleri (`profile list/show/match/create`), statik skill değerlendirmesi (`eval`), salt-okunur registry index/API (`registry`), site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
+- **245 test geçiyor** (`node --test`): config çözümleme, harness tespiti, senkron planlama, setup kurulumu, MCP birleştirme, tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular ve CLI sözleşmesi), yerel hub snapshot'ları (manifest bütünlüğü, path traversal, diff/verify, önizleme + yedekli restore, symlink sertleştirmesi), bağımlılık bildirimleri ve sürüm uyumluluğu (`deps list/check/tree`, `minCliVersion`), proje profilleri (`profile list/show/match/create`), statik skill değerlendirmesi (`eval`), salt-okunur registry index/API (`registry`), site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
 - **CI:** `.github/workflows/ci.yml` `npm test` komutunu Ubuntu, Windows ve macOS üzerinde Node 18, 20 ve 22 ile çalıştırır (9 hücreli matris).
 - **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu) ve tam kalite katmanı: statik `doctor` sağlık kontrolü, MCP sağlığı (`mcp list|doctor|test`), `harnesses --json`, statik güvenlik taraması (`security scan`), yerel hub snapshot'ları (`snapshot`), bağımlılık bildirimleri + sürüm kontrolü (`deps`, `version`), proje profilleri (`profile`), statik skill değerlendirmesi (`eval`) ve salt-okunur registry (`registry index|serve`).
-- **Sürüm:** `1.0.0` (`CHANGELOG.md`); M3 registry/portal salt-okunur katalog API'si/portalı olarak teslim edilmiştir; yayınlama ve onay Git/GitHub PR tabanlıdır (yazma API'si veya sunucu taraflı kimlik doğrulama yok).
+- **Sürüm:** `1.0.1` (`CHANGELOG.md`); M3 registry/portal salt-okunur katalog API'si/portalı olarak teslim edilmiştir; yayınlama ve onay Git/GitHub PR tabanlıdır (yazma API'si veya sunucu taraflı kimlik doğrulama yok).
 
 ## Bilinen sınırlar
 

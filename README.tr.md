@@ -32,7 +32,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.0.0`.
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.0.1`.
 
 > Aşağıdaki örnekler kısa biçim olan `wise-skill-hub <komut>` kullanır. CLI PATH'te değilse `wise-skill-hub` yerine `npx -y github:canozturk88/wise-skill-hub` yazın.
 
@@ -413,7 +413,7 @@ wise-skill-hub snapshot restore <id> --apply       # farklı dosyaları yedekle,
 - **`diff`:** snapshot'ı (`<id>` verilmezse en yenisini) güncel hub ile karşılaştırır; eklenen, silinen, değişen ve değişmeyen öğeleri raporlar.
 - **`verify`:** manifest'teki her dosyanın snapshot `content/` altında düzenli dosya olarak var olduğunu, boyutunun ve SHA-256'sının eşleştiğini doğrular; herhangi bir `missing`, `size` veya `hash` problemi varsa çıkış `1` olur.
 - **`restore`:** **varsayılan olarak önizleme** — yalnız planı yazdırır, hiçbir şey yazmaz. `--apply` ile eksik dosyalar geri kopyalanır, farklı dosyalar önce `~/wise-skill-hub-backup-<tarih>/hub/<göreli yol>` altına yedeklenir ve üzerine yazılır; hub'da olup snapshot'ta olmayan fazla dosyalar **asla silinmez**. Korunan isimler (`skills/<protected>/...`) → `skip-protected`; symlink/junction bileşenleri → `skip-symlink`; düzenli dosya olmayan hedefler → `skip-other`. Bozuk snapshot hiçbir şey yazılmadan önce reddedilir.
-- **JSON sözleşmeleri (`--json` stdout'a yalnız JSON yazar):** `create` → `{ id, createdAt, label, summary }`; `list` → `{ snapshots: [{ id, createdAt, label, summary }] }` (en yeni önce); `show` → tam manifest; `diff` → `{ snapshot, summary: { added, removed, changed, unchanged }, changes: [{ path, status }] }`, `status` `added|removed|changed`; `verify` → `{ snapshot, ok, checked, problems: [{ path, reason }] }`, `reason` `missing|size|hash`; `restore` → `{ snapshot, applied, backupDir, summary: { restore, overwrite, skipProtected, skipSymlink, skipOther, unchanged, failed }, changes: [{ path, action }], failures }`, `action` `restore|overwrite|skip-protected|skip-symlink|skip-other` (`backupDir`, `--apply` ile en az bir yedek yazılmadıysa `null`).
+- **JSON sözleşmeleri (`--json` stdout'a yalnız JSON yazar):** `create` → `{ id, createdAt, label, summary }`; `list` → `{ snapshots: [{ id, createdAt, label, summary }] }` (en yeni önce); `show` → tam manifest; `diff` → `{ snapshot, summary: { added, removed, changed, unchanged }, changes: [{ path, status }] }`, `status` `added|removed|changed`; `verify` → `{ snapshot, ok, checked, problems: [{ path, reason }] }`, `reason` `missing|size|hash`; `restore` → `{ snapshot, applied, backupDir, summary: { restore, overwrite, skipProtected, skipSymlink, skipOther, unchanged, failed }, changes: [{ path, action }], failures }`, `action` `restore|overwrite|skip-protected|skip-symlink|skip-other|failed` (yazma hatası olan aksiyonlar `changes`'te `failed` olarak ve `failures` listesinde raporlanır; `backupDir`, `--apply` ile en az bir yedek yazılmadıysa `null`).
 - **Çıkış kodları:** başarıda `0`; hatalarda (`SNAPSHOT_NOT_FOUND`, `SNAPSHOT_INVALID`, `SNAPSHOT_CORRUPT`, geçersiz id/etiket), `verify` problemlerinde, restore yazma hatalarında, bilinmeyen alt komut veya eksik `<id>` durumunda ve snapshot yokken `diff` komutunda `1`. `restore` önizlemesi `0` ile çıkar.
 
 ## Bağımlılıklar ve sürüm (`deps`, `version`)
