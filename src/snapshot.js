@@ -58,6 +58,18 @@ function isValidSnapshotId(id) {
   return typeof id === 'string' && ID_RE.test(id);
 }
 
+// ID sıralaması: önce zaman tabanı, sonra çakışma soneki sayısal (-2 < -10).
+function compareSnapshotIds(a, b) {
+  const ma = /^(\d{8}-\d{6})(?:-(\d+))?$/.exec(String(a));
+  const mb = /^(\d{8}-\d{6})(?:-(\d+))?$/.exec(String(b));
+  const baseA = ma ? ma[1] : String(a);
+  const baseB = mb ? mb[1] : String(b);
+  if (baseA !== baseB) return baseA < baseB ? -1 : 1;
+  const seqA = ma && ma[2] ? Number(ma[2]) : 1;
+  const seqB = mb && mb[2] ? Number(mb[2]) : 1;
+  return seqA - seqB;
+}
+
 function validateSnapshotLabel(label) {
   if (label === null || label === undefined) return null;
   if (typeof label !== 'string') {
@@ -210,7 +222,19 @@ function loadManifest(resolved, id) {
   if (!isValidSnapshotId(id)) {
     throw snapError('EINVALID', `Invalid snapshot id: ${String(id)}`);
   }
-  const manifestPath = path.join(snapshotDirOf(resolved, id), 'manifest.json');
+  const snapshotsDir = resolved.paths.snapshotsDir;
+  const rootStat = lstatOrNull(snapshotsDir);
+  if (!rootStat) throw snapError('SNAPSHOT_NOT_FOUND', `Snapshot not found: ${id}`);
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+    throw snapError('SNAPSHOT_INVALID', 'Snapshots directory is not a real directory');
+  }
+  const snapDir = snapshotDirOf(resolved, id);
+  const dirStat = lstatOrNull(snapDir);
+  if (!dirStat) throw snapError('SNAPSHOT_NOT_FOUND', `Snapshot not found: ${id}`);
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    throw snapError('SNAPSHOT_INVALID', `Snapshot directory is not a real directory: ${id}`);
+  }
+  const manifestPath = path.join(snapDir, 'manifest.json');
   const manifest = readJsonFileStrict(manifestPath);
   return validateManifest(manifest, id);
 }
@@ -218,8 +242,28 @@ function loadManifest(resolved, id) {
 function verifyManifest(snapDir, manifest) {
   const contentDir = path.join(snapDir, 'content');
   const problems = [];
+  const contentStat = lstatOrNull(contentDir);
+  const contentSafe = !!(contentStat && !contentStat.isSymbolicLink() && contentStat.isDirectory());
   for (const entry of manifest.files) {
-    const file = path.join(contentDir, ...toPathParts(entry.path));
+    if (!contentSafe) {
+      problems.push({ path: entry.path, reason: 'missing' });
+      continue;
+    }
+    const parts = toPathParts(entry.path);
+    let unsafe = false;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const cur = path.join(contentDir, ...parts.slice(0, i + 1));
+      const cst = lstatOrNull(cur);
+      if (!cst || cst.isSymbolicLink() || !cst.isDirectory()) {
+        unsafe = true;
+        break;
+      }
+    }
+    if (unsafe) {
+      problems.push({ path: entry.path, reason: 'missing' });
+      continue;
+    }
+    const file = path.join(contentDir, ...parts);
     const st = lstatOrNull(file);
     if (!st || st.isSymbolicLink() || !st.isFile()) {
       problems.push({ path: entry.path, reason: 'missing' });
@@ -246,6 +290,10 @@ function verifyManifest(snapDir, manifest) {
 function createSnapshot({ resolved = resolveConfig(), label = null, now = new Date() } = {}) {
   const normalizedLabel = validateSnapshotLabel(label);
   const snapshotsDir = resolved.paths.snapshotsDir;
+  const existingRoot = lstatOrNull(snapshotsDir);
+  if (existingRoot && (existingRoot.isSymbolicLink() || !existingRoot.isDirectory())) {
+    throw snapError('SNAPSHOT_INVALID', 'Snapshots directory is not a real directory');
+  }
   fs.mkdirSync(snapshotsDir, { recursive: true });
 
   const base = formatSnapshotId(now);
@@ -330,7 +378,7 @@ function listSnapshots({ resolved = resolveConfig() } = {}) {
     }
     out.push({ id: manifest.id, createdAt: manifest.createdAt, label: manifest.label, summary: manifest.summary });
   }
-  out.sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+  out.sort((a, b) => compareSnapshotIds(b.id, a.id));
   return out;
 }
 

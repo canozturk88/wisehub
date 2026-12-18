@@ -193,7 +193,7 @@ wise-skill-hub/
 ## Dağıtım ve kullanım
 
 - Doğrudan GitHub üzerinden dağıtılır; npm yayını gerekmez: `npx -y github:canozturk88/wise-skill-hub <komut>`.
-- Sürüm sabitleme: `github:canozturk88/wise-skill-hub#v0.1.0`.
+- Sürüm sabitleme: `github:canozturk88/wise-skill-hub#v0.2.0`.
 - Lisans: MIT. Paket metadata'sı (`repository`, `homepage`, `bugs`, `files`, `keywords`) ileride npm yayını istenirse hazırdır.
 
 ## Kalite ve mevcut durum
@@ -217,4 +217,4 @@ wise-skill-hub/
 - `skill/wise-skill-hub/SKILL.md` ve `SKILL.tr.md`: ajanlara yönelik kullanım rehberi.
 - `docs/specs/2026-12-18-company-skill-hub-design.md`: ürün tasarım spesifikasyonu.
 - `docs/specs/2026-12-18-dependency-management-design.md`: bağımlılık bildirimleri ve sürüm uyumluluğu tasarımı.
-- `docs/plans/`: M1, M2, M2.5 uygulama planları.
+- `docs/plans/`: M1, M2, M2.5, Skill Doctor, MCP Doctor, Security Scanner, Snapshot ve Dependency Management uygulama planları.

@@ -193,7 +193,7 @@ wise-skill-hub/
 ## Distribution and usage
 
 - Distributed directly from GitHub; no npm publication required. Run `npx -y github:canozturk88/wise-skill-hub <command>`.
-- Version pinning: `github:canozturk88/wise-skill-hub#v0.1.0`.
+- Version pinning: `github:canozturk88/wise-skill-hub#v0.2.0`.
 - License: MIT. Package metadata (`repository`, `homepage`, `bugs`, `files`, `keywords`) is configured for a future npm release if desired.
 
 ## Quality and current state
@@ -217,4 +217,4 @@ wise-skill-hub/
 - `skill/wise-skill-hub/SKILL.md` and `SKILL.tr.md`: agent-facing usage guide.
 - `docs/specs/2026-12-18-company-skill-hub-design.md`: product design specification.
 - `docs/specs/2026-12-18-dependency-management-design.md`: dependency declarations and version compatibility design.
-- `docs/plans/`: implementation plans for M1, M2, M2.5.
+- `docs/plans/`: implementation plans for M1, M2, M2.5, Skill Doctor, MCP Doctor, Security Scanner, Snapshot, and Dependency Management.

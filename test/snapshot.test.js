@@ -279,3 +279,49 @@ test('snapshot komutları: JSON sözleşmeleri, preview/apply, exit kodları, ha
   assert.equal(cmdSnapshotVerify({ id: created.id, resolved, json: true, log: (...a) => verifyLogs.push(a.join(' ')) }), 1);
   assert.equal(JSON.parse(verifyLogs.join('\n')).ok, false);
 });
+
+test('snapshot hardening: symlinkli snapshot/id/ara dizinler reddedilir veya atlanır', () => {
+  const { resolved, home } = mkHub({ 'agents/a.md': 'agent\n' });
+  const snap = createSnapshot({ resolved, now: NOW });
+  const snapDir = path.join(resolved.paths.snapshotsDir, snap.id);
+  const contentDir = path.join(snapDir, 'content');
+  const outside = path.join(home, 'outside-agents');
+  write(path.join(outside, 'a.md'), 'agent\n');
+  fs.rmSync(path.join(contentDir, 'agents'), { recursive: true, force: true });
+  assert.ok(linkDir(outside, path.join(contentDir, 'agents')), 'dizin linki oluşturulabilmeli');
+  const v = verifySnapshot({ resolved, id: snap.id });
+  assert.equal(v.ok, false);
+  assert.ok(v.problems.some((p) => p.path === 'agents/a.md' && p.reason === 'missing'));
+  assert.throws(
+    () => restoreSnapshot({ resolved, id: snap.id, apply: true, backupDir: path.join(home, 'bk') }),
+    (e) => e.code === 'SNAPSHOT_CORRUPT'
+  );
+
+  const linkId = '20261218-190000';
+  assert.ok(linkDir(snapDir, path.join(resolved.paths.snapshotsDir, linkId)), 'dizin linki oluşturulabilmeli');
+  assert.throws(() => verifySnapshot({ resolved, id: linkId }), (e) => e.code === 'SNAPSHOT_INVALID');
+  assert.throws(() => restoreSnapshot({ resolved, id: linkId }), (e) => e.code === 'SNAPSHOT_INVALID');
+  assert.ok(!listSnapshots({ resolved }).some((s) => s.id === linkId));
+
+  const home2 = tmpdir();
+  const hub2 = path.join(home2, 'hub');
+  write(path.join(home2, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: hub2 }, lang: 'en' }));
+  write(path.join(hub2, 'skills', 'alpha', 'SKILL.md'), 'x\n');
+  const resolved2 = resolveConfig({ homeDir: home2 });
+  const realSnaps = path.join(home2, 'real-snaps');
+  fs.mkdirSync(realSnaps, { recursive: true });
+  assert.ok(linkDir(realSnaps, resolved2.paths.snapshotsDir), 'dizin linki oluşturulabilmeli');
+  assert.throws(() => createSnapshot({ resolved: resolved2, now: NOW }), (e) => e.code === 'SNAPSHOT_INVALID');
+  assert.deepEqual(listSnapshots({ resolved: resolved2 }), []);
+});
+
+test('snapshot ID sıralaması: aynı saniyede 10+ çakışmada sayısal sonek sırası', () => {
+  const { resolved } = mkHub();
+  const base = '20261218-170000';
+  const ids = [];
+  for (let i = 0; i < 10; i++) ids.push(createSnapshot({ resolved, now: new Date('2026-12-18T17:00:00.000Z') }).id);
+  assert.deepEqual(ids, [base, `${base}-2`, `${base}-3`, `${base}-4`, `${base}-5`, `${base}-6`, `${base}-7`, `${base}-8`, `${base}-9`, `${base}-10`]);
+  const listed = listSnapshots({ resolved }).map((s) => s.id);
+  assert.deepEqual(listed, [`${base}-10`, `${base}-9`, `${base}-8`, `${base}-7`, `${base}-6`, `${base}-5`, `${base}-4`, `${base}-3`, `${base}-2`, base]);
+  assert.equal(diffSnapshot({ resolved }).snapshot, `${base}-10`);
+});
