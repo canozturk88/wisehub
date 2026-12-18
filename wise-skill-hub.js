@@ -23,6 +23,8 @@ const mcpDoctor = require('./src/mcp-doctor.js');
 const mcpProbe = require('./src/mcp-probe.js');
 const security = require('./src/security.js');
 const snapshotMod = require('./src/snapshot.js');
+const depsMod = require('./src/deps.js');
+const versionMod = require('./src/version.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -442,6 +444,21 @@ module.exports = {
   cmdSnapshotDiff: snapshotMod.cmdSnapshotDiff,
   cmdSnapshotVerify: snapshotMod.cmdSnapshotVerify,
   cmdSnapshotRestore: snapshotMod.cmdSnapshotRestore,
+  // Deps modülü
+  DEPS_FILE: depsMod.DEPS_FILE,
+  DEPS_VERSION: depsMod.DEPS_VERSION,
+  validateDeps: depsMod.validateDeps,
+  collectDeps: depsMod.collectDeps,
+  checkDeps: depsMod.checkDeps,
+  depsTree: depsMod.depsTree,
+  cmdDepsList: depsMod.cmdDepsList,
+  cmdDepsCheck: depsMod.cmdDepsCheck,
+  cmdDepsTree: depsMod.cmdDepsTree,
+  // Version modülü
+  parseSemver: versionMod.parseSemver,
+  compareSemver: versionMod.compareSemver,
+  getVersionInfo: versionMod.getVersionInfo,
+  cmdVersion: versionMod.cmdVersion,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI
