@@ -19,6 +19,7 @@ const scan = require('./src/scan.js');
 const siteMod = require('./src/site.js');
 const serveMod = require('./src/serve.js');
 const doctorMod = require('./src/doctor.js');
+const mcpDoctor = require('./src/mcp-doctor.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -323,6 +324,10 @@ module.exports = {
   // Doctor modülü
   parseSkillFrontmatter: doctorMod.parseSkillFrontmatter, runDoctor: doctorMod.runDoctor,
   cmdDoctor: doctorMod.cmdDoctor,
+  // MCP Doctor modülü
+  resolveExecutable: mcpDoctor.resolveExecutable, redactUrl: mcpDoctor.redactUrl,
+  isValidHttpUrl: mcpDoctor.isValidHttpUrl, runMcpDoctor: mcpDoctor.runMcpDoctor,
+  cmdMcpList: mcpDoctor.cmdMcpList, cmdMcpDoctor: mcpDoctor.cmdMcpDoctor,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI
