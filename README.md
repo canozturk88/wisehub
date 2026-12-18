@@ -9,12 +9,21 @@ Hub tabanlı skill senkronizasyonu + güncelleme kontrolü + setup (skill/agent/
 
 ## Kurulum
 
+npm'e publish GEREKMEZ — dağıtım GitHub üzerinden yapılır (repo public olmalı):
+
 ```bash
+# 1) Kalıcı kurulum (önerilen): clone + npm link (npm install gerekmez — sıfır bağımlılık)
 git clone https://github.com/canozturk88/wise-skill-hub ~/wise-skill-hub    # Windows'ta: C:\Projects\wise-skill-hub
 cd ~/wise-skill-hub
-npm link                             # npm install GEREKMEZ — sıfır bağımlılık
+npm link
 wise-skill-hub --help
+
+# 2) Kurulum yapmadan tek seferlik (npx, doğrudan GitHub'dan; npm registry kullanılmaz)
+npx -y github:canozturk88/wise-skill-hub --help
+npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
+
+> `npx github:...` repo public olduğunda çalışır ve her seferinde GitHub'dan çeker; sürüm sabitlemek için `github:canozturk88/wise-skill-hub#v0.1.0` (tag/commit) yazılabilir. Repo private ise git kimlik doğrulaması gerekir veya clone + `npm link` kullanılır.
 
 ## Komutlar
 
@@ -61,7 +70,9 @@ wise-skill-hub --help
 ## Şirket onboarding'i
 
 ```bash
-npx wise-skill-hub init <hub-url>            # hub'ı ~/.wise-skill-hub/hub'e klonlar, config yazar, onayla senkronlar
+# Kurulum yapmadan (GitHub'dan, npm publish gerekmez):
+npx -y github:canozturk88/wise-skill-hub init <hub-url>   # hub'ı ~/.wise-skill-hub/hub'e klonlar, config yazar, onayla senkronlar
+# (clone + npm link kurulumunda kısaca: wise-skill-hub init <hub-url>)
 wise-skill-hub hub pull                      # güncellemeleri çek + senkronla
 ```
 
@@ -206,7 +217,7 @@ jobs:
       - run: |
           mkdir -p ~/.wise-skill-hub
           printf '{"version":1,"hub":{"root":"%s"}}' "$GITHUB_WORKSPACE" > ~/.wise-skill-hub/config.json
-      - run: npx wise-skill-hub site --out _site
+      - run: npx -y github:canozturk88/wise-skill-hub site --out _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
@@ -221,7 +232,7 @@ jobs:
         uses: actions/deploy-pages@v4
 ```
 
-> Not: `site` kataloğu `hub.root` altındaki `setups/`, `skills/`, `agents/` ve `mcp/` dizinlerini okur. Temiz bir GitHub Actions runner'ında kullanıcı config'i yoksa `resolveConfig()` legacy moda düşer ve `~/.agents` dizinini okur; bu yüzden workflow önce `hub.root`'u checkout dizinine (`$GITHUB_WORKSPACE`) işaret eden bir bootstrap config yazar. Aksi halde boş bir katalog yayınlanır.
+> Not: `site` kataloğu `hub.root` altındaki `setups/`, `skills/`, `agents/` ve `mcp/` dizinlerini okur. Temiz bir GitHub Actions runner'ında kullanıcı config'i yoksa `resolveConfig()` legacy moda düşer ve `~/.agents` dizinini okur; bu yüzden workflow önce `hub.root`'u checkout dizinine (`$GITHUB_WORKSPACE`) işaret eden bir bootstrap config yazar. Aksi halde boş bir katalog yayınlanır. `npx -y github:...` repo public olduğunda npm publish gerektirmez; `wise-skill-hub` reposu private ise onu ayrıca checkout edip `node <tool-dizini>/wise-skill-hub.js site --out _site` çalıştırın.
 
 `serve` aynı kataloğu `node:http` ile **yalnız `127.0.0.1`** üzerinde, salt-okunur sunar (yalnız `GET`/`HEAD`; hiçbir dosyaya yazmaz). Geçersiz port (`abc`, negatif, `>65535`) veya dolu port net hata + çıkış kodu 1 verir; `--port` verilmezse 4173 kullanılır.
 
@@ -279,6 +290,10 @@ Makineların hub'ları bağımsızdır; skill'ler makine başına kurulur. Tek k
 4. `wise-skill-hub import-hub <dosya> --apply` — missing → kopyalar, different → `~/wise-skill-hub-backup-<tarih>/hub/` altına yedekleyip üzerine yazar; lockfile merge eder; sonunda otomatik senkron (yeni hub skill'leri ajanlara linkler).
 
 > Not: import hub'ı **GREWTLİ günceller** (different üzerine yedekleyerek yazar); PROTECTED isimlere (`aso`, `ego-browser`) ve local symlink'lere dokunmaz.
+
+## Lisans
+
+MIT — ayrıntılar için [LICENSE](LICENSE).
 
 ## Kurallar
 

@@ -7,6 +7,8 @@ description: Üç coding ajanın (Claude Code, opencode, pi) skill hub'ını sen
 
 `wise-skill-hub` CLI'ı Bash üzerinden çalıştırılır. Hub = `~/.agents/skills` (kişisel/legacy) veya şirket hub'ı (`~/.wise-skill-hub/hub`, config'e göre).
 
+`wise-skill-hub` komutu PATH'te yoksa (clone + `npm link` yapılmadıysa): aynı komutları `npx -y github:canozturk88/wise-skill-hub <komut>` ile çalıştır (repo public ise; npm publish gerekmez).
+
 ## Komutlar
 
 | Komut | Ne yapar | Ne zaman |

@@ -1,10 +1,43 @@
 {
   "name": "wise-skill-hub",
   "version": "0.1.0",
-  "description": "Hub-based skill sync + update checker for Claude Code, opencode, pi",
+  "description": "Hub-based skill/agent/MCP setup sync, catalog and update checker for coding agent harnesses (Claude Code, opencode, pi, Codex, Cursor, Copilot)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/canozturk88/wise-skill-hub.git"
+  },
+  "homepage": "https://github.com/canozturk88/wise-skill-hub#readme",
+  "bugs": {
+    "url": "https://github.com/canozturk88/wise-skill-hub/issues"
+  },
+  "keywords": [
+    "skills",
+    "agents",
+    "mcp",
+    "claude-code",
+    "opencode",
+    "codex",
+    "cursor",
+    "copilot",
+    "cli"
+  ],
   "type": "commonjs",
   "main": "wise-skill-hub.js",
-  "bin": { "wise-skill-hub": "./wise-skill-hub.js" },
-  "engines": { "node": ">=18" },
-  "scripts": { "test": "node --test" }
+  "bin": {
+    "wise-skill-hub": "./wise-skill-hub.js"
+  },
+  "files": [
+    "wise-skill-hub.js",
+    "src/",
+    "skill/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
 }
