@@ -479,3 +479,72 @@ test('CLI security scan: --json sözleşmesi, --strict exit kodları, secret yok
   const help = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env });
   assert.ok(help.stdout.includes('security scan'));
 });
+
+test('CLI snapshot: create/list/show/diff/verify/restore akışı, --apply + yedek, usage/help', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-snap-'));
+  const hub = path.join(home, 'hub');
+  const writeFile = (rel, c) => { const f = path.join(hub, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
+  fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: hub }, lang: 'en' }));
+  writeFile('skills/alpha/SKILL.md', '---\nname: alpha\ndescription: Alpha\n---\n\nBody\n');
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env });
+
+  const created = run('snapshot', 'create', 'cli-test', '--json');
+  assert.equal(created.status, 0, created.stderr);
+  const snap = JSON.parse(created.stdout);
+  assert.ok(/^\d{8}-\d{6}(?:-\d+)?$/.test(snap.id));
+  assert.equal(snap.label, 'cli-test');
+
+  const list = run('snapshot', 'list', '--json');
+  assert.equal(list.status, 0, list.stderr);
+  assert.equal(JSON.parse(list.stdout).snapshots[0].id, snap.id);
+
+  const show = run('snapshot', 'show', snap.id, '--json');
+  assert.equal(show.status, 0, show.stderr);
+  const shown = JSON.parse(show.stdout);
+  assert.equal(shown.id, snap.id);
+  assert.ok(Array.isArray(shown.files));
+
+  const verify = run('snapshot', 'verify', snap.id, '--json');
+  assert.equal(verify.status, 0, verify.stderr);
+  assert.equal(JSON.parse(verify.stdout).ok, true);
+
+  writeFile('skills/alpha/SKILL.md', 'changed\n');
+  const diff = run('snapshot', 'diff', snap.id, '--json');
+  assert.equal(diff.status, 0, diff.stderr);
+  const diffed = JSON.parse(diff.stdout);
+  assert.equal(diffed.summary.changed, 1);
+  assert.deepEqual(diffed.changes, [{ path: 'skills/alpha/SKILL.md', status: 'changed' }]);
+
+  const preview = run('snapshot', 'restore', snap.id, '--json');
+  assert.equal(preview.status, 0, preview.stderr);
+  const prev = JSON.parse(preview.stdout);
+  assert.equal(prev.applied, false);
+  assert.equal(prev.summary.overwrite, 1);
+  assert.equal(fs.readFileSync(path.join(hub, 'skills', 'alpha', 'SKILL.md'), 'utf8'), 'changed\n');
+
+  const applied = run('snapshot', 'restore', snap.id, '--apply', '--json');
+  assert.equal(applied.status, 0, applied.stderr);
+  const app = JSON.parse(applied.stdout);
+  assert.equal(app.applied, true);
+  assert.equal(app.summary.overwrite, 1);
+  assert.ok(app.backupDir && fs.existsSync(path.join(app.backupDir, 'hub', 'skills', 'alpha', 'SKILL.md')));
+  assert.equal(fs.readFileSync(path.join(hub, 'skills', 'alpha', 'SKILL.md'), 'utf8'), '---\nname: alpha\ndescription: Alpha\n---\n\nBody\n');
+
+  assert.equal(run('snapshot', 'show', '../evil').status, 1);
+  assert.equal(run('snapshot', 'nope').status, 1);
+  assert.equal(run('snapshot', 'show').status, 1);
+  const help = run('--help');
+  assert.ok(help.stdout.includes('snapshot create'));
+
+  const emptyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-snap-empty-'));
+  fs.mkdirSync(path.join(emptyHome, '.wise-skill-hub'), { recursive: true });
+  fs.writeFileSync(path.join(emptyHome, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: path.join(emptyHome, 'hub') }, lang: 'en' }));
+  const emptyEnv = { ...process.env, HOME: emptyHome, USERPROFILE: emptyHome };
+  const none = spawnSync(process.execPath, [BIN, 'snapshot', 'list', '--json'], { encoding: 'utf8', env: emptyEnv });
+  assert.equal(none.status, 0, none.stderr);
+  assert.deepEqual(JSON.parse(none.stdout).snapshots, []);
+  const diffNone = spawnSync(process.execPath, [BIN, 'snapshot', 'diff'], { encoding: 'utf8', env: emptyEnv });
+  assert.equal(diffNone.status, 1);
+});

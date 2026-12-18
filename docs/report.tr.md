@@ -121,6 +121,16 @@ Komutlar: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - Çıkış kodu herhangi bir high bulguda 1; `--strict` ile herhangi bir medium bulguda da 1; low asla başarısız etmez.
 - Secret-güvenli: mesajlar eşleşen token, secret değeri veya URL içermez; MCP literal secret'larında yalnız alan adı görünür ve `${VAR}` yer tutucuları secret sayılmaz.
 
+### 12. Hub anlık görüntüleri (`snapshot`)
+
+- `snapshot create [etiket] [--json]`, `snapshot list [--json]`, `snapshot show <id> [--json]`, `snapshot diff [<id>] [--json]`, `snapshot verify <id> [--json]` ve `snapshot restore <id> [--apply] [--json]` yerel snapshot'lar üzerinde çalışır: `~/.wise-skill-hub/snapshots/<id>/` (`manifest.json` + `content/`), hub Git deposunun dışında. Ağ erişimi yoktur ve süreç başlatılmaz.
+- **Kapsam:** `skills/`, `agents/`, `mcp/` ve `setups/` özyinelemeli olarak ve kök `hub.json` ile `.skill-lock.json`; gizli (`.`) girdiler (iki kök dosya hariç), symlink/junction'lar ve `.git` atlanır; binary dosyalar byte-byte kopyalanır.
+- **Manifest:** `{ version: 1, id, createdAt, label, summary: { files, bytes, skills }, files: [{ path, size, sha256 }] }`; yollar sıralı POSIX göreli yollardır, SHA-256 küçük harf hex'tir; ID'ler doğrulanan UTC zaman damgalarıdır (`YYYYMMDD-HHMMSS`, çakışmada `-2`…), etiketler trim edilir (en fazla 80 karakter, kontrol karakteri yok). Manifest yolları yüklenirken path traversal'a karşı doğrulanır (yalnız dört kök veya iki kök dosya; mutlak yol, `..`, `.`, boş segment, `\` veya NUL yok) → `SNAPSHOT_INVALID`.
+- **`diff`:** bir snapshot'ı (varsayılan: en yeni) güncel hub ile karşılaştırır; JSON sözleşmesi `{ snapshot, summary: { added, removed, changed, unchanged }, changes: [{ path, status }] }`.
+- **`verify`:** manifest'teki her girdinin `content/` altında varlığını, boyutunu ve SHA-256'sını doğrular; JSON sözleşmesi `{ snapshot, ok, checked, problems: [{ path, reason }] }`; herhangi bir problemde çıkış 1.
+- **`restore`:** varsayılan olarak önizleme (hiçbir şey yazmaz). `--apply` eksik dosyaları kopyalar, farklı dosyaları üzerine yazmadan önce `~/wise-skill-hub-backup-<tarih>/hub/<göreli yol>` altına yedekler; fazla hub dosyaları asla silinmez; korunan isimler (`skip-protected`), symlink/junction hedefleri (`skip-symlink`) ve düzenli dosya olmayan hedefler (`skip-other`) atlanır; bozuk snapshot'lar hiçbir şey yazılmadan reddedilir. JSON sözleşmesi `{ snapshot, applied, backupDir, summary: { restore, overwrite, skipProtected, skipSymlink, skipOther, unchanged, failed }, changes: [{ path, action }], failures }`.
+- **Çıkış kodları:** başarıda `0`; hatalarda (`SNAPSHOT_NOT_FOUND`, `SNAPSHOT_INVALID`, `SNAPSHOT_CORRUPT`, geçersiz id/etiket), verify problemlerinde, restore yazma hatalarında, bilinmeyen alt komut veya eksik `<id>` durumunda ve snapshot yokken `diff` komutunda `1`.
+
 ## Desteklenen harness'lar
 
 | Harness | Skill'ler | Agent'lar | MCP |
@@ -157,6 +167,7 @@ wise-skill-hub/
 │   ├── mcp-doctor.js        # statik MCP sağlık motoru, mcp list/doctor/test komutları
 │   ├── mcp-probe.js         # canlı MCP probu (stdio NDJSON + HTTP/SSE), secret redaksiyonu
 │   ├── security.js          # statik güvenlik tarama motoru, secret-güvenli bulgular, cmdSecurityScan
+│   ├── snapshot.js          # yerel hub snapshot'ları: manifest, diff, verify, güvenli restore
 │   ├── site.js              # katalog verisi + statik HTML üretimi
 │   └── serve.js             # salt-okunur yerel HTTP sunucusu (127.0.0.1)
 ├── skill/wise-skill-hub/    # ajan skill sarmalayıcısı (SKILL.md + SKILL.tr.md)
@@ -175,8 +186,8 @@ wise-skill-hub/
 
 ## Kalite ve mevcut durum
 
-- **212 test geçiyor** (`node --test`): config çözümleme, harness tespiti, senkron planlama, setup kurulumu, MCP birleştirme, tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular ve CLI sözleşmesi), site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
-- **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu). Kalite katmanı başladı: statik `doctor` sağlık kontrolü, MCP sağlığı (`mcp list|doctor|test`), `harnesses --json` ve statik güvenlik taraması (`security scan`).
+- **219 test geçiyor** (`node --test`): config çözümleme, harness tespiti, senkron planlama, setup kurulumu, MCP birleştirme, tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular ve CLI sözleşmesi), yerel hub snapshot'ları (manifest bütünlüğü, path traversal, diff/verify, önizleme + yedekli restore), site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
+- **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu). Kalite katmanı başladı: statik `doctor` sağlık kontrolü, MCP sağlığı (`mcp list|doctor|test`), `harnesses --json`, statik güvenlik taraması (`security scan`) ve yerel hub snapshot'ları (`snapshot`).
 - **Sıradaki milestone (M3):** merkezi registry/portal — katalog API'si, kimlik doğrulama ve roller, web'den yayınlama ve onay.
 
 ## Bilinen sınırlar
@@ -185,6 +196,7 @@ wise-skill-hub/
 - MCP yazımı yalnız JSON yapılandırmalı harness'larda (`claude`, `cursor`) desteklenir; Codex TOML MCP yazıcısı henüz yoktur.
 - Şirket hub'larında skill güncellemeleri Git tabanlıdır (`hub pull`); `apply` skills CLI adımını atlar.
 - Katalog bir anlık görüntüdür: hub güncellendikten sonra `site` yeniden çalıştırılmalıdır.
+- Hub snapshot'ları yalnız yereldir (`~/.wise-skill-hub/snapshots`); zamanlama veya bulut depolama yoktur ve `diff` yalnız bir snapshot'ı güncel hub ile (iki snapshot'ı değil) karşılaştırır.
 
 ## Dokümantasyon
 

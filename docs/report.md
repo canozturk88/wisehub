@@ -121,6 +121,16 @@ Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - Exit code 1 on any high finding; with `--strict`, also on any medium finding; low never fails.
 - Secret-safe: messages never include matched tokens, secret values, or URLs; MCP literal secrets show only the field name, and `${VAR}` placeholders are not treated as secrets.
 
+### 12. Hub snapshots (`snapshot`)
+
+- `snapshot create [label] [--json]`, `snapshot list [--json]`, `snapshot show <id> [--json]`, `snapshot diff [<id>] [--json]`, `snapshot verify <id> [--json]`, and `snapshot restore <id> [--apply] [--json]` work on local snapshots under `~/.wise-skill-hub/snapshots/<id>/` (`manifest.json` + `content/`), outside the hub Git repository. No network access and no processes are started.
+- **Scope:** `skills/`, `agents/`, `mcp/`, and `setups/` recursively plus root `hub.json` and `.skill-lock.json`; hidden (`.`) entries (except the two root files), symlinks/junctions, and `.git` are skipped; binary files are copied byte-for-byte.
+- **Manifest:** `{ version: 1, id, createdAt, label, summary: { files, bytes, skills }, files: [{ path, size, sha256 }] }` with sorted POSIX relative paths and lowercase SHA-256; IDs are validated UTC timestamps (`YYYYMMDD-HHMMSS`, `-2`… on collision), labels are trimmed (max 80 chars, no control characters). Manifest paths are validated against path traversal on load (only the four roots or the two root files; no absolute paths, `..`, `.`, empty segments, `\`, or NUL) → `SNAPSHOT_INVALID`.
+- **`diff`:** compares a snapshot (latest by default) with the current hub; JSON contract `{ snapshot, summary: { added, removed, changed, unchanged }, changes: [{ path, status }] }`.
+- **`verify`:** checks presence, size, and SHA-256 of every manifest entry in `content/`; JSON contract `{ snapshot, ok, checked, problems: [{ path, reason }] }`; exit 1 on any problem.
+- **`restore`:** preview by default (writes nothing). `--apply` copies missing files and backs up differing files under `~/wise-skill-hub-backup-<date>/hub/<relative path>` before overwriting; extra hub files are never deleted; protected names (`skip-protected`), symlink/junction targets (`skip-symlink`), and non-regular-file targets (`skip-other`) are skipped; corrupt snapshots are rejected before any write. JSON contract `{ snapshot, applied, backupDir, summary: { restore, overwrite, skipProtected, skipSymlink, skipOther, unchanged, failed }, changes: [{ path, action }], failures }`.
+- **Exit codes:** `0` on success; `1` on errors (`SNAPSHOT_NOT_FOUND`, `SNAPSHOT_INVALID`, `SNAPSHOT_CORRUPT`, invalid id/label), verify problems, restore write failures, unknown subcommands or missing `<id>`, and `diff` with no snapshots.
+
 ## Supported harnesses
 
 | Harness | Skills | Agents | MCP |
@@ -157,6 +167,7 @@ wise-skill-hub/
 │   ├── mcp-doctor.js        # static MCP health engine, mcp list/doctor/test commands
 │   ├── mcp-probe.js         # live MCP probe (stdio NDJSON + HTTP/SSE), secret redaction
 │   ├── security.js          # static security scan engine, secret-safe findings, cmdSecurityScan
+│   ├── snapshot.js          # local hub snapshots: manifest, diff, verify, safe restore
 │   ├── site.js              # catalog data + static HTML generation
 │   └── serve.js             # read-only local HTTP server (127.0.0.1)
 ├── skill/wise-skill-hub/    # agent skill wrapper (SKILL.md + SKILL.tr.md)
@@ -175,8 +186,8 @@ wise-skill-hub/
 
 ## Quality and current state
 
-- **212 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), site generation, HTTP serving, and CLI subprocess behavior.
-- **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog). Quality layer started: static `doctor` health check, MCP health (`mcp list|doctor|test`), `harnesses --json`, and static security scan (`security scan`).
+- **219 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore), site generation, HTTP serving, and CLI subprocess behavior.
+- **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog). Quality layer started: static `doctor` health check, MCP health (`mcp list|doctor|test`), `harnesses --json`, static security scan (`security scan`), and local hub snapshots (`snapshot`).
 - **Next milestone (M3):** central registry/portal — catalog API, authentication and roles, web-based publishing and approval.
 
 ## Known limitations
@@ -185,6 +196,7 @@ wise-skill-hub/
 - MCP writing supports JSON-config harnesses only (`claude`, `cursor`); no Codex TOML MCP writer yet.
 - In company hubs, skill updates are Git-based (`hub pull`); `apply` skips the skills CLI step.
 - The catalog is a snapshot: re-run `site` after hub updates.
+- Hub snapshots are local-only (`~/.wise-skill-hub/snapshots`); there is no scheduling or cloud storage, and `diff` compares a snapshot only against the current hub (not two snapshots).
 
 ## Documentation
 

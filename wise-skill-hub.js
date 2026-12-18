@@ -87,6 +87,12 @@ Usage:
   wise-skill-hub mcp doctor [--json]     Static MCP health report (hub definitions + harness configs)
   wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]  Test one MCP server (--live: initialize + tools/list; secret-safe)
   wise-skill-hub security scan [--strict] [--json]  Scan hub content for risky patterns (static heuristics; not a guarantee)
+  wise-skill-hub snapshot create [label] [--json]  Create a local snapshot of hub content
+  wise-skill-hub snapshot list [--json]  List snapshots (newest first)
+  wise-skill-hub snapshot show <id> [--json]  Show a snapshot manifest
+  wise-skill-hub snapshot diff [<id>] [--json]  Diff a snapshot (default: latest) against the current hub
+  wise-skill-hub snapshot verify <id> [--json]  Verify snapshot content against its manifest
+  wise-skill-hub snapshot restore <id> [--apply] [--json]  Restore hub from snapshot (preview; --apply backs up + writes)
   wise-skill-hub check                   Upstream update report (read-only, GitHub API + npm)
   wise-skill-hub apply [--update <id>] [name...] Apply approved updates + sync
   wise-skill-hub sync [--dry-run]        Hub→agent sync (missing links, copy→link, moves into hub)
@@ -116,6 +122,12 @@ Kullanım:
   wise-skill-hub mcp doctor [--json]     Statik MCP sağlık raporu (hub tanımları + harness config'leri)
   wise-skill-hub mcp test <ad> [--live] [--timeout <ms>] [--json]  Tek MCP sunucusunu test eder (--live: initialize + tools/list; secret-güvenli)
   wise-skill-hub security scan [--strict] [--json]  Hub içeriğini risk desenlerine göre tara (statik sezgisel; garanti değil)
+  wise-skill-hub snapshot create [etiket] [--json]  Hub içeriğinin yerel anlık görüntüsünü oluşturur
+  wise-skill-hub snapshot list [--json]  Snapshot'ları listeler (en yeni önce)
+  wise-skill-hub snapshot show <id> [--json]  Snapshot manifestini gösterir
+  wise-skill-hub snapshot diff [<id>] [--json]  Bir snapshot'ı güncel hub ile karşılaştırır (varsayılan: en yeni)
+  wise-skill-hub snapshot verify <id> [--json]  Snapshot içeriğini manifestine göre doğrular
+  wise-skill-hub snapshot restore <id> [--apply] [--json]  Hub'ı snapshot'tan geri yükler (önizleme; --apply yedekleyip yazar)
   wise-skill-hub check                   Upstream güncelleme raporu (salt-rapor, GitHub API + npm)
   wise-skill-hub apply [--update <id>] [isim...] Onaylanan güncellemeleri uygula + senkronla
   wise-skill-hub sync [--dry-run]        Hub→ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
@@ -148,7 +160,7 @@ function uiLang() {
 
 const RESOLVED_COMMANDS = new Set([
   'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
-  'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp', 'security',
+  'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp', 'security', 'snapshot',
 ]);
 
 async function main(argv = []) {
@@ -294,6 +306,41 @@ async function main(argv = []) {
         }
         usage('wise-skill-hub security scan [--strict] [--json]');
         return 1;
+      case 'snapshot': {
+        const sub = rest[0];
+        if (sub === 'create') {
+          return await snapshotMod.cmdSnapshotCreate({ label: rest[1] || null, resolved, json: !!flags.json });
+        }
+        if (sub === 'list') {
+          return await snapshotMod.cmdSnapshotList({ resolved, json: !!flags.json });
+        }
+        if (sub === 'show') {
+          if (!rest[1]) {
+            usage('wise-skill-hub snapshot show <id> [--json]');
+            return 1;
+          }
+          return await snapshotMod.cmdSnapshotShow({ id: rest[1], resolved, json: !!flags.json });
+        }
+        if (sub === 'diff') {
+          return await snapshotMod.cmdSnapshotDiff({ id: rest[1] || null, resolved, json: !!flags.json });
+        }
+        if (sub === 'verify') {
+          if (!rest[1]) {
+            usage('wise-skill-hub snapshot verify <id> [--json]');
+            return 1;
+          }
+          return await snapshotMod.cmdSnapshotVerify({ id: rest[1], resolved, json: !!flags.json });
+        }
+        if (sub === 'restore') {
+          if (!rest[1]) {
+            usage('wise-skill-hub snapshot restore <id> [--apply] [--json]');
+            return 1;
+          }
+          return await snapshotMod.cmdSnapshotRestore({ id: rest[1], apply: !!flags.apply, resolved, json: !!flags.json });
+        }
+        usage('wise-skill-hub snapshot <create|list|show|diff|restore|verify> ...');
+        return 1;
+      }
       default:
         return 1;
     }

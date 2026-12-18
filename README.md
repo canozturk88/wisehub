@@ -15,6 +15,7 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 - **Hub health check** — `doctor` statically audits skills, agents, MCP definitions, and setups (score/grade, `--strict`, `--json`).
 - **MCP health** — `mcp list` / `mcp doctor` statically inspect hub MCP definitions and harness MCP configs; `mcp test <name> --live` probes one server (`initialize` + `tools/list`) without ever printing secrets.
 - **Security scan** — `security scan` statically flags risky patterns in hub content (destructive commands, prompt injection, hardcoded secrets, data exfiltration, suspicious URLs, and more) without ever printing matched secrets.
+- **Local snapshots** — `snapshot create/list/show/diff/verify/restore` saves hub content as a manifest + content copy outside the hub repository, diffs a snapshot against the current hub, verifies SHA-256 integrity, and restores with preview-by-default and backup safety.
 - **Web catalog** — `site` generates a self-contained static HTML catalog; `serve` hosts it locally on `127.0.0.1`.
 - **Safe by default** — preview before apply, timestamped backups, drift protection, protected names, local symlink protection, and deterministic offline behavior.
 
@@ -55,6 +56,12 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub mcp doctor [--json]` | Static MCP health report (hub definitions + enabled harness configs; offline, no processes) |
 | `wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]` | Test one hub MCP server (default static; `--live` runs `initialize` + `tools/list`; secret-safe) |
 | `wise-skill-hub security scan [--strict] [--json]` | Static heuristic risk scan of hub content (skills, agents, MCP definitions); secret-safe, offline; findings are not a security guarantee |
+| `wise-skill-hub snapshot create [label] [--json]` | Create a local snapshot of hub content (manifest + content under `~/.wise-skill-hub/snapshots/<id>/`) |
+| `wise-skill-hub snapshot list [--json]` | List local snapshots (newest first) |
+| `wise-skill-hub snapshot show <id> [--json]` | Show a snapshot manifest and summary |
+| `wise-skill-hub snapshot diff [<id>] [--json]` | Diff a snapshot (default: latest) against the current hub |
+| `wise-skill-hub snapshot verify <id> [--json]` | Verify snapshot content against its manifest (SHA-256, size, presence) |
+| `wise-skill-hub snapshot restore <id> [--apply] [--json]` | Restore the hub from a snapshot (default preview; `--apply` backs up differing files and writes) |
 | `wise-skill-hub check` | Read-only update report (GitHub API date/SHA + npm version) |
 | `wise-skill-hub sync [--dry-run]` | Hub → enabled harness synchronization (links, copy→link conversion, moves, dead-link cleanup) |
 | `wise-skill-hub apply [--update <id>] [name...]` | Applies approved updates (hub backup, skills CLI update on legacy root, configured update command with `--update <id>`, automatic sync) |
@@ -99,7 +106,7 @@ Two layers are merged; CLI flags always take precedence:
 
 Precedence: CLI flag > user config > `<hubRoot>/hub.json` > built-in defaults. `protected` is merged as a union; `updates` merge per key (user wins); `harnesses` are defined in user config and merge per field against built-in adapter defaults. `wise-skill-hub config` prints the effective result. Invalid JSON or an unsupported `lang` fails with a clear error and exit code 1 — never silently.
 
-**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, `mcp`, and `security` commands, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
+**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, `mcp`, `security`, and `snapshot` commands, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
 
 **Legacy compatibility:** when `~/.wise-skill-hub/config.json` does not exist, the CLI runs in legacy mode: hub root `~/.agents`, `claude`/`opencode`/`pi` enabled, `protected = {aso, ego-browser}`, `lang = tr`, skill updates via the skills CLI; no custom `updates` are configured by default.
 
@@ -372,6 +379,27 @@ wise-skill-hub security scan --json         # machine-readable report
 
 Findings are sorted by severity (`high` → `medium` → `low`), then `file`, `line`, and `code`, and deduplicated by `(file, line, code)`.
 
+## Hub snapshots (`snapshot`)
+
+```bash
+wise-skill-hub snapshot create "before upgrade"    # local snapshot of hub content
+wise-skill-hub snapshot list                       # newest first
+wise-skill-hub snapshot show <id>                  # manifest + summary
+wise-skill-hub snapshot diff [<id>]                # snapshot (default: latest) vs current hub
+wise-skill-hub snapshot verify <id>                # content integrity check
+wise-skill-hub snapshot restore <id>               # preview only — writes nothing
+wise-skill-hub snapshot restore <id> --apply       # back up differing files, then restore
+```
+
+- **Local-only storage:** snapshots live under `~/.wise-skill-hub/snapshots/<id>/` (`manifest.json` + `content/`), outside the hub Git repository, so the hub working tree stays clean. No network access and no processes are used. IDs are UTC timestamps `YYYYMMDD-HHMMSS` (`-2`, `-3`, … on same-second collisions) and are validated before any filesystem access, so values like `../evil` are rejected. An optional label is trimmed (max 80 characters, no control characters; empty becomes `null`).
+- **Scope and safety:** snapshots cover `skills/`, `agents/`, `mcp/`, and `setups/` recursively plus root `hub.json` and `.skill-lock.json`. Hidden (`.`) files/directories (except those two root files), symlinks/junctions, and `.git` are skipped; binary files are included byte-for-byte.
+- **Manifest:** `{ version: 1, id, createdAt, label, summary: { files, bytes, skills }, files: [{ path, size, sha256 }] }`; `files` is sorted by POSIX relative path and `sha256` is lowercase hex. Manifest paths are validated on load: only the four content roots (with no hidden segments) or the two root files are allowed; absolute paths, `..`, `.`, empty segments, `\`, and NUL are rejected (`SNAPSHOT_INVALID`).
+- **`diff`:** compares the snapshot (the latest one when `<id>` is omitted) with the current hub and reports added, removed, changed, and unchanged items.
+- **`verify`:** checks that every manifest entry exists in snapshot `content/` as a regular file with matching size and SHA-256; exits `1` when any `missing`, `size`, or `hash` problem is found.
+- **`restore`:** **preview by default** — it prints the plan and writes nothing. With `--apply`, missing files are copied back and differing files are first backed up under `~/wise-skill-hub-backup-<date>/hub/<relative path>` and then overwritten; files that exist in the hub but not in the snapshot are **never deleted**. Protected names (`skills/<protected>/...`) → `skip-protected`; symlink/junction components → `skip-symlink`; non-regular-file targets → `skip-other`. A corrupt snapshot is rejected before any write.
+- **JSON contracts (`--json` prints only JSON on stdout):** `create` → `{ id, createdAt, label, summary }`; `list` → `{ snapshots: [{ id, createdAt, label, summary }] }` (newest first); `show` → the full manifest; `diff` → `{ snapshot, summary: { added, removed, changed, unchanged }, changes: [{ path, status }] }` with `status` `added|removed|changed`; `verify` → `{ snapshot, ok, checked, problems: [{ path, reason }] }` with `reason` `missing|size|hash`; `restore` → `{ snapshot, applied, backupDir, summary: { restore, overwrite, skipProtected, skipSymlink, skipOther, unchanged, failed }, changes: [{ path, action }], failures }` with `action` `restore|overwrite|skip-protected|skip-symlink|skip-other` (`backupDir` is `null` unless `--apply` wrote at least one backup).
+- **Exit codes:** `0` on success; `1` on errors (`SNAPSHOT_NOT_FOUND`, `SNAPSHOT_INVALID`, `SNAPSHOT_CORRUPT`, invalid id/label), on `verify` problems, on restore write failures, on unknown subcommands or missing `<id>`, and on `diff` when no snapshots exist. `restore` preview exits `0`.
+
 ## Web catalog (`site` / `serve`)
 
 ```bash
@@ -475,7 +503,7 @@ npm test   # node --test — root wise-skill-hub.test.js + test/*.test.js
 - **M1** complete: config layers, multi-harness adapters, Git hub root, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
 - **M2** complete: setup schema/sources, `setup list/show/install/publish`, agent (Markdown + Codex TOML) and MCP (JSON merge) installation, `scan`, `init` default setups.
 - **M2.5** complete: static/local web catalog (`site` / `serve`).
-- **Quality layer** started: static hub health check (`doctor`), MCP health (`mcp list|doctor|test`), `harnesses --json`, and static security scan (`security scan`).
+- **Quality layer** started: static hub health check (`doctor`), MCP health (`mcp list|doctor|test`), `harnesses --json`, static security scan (`security scan`), and local hub snapshots with diff, verify, and safe restore (`snapshot`).
 - **M3** planned: central registry/portal (catalog API, authentication/roles, web-based publishing).
 - MCP writes are supported on JSON-config harnesses (`claude`, `cursor`); other harnesses report `harness-mcp-unsupported`. No Codex TOML MCP writer yet.
 - In a company hub, skill updates are performed with `hub pull`; `apply` skips the skills CLI step.
