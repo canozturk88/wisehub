@@ -107,13 +107,25 @@ function resolveExecutable(command, { env = process.env, platform = process.plat
   return null;
 }
 
+function stripLeadingUserinfo(value) {
+  const slash = value.indexOf('/');
+  const at = value.indexOf('@');
+  if (at !== -1 && (slash === -1 || at < slash)) return value.slice(at + 1);
+  return value;
+}
+
 function redactUrl(raw) {
   const s = typeof raw === 'string' ? raw : String(raw);
   try {
     const u = new URL(s);
-    return `${u.protocol}//${u.host}${u.pathname}`;
+    if (u.host) return `${u.protocol}//${u.host}${u.pathname}`;
+    return `${u.protocol}${stripLeadingUserinfo(u.pathname)}`;
   } catch {
     let out = s;
+    const scheme = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/)/.exec(out);
+    out = scheme
+      ? scheme[1] + stripLeadingUserinfo(out.slice(scheme[1].length))
+      : stripLeadingUserinfo(out);
     const q = out.indexOf('?');
     if (q !== -1) out = out.slice(0, q);
     const h = out.indexOf('#');
@@ -184,6 +196,16 @@ function hasOwn(obj, key) {
   return Object.prototype.hasOwnProperty.call(obj, key);
 }
 
+function hasUnresolvedPlaceholder(value, missingSet) {
+  if (typeof value !== 'string' || missingSet.size === 0) return false;
+  const re = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
+  let m;
+  while ((m = re.exec(value)) !== null) {
+    if (missingSet.has(m[1])) return true;
+  }
+  return false;
+}
+
 function inspectHubDefinition(raw, { lang, env }) {
   let server;
   try {
@@ -200,18 +222,23 @@ function inspectHubDefinition(raw, { lang, env }) {
     issues.push(issue(lang, 'warn', 'mcp.no-description'));
   }
   const expanded = expandMcpEnv(server, env);
+  const effective = expanded.server;
+  const missingSet = new Set(expanded.missing);
   if (expanded.missing.length > 0) {
     issues.push(issue(lang, 'error', 'mcp.env-missing', { vars: expanded.missing.join(', ') }));
   }
-  const transport = server.url ? 'http' : 'stdio';
+  const transport = effective.url ? 'http' : 'stdio';
   if (transport === 'stdio') {
-    if (resolveExecutable(server.command, { env }) === null) {
-      issues.push(issue(lang, 'error', 'mcp.command-not-found', { command: server.command }));
+    if (!hasUnresolvedPlaceholder(effective.command, missingSet)
+      && resolveExecutable(effective.command, { env }) === null) {
+      issues.push(issue(lang, 'error', 'mcp.command-not-found', { command: effective.command }));
     }
-  } else if (!isValidHttpUrl(server.url)) {
-    issues.push(issue(lang, 'error', 'mcp.invalid-url', { url: redactUrl(server.url) }));
-  } else if (new URL(server.url).protocol === 'http:') {
-    issues.push(issue(lang, 'warn', 'mcp.insecure-url', { url: redactUrl(server.url) }));
+  } else if (!hasUnresolvedPlaceholder(effective.url, missingSet)) {
+    if (!isValidHttpUrl(effective.url)) {
+      issues.push(issue(lang, 'error', 'mcp.invalid-url', { url: redactUrl(effective.url) }));
+    } else if (new URL(effective.url).protocol === 'http:') {
+      issues.push(issue(lang, 'warn', 'mcp.insecure-url', { url: redactUrl(effective.url) }));
+    }
   }
   return { transport, issues };
 }
@@ -228,18 +255,23 @@ function inspectHarnessEntry(name, entry, { lang, env }) {
   }
   const issues = [];
   const expanded = expandMcpEnv(entry, env);
+  const effective = expanded.server;
+  const missingSet = new Set(expanded.missing);
   if (expanded.missing.length > 0) {
     issues.push(issue(lang, 'error', 'mcp.env-missing', { vars: expanded.missing.join(', ') }));
   }
   const transport = hasUrl ? 'http' : 'stdio';
   if (transport === 'stdio') {
-    if (resolveExecutable(entry.command, { env }) === null) {
-      issues.push(issue(lang, 'error', 'mcp.command-not-found', { command: entry.command }));
+    if (!hasUnresolvedPlaceholder(effective.command, missingSet)
+      && resolveExecutable(effective.command, { env }) === null) {
+      issues.push(issue(lang, 'error', 'mcp.command-not-found', { command: effective.command }));
     }
-  } else if (!isValidHttpUrl(entry.url)) {
-    issues.push(issue(lang, 'error', 'mcp.invalid-url', { url: redactUrl(entry.url) }));
-  } else if (new URL(entry.url).protocol === 'http:') {
-    issues.push(issue(lang, 'warn', 'mcp.insecure-url', { url: redactUrl(entry.url) }));
+  } else if (!hasUnresolvedPlaceholder(effective.url, missingSet)) {
+    if (!isValidHttpUrl(effective.url)) {
+      issues.push(issue(lang, 'error', 'mcp.invalid-url', { url: redactUrl(effective.url) }));
+    } else if (new URL(effective.url).protocol === 'http:') {
+      issues.push(issue(lang, 'warn', 'mcp.insecure-url', { url: redactUrl(effective.url) }));
+    }
   }
   return { transport, issues };
 }
@@ -424,7 +456,7 @@ function cmdMcpList({ resolved = resolveConfig(), json = false, log = console.lo
     return 0;
   }
   for (const s of servers) {
-    const target = s.command || s.url || '';
+    const target = (s.transport === 'http' ? s.url : s.command) || '';
     log(t(lang, 'mcp.list.row', {
       name: s.name,
       transport: s.transport,

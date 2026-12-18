@@ -1,14 +1,25 @@
 'use strict';
-const { test } = require('node:test');
+const { test, after } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const {
   resolveExecutable, redactUrl, isValidHttpUrl, runMcpDoctor, cmdMcpList, cmdMcpDoctor, resolveConfig,
 } = require('../wise-skill-hub.js');
+const { t } = require('../src/messages.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-mcpdoc-')); }
+const cleanupDirs = [];
+function tmpdir() {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-mcpdoc-'));
+  cleanupDirs.push(d);
+  return d;
+}
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, v) { write(file, JSON.stringify(v, null, 2)); }
+after(() => {
+  for (const d of cleanupDirs) {
+    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+});
 function mkHome({ mcp = {}, setups = {}, claudeConfig = null, homeDirs = ['.claude'] } = {}) {
   const home = tmpdir();
   for (const d of homeDirs) fs.mkdirSync(path.join(home, d), { recursive: true });
@@ -41,10 +52,41 @@ test('redactUrl / isValidHttpUrl: kullanıcı+query gizlenir, şema kontrolü', 
   assert.equal(isValidHttpUrl('not a url'), false);
 });
 
+test('redactUrl: parse edilemeyen ve authority olmayan URL\'lerde userinfo sızmaz', () => {
+  const spaceUrl = 'http://user:secret@mcp example.com/mcp?token=x';
+  const schemeUrl = 'foo:secret@host/mcp';
+  assert.equal(redactUrl(spaceUrl), 'http://mcp example.com/mcp');
+  assert.equal(redactUrl(schemeUrl), 'foo:host/mcp');
+  for (const input of [spaceUrl, schemeUrl]) {
+    const out = redactUrl(input);
+    assert.ok(!out.includes('secret'), `${input} -> ${out}`);
+  }
+});
+
+test('runMcpDoctor: invalid-url issue mesajı userinfo/secret sızdırmaz', () => {
+  const r = mkHome({
+    mcp: {
+      spaceHost: { url: 'http://user:secret@mcp example.com/mcp?token=x', description: 'Space host' },
+      weirdScheme: { url: 'foo:secret@host/mcp', description: 'Weird scheme' },
+    },
+  });
+  const res = runMcpDoctor({ resolved: r, env: { PATH: process.env.PATH || process.env.Path, PATHEXT: process.env.PATHEXT } });
+  const by = Object.fromEntries(res.servers.map(s => [s.name, s]));
+  for (const name of ['spaceHost', 'weirdScheme']) {
+    assert.equal(by[name].status, 'failed');
+    const item = by[name].issues.find(i => i.code === 'mcp.invalid-url');
+    assert.ok(item, `${name} should have mcp.invalid-url`);
+    assert.ok(!item.message.includes('secret'), item.message);
+  }
+  const serialized = JSON.stringify(res);
+  assert.ok(!serialized.includes('secret'));
+  assert.ok(!serialized.includes('token=x'));
+});
+
 test('runMcpDoctor: hub tanımları — env-missing (secret sızmaz), command-not-found, url/insecure/description', () => {
   const r = mkHome({
     mcp: {
-      good: { command: 'node', args: ['server.js'], description: 'Good server' },
+      good: { command: 'node', args: ['server.js'], description: 'Good server', headers: { Authorization: 'Bearer super-secret-value' } },
       missingEnv: { command: 'node', env: { API_KEY: '${SECRET_TOKEN_X}' }, description: 'Needs token' },
       nocmd: { command: 'kesinlikle-yok-boyle-bir-komut-xyz', args: [], description: 'No cmd' },
       badurl: { url: 'not a url', description: 'Bad url' },
@@ -83,15 +125,30 @@ test('runMcpDoctor: harness config (claude) — healthy/failed sunucular, bozuk 
       exa: { type: 'http', url: 'https://mcp.exa.ai/mcp' },
       local: { command: 'node', args: ['x.js'], env: { TOKEN: '${MISSING_TOK}' } },
       brokenEntry: { description: 'no command or url' },
+      cmdPh: { command: '${NPX_BIN}' },
+      urlPh: { url: '${MCP_URL}/mcp' },
+      plainHttp: { type: 'http', url: 'http://mcp.example.com/mcp' },
+      badUrl: { type: 'http', url: 'not a url' },
     } },
   });
-  const env = { PATH: process.env.PATH || process.env.Path, PATHEXT: process.env.PATHEXT };
+  const env = {
+    PATH: process.env.PATH || process.env.Path,
+    PATHEXT: process.env.PATHEXT,
+    NPX_BIN: 'node',
+    MCP_URL: 'https://host',
+  };
   const res = runMcpDoctor({ resolved: r, env });
   const byName = Object.fromEntries(res.servers.map(s => [`${s.source}:${s.name}`, s]));
   assert.equal(byName['claude:exa'].status, 'healthy');
   assert.equal(byName['claude:exa'].transport, 'http');
   assert.ok(byName['claude:local'].issues.some(i => i.code === 'mcp.env-missing'));
   assert.ok(byName['claude:brokenEntry'].issues.some(i => i.code === 'harness.mcp-server-invalid'));
+  assert.equal(byName['claude:cmdPh'].status, 'healthy');
+  assert.equal(byName['claude:urlPh'].status, 'healthy');
+  assert.equal(byName['claude:plainHttp'].status, 'warning');
+  assert.ok(byName['claude:plainHttp'].issues.some(i => i.code === 'mcp.insecure-url' && i.severity === 'warn'));
+  assert.equal(byName['claude:badUrl'].status, 'failed');
+  assert.ok(byName['claude:badUrl'].issues.some(i => i.code === 'mcp.invalid-url' && i.severity === 'error'));
 
   const r2 = mkHome({ mcp: {}, claudeConfig: null });
   fs.writeFileSync(path.join(r2.paths.home, '.claude.json'), '{ bozuk');
@@ -101,34 +158,123 @@ test('runMcpDoctor: harness config (claude) — healthy/failed sunucular, bozuk 
   assert.ok(cfgEntry.issues.some(i => i.code === 'harness.mcp-config-invalid'));
 });
 
-test('cmdMcpList + cmdMcpDoctor: çıktı, JSON sözleşmesi, exit kodları, env değerleri yok', () => {
+test('runMcpDoctor: ${VAR} genişletilmiş komut/url doğrulanır; eksik placeholder yalnız env-missing', () => {
   const r = mkHome({
     mcp: {
-      a: { command: 'node', args: ['x.js'], env: { TOKEN: '${MY_TOKEN}' }, description: 'A server' },
-      b: { url: 'https://mcp.example.com/v1?k=v', description: 'B server' },
-      zbroken: { description: 'bad' },
+      envCmd: { command: '${NPX_BIN}', description: 'Expanded command' },
+      envUrl: { url: '${MCP_URL}/mcp', description: 'Expanded url' },
+      missCmd: { command: '${MISSING_BIN}', description: 'Missing bin' },
+      missUrl: { url: '${MISSING_URL}/mcp', description: 'Missing url' },
     },
-    setups: { s1: { name: 's1', description: 'S', recommendedBy: 'ali', tags: ['x'], skills: [], agents: [], mcp: ['a'] } },
+    claudeConfig: { mcpServers: {
+      envCmd: { command: '${NPX_BIN}' },
+      envUrl: { url: '${MCP_URL}/mcp' },
+      missCmd: { command: '${MISSING_BIN}' },
+      missUrl: { url: '${MISSING_URL}/mcp' },
+    } },
+  });
+  const env = {
+    PATH: process.env.PATH || process.env.Path,
+    PATHEXT: process.env.PATHEXT,
+    NPX_BIN: 'node',
+    MCP_URL: 'https://host',
+  };
+  const res = runMcpDoctor({ resolved: r, env });
+  const by = Object.fromEntries(res.servers.map(s => [`${s.source}:${s.name}`, s]));
+
+  assert.equal(by['hub:envCmd'].status, 'healthy');
+  assert.equal(by['hub:envUrl'].status, 'healthy');
+  assert.equal(by['claude:envCmd'].status, 'healthy');
+  assert.equal(by['claude:envUrl'].status, 'healthy');
+
+  for (const key of ['hub:missCmd', 'hub:missUrl', 'claude:missCmd', 'claude:missUrl']) {
+    const s = by[key];
+    assert.equal(s.status, 'failed', key);
+    assert.equal(s.issues.length, 1, `${key}: expected only env-missing, got ${JSON.stringify(s.issues)}`);
+    assert.equal(s.issues[0].code, 'mcp.env-missing');
+    assert.equal(s.issues[0].severity, 'error');
+    assert.ok(!s.issues.some(i => i.code === 'mcp.command-not-found' || i.code === 'mcp.invalid-url'));
+  }
+});
+
+test('cmdMcpList + cmdMcpDoctor: çıktı, JSON sözleşmesi, exit kodları, env değerleri yok', () => {
+  const hadMyToken = Object.prototype.hasOwnProperty.call(process.env, 'MY_TOKEN');
+  const prevMyToken = process.env.MY_TOKEN;
+  delete process.env.MY_TOKEN;
+  try {
+    const r = mkHome({
+      mcp: {
+        a: { command: 'node', args: ['x.js'], env: { TOKEN: '${MY_TOKEN}' }, description: 'A server' },
+        b: { url: 'https://mcp.example.com/v1?k=v', description: 'B server' },
+        zbroken: { description: 'bad' },
+      },
+      setups: { s1: { name: 's1', description: 'S', recommendedBy: 'ali', tags: ['x'], skills: [], agents: [], mcp: ['a'] } },
+    });
+    const out = [];
+    assert.equal(cmdMcpList({ resolved: r, log: (...x) => out.push(x.join(' ')) }), 0);
+    const text = out.join('\n');
+    assert.ok(text.includes('a') && text.includes('MY_TOKEN') && text.includes('s1'));
+    assert.ok(!text.includes('${MY_TOKEN}'), 'env değeri/placeholder değil ad görünür');
+    const j = [];
+    assert.equal(cmdMcpList({ resolved: r, json: true, log: (...x) => j.push(x.join(' ')) }), 0);
+    const parsed = JSON.parse(j.join('\n'));
+    assert.deepEqual(parsed.servers.map(s => s.name), ['a', 'b']);
+    assert.equal(parsed.servers[0].transport, 'stdio');
+    assert.deepEqual(parsed.servers[0].envVars, ['MY_TOKEN']);
+    assert.deepEqual(parsed.servers[0].referencedBy, ['s1']);
+    assert.equal(parsed.servers[1].url, 'https://mcp.example.com/v1');
+    // doctor exit 1: a (missing MY_TOKEN) ve zbroken (geçersiz tanım) failed
+    const d = [];
+    assert.equal(cmdMcpDoctor({ resolved: r, json: true, log: (...x) => d.push(x.join(' ')) }), 1);
+    const rep = JSON.parse(d.join('\n'));
+    assert.equal(rep.summary.failed, 2);
+    assert.equal(rep.summary.servers, 3);
+    const empty = mkHome({ mcp: {} });
+    assert.equal(cmdMcpDoctor({ resolved: empty, json: false, log: () => {} }), 0);
+  } finally {
+    if (hadMyToken) process.env.MY_TOKEN = prevMyToken;
+    else delete process.env.MY_TOKEN;
+  }
+});
+
+test('cmdMcpList: boş hub listEmpty; http satırı url hedefini kullanır', () => {
+  const empty = mkHome({ mcp: {} });
+  const emptyOut = [];
+  assert.equal(cmdMcpList({ resolved: empty, log: (...x) => emptyOut.push(x.join(' ')) }), 0);
+  assert.deepEqual(emptyOut, [t('en', 'mcp.listEmpty')]);
+
+  const r = mkHome({
+    mcp: {
+      dual: { url: 'https://mcp.example.com/v2?token=x', command: 'node', description: 'Dual' },
+    },
   });
   const out = [];
   assert.equal(cmdMcpList({ resolved: r, log: (...x) => out.push(x.join(' ')) }), 0);
   const text = out.join('\n');
-  assert.ok(text.includes('a') && text.includes('MY_TOKEN') && text.includes('s1'));
-  assert.ok(!text.includes('${MY_TOKEN}'), 'env değeri/placeholder değil ad görünür');
-  const j = [];
-  assert.equal(cmdMcpList({ resolved: r, json: true, log: (...x) => j.push(x.join(' ')) }), 0);
-  const parsed = JSON.parse(j.join('\n'));
-  assert.deepEqual(parsed.servers.map(s => s.name), ['a', 'b']);
-  assert.equal(parsed.servers[0].transport, 'stdio');
-  assert.deepEqual(parsed.servers[0].envVars, ['MY_TOKEN']);
-  assert.deepEqual(parsed.servers[0].referencedBy, ['s1']);
-  assert.equal(parsed.servers[1].url, 'https://mcp.example.com/v1');
-  // doctor exit 1: a (missing MY_TOKEN) ve zbroken (geçersiz tanım) failed
-  const d = [];
-  assert.equal(cmdMcpDoctor({ resolved: r, json: true, log: (...x) => d.push(x.join(' ')) }), 1);
-  const rep = JSON.parse(d.join('\n'));
-  assert.equal(rep.summary.failed, 2);
-  assert.equal(rep.summary.servers, 3);
-  const empty = mkHome({ mcp: {} });
-  assert.equal(cmdMcpDoctor({ resolved: empty, json: false, log: () => {} }), 0);
+  assert.ok(text.includes('dual [http] https://mcp.example.com/v2'));
+  assert.ok(!text.includes('node'), text);
+  assert.ok(!text.includes('token=x'), text);
+});
+
+test('cmdMcpDoctor: insan çıktısı durum (büyük harf), [code] ve özet içerir', () => {
+  const r = mkHome({
+    mcp: {
+      healthyOne: { command: 'node', description: 'Healthy one' },
+      warnOne: { url: 'http://mcp.example.com/mcp', description: 'Warn one' },
+      badOne: { url: 'not a url', description: 'Bad one' },
+    },
+  });
+  const lines = [];
+  assert.equal(cmdMcpDoctor({ resolved: r, json: false, log: (...x) => lines.push(x.join(' ')) }), 1);
+  const text = lines.join('\n');
+  assert.ok(text.includes('HEALTHY'), text);
+  assert.ok(text.includes('WARNING'), text);
+  assert.ok(text.includes('FAILED'), text);
+  assert.ok(text.includes('[mcp.insecure-url]'), text);
+  assert.ok(text.includes('[mcp.invalid-url]'), text);
+  assert.ok(text.includes('✗ [mcp.invalid-url]'));
+  assert.ok(text.includes(t('en', 'mcp.doctorHeader', { servers: 3 })), text);
+  assert.ok(text.includes(t('en', 'mcp.doctorSummary', {
+    healthy: 1, warning: 1, failed: 1, servers: 3,
+  })), text);
 });
