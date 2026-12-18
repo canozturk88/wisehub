@@ -7,6 +7,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const transfer = require('./src/transfer.js');
+const config = require('./src/config.js');
 
 const HOME = os.homedir();
 const P = {
@@ -481,7 +482,11 @@ async function main(argv) {
 module.exports = { HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD, scanDir, dirHash, isEmptyDir, makeLink, planSync,
   executePlan, readLock, collectState, defaultBackupDir, cmdReport, cmdSync,
   repoFromUrl, checkUpstream, parseBmadManifest, parseBmodToml, checkBmad, cmdCheck, cmdApply,
-  cmdExportHub: transfer.cmdExportHub, cmdImportHub: transfer.cmdImportHub, main };
+  cmdExportHub: transfer.cmdExportHub, cmdImportHub: transfer.cmdImportHub,
+  expandHome: config.expandHome, loadJsonFile: config.loadJsonFile, configPaths: config.configPaths,
+  mergeConfig: config.mergeConfig, resolveConfig: config.resolveConfig, legacyResolved: config.legacyResolved,
+  isLegacyHubRoot: config.isLegacyHubRoot, legacyPaths: config.legacyPaths,
+  LEGACY_PROTECTED: config.LEGACY_PROTECTED, LEGACY_UPDATES: config.LEGACY_UPDATES, main };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then(code => { process.exitCode = code ?? 0; });
