@@ -4,9 +4,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { resolveConfig, loadJsonFile } = require('./config.js');
 const { resolveHarnesses } = require('./harnesses.js');
-const { dirHash } = require('./sync.js');
 const { parseAgentMarkdown } = require('./agents.js');
 const { stripMcpDef } = require('./mcp.js');
 const { readSetupFile } = require('./setups.js');
@@ -184,6 +184,57 @@ function collectSkillFiles(dir, base = '', out = []) {
   return out;
 }
 
+// Doktor-yerel görünür dosya hash'i: gizli ('.') öğeler ve symlink'ler okunmaz;
+// relative POSIX yol + içerik hash'lenir. sync.js dirHash davranışı değişmez.
+function visibleFilesHash(dir) {
+  const h = crypto.createHash('sha256');
+  let failed = false;
+  const walk = (d, base) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      failed = true;
+      return;
+    }
+    entries.sort(byName);
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      if (entry.isSymbolicLink()) continue;
+      const rel = base ? `${base}/${entry.name}` : entry.name;
+      const full = path.join(d, entry.name);
+      if (entry.isDirectory()) {
+        walk(full, rel);
+        if (failed) return;
+      } else if (entry.isFile()) {
+        try {
+          h.update(rel);
+          h.update('\0');
+          h.update(fs.readFileSync(full));
+          h.update('\0');
+        } catch {
+          failed = true;
+          return;
+        }
+      }
+    }
+  };
+  walk(dir, '');
+  if (failed) return null;
+  return h.digest('hex').slice(0, 12);
+}
+
+// Markdown link hedefini ayıklar: <...> sarmalını boşluklardan önce çözer, opsiyonel başlığı atar.
+function parseMarkdownDestination(raw) {
+  const inside = String(raw || '').trim();
+  if (inside.startsWith('<')) {
+    const end = inside.indexOf('>');
+    if (end > 0) return inside.slice(1, end).trim();
+  }
+  const ws = inside.search(/\s/);
+  return ws === -1 ? inside : inside.slice(0, ws);
+}
+
 // SKILL.md gövdesindeki kırık relative link/görsel ve kod-yolu referanslarını döndürür.
 function collectBrokenReferences(skillDir, body) {
   const broken = [];
@@ -196,11 +247,14 @@ function collectBrokenReferences(skillDir, body) {
     target = target.replace(/\\/g, '/').trim();
     if (target === '') return;
     if (/^(?:https?:\/\/|mailto:|#)/i.test(target)) return;
-    if (target.startsWith('/') || /^[A-Za-z]:\//.test(target)) return;
-    if (SKIP_TARGET_CHARS.test(target)) return;
-    if (seen.has(target)) return;
-    seen.add(target);
-    const resolved = path.resolve(skillDir, target);
+    // Dosya sistemi kontrolü için #fragment ve ?query atılır; mesajda orijinal hedef kalır.
+    const fsTarget = target.replace(/[?#].*$/, '');
+    if (fsTarget === '') return;
+    if (fsTarget.startsWith('/') || /^[A-Za-z]:\//.test(fsTarget)) return;
+    if (SKIP_TARGET_CHARS.test(fsTarget)) return;
+    if (seen.has(fsTarget)) return;
+    seen.add(fsTarget);
+    const resolved = path.resolve(skillDir, fsTarget);
     const rel = path.relative(skillDir, resolved);
     if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return;
     if (!fs.existsSync(resolved)) broken.push(target);
@@ -209,9 +263,7 @@ function collectBrokenReferences(skillDir, body) {
   const mdRe = /!?\[[^\]]*\]\(([^)]+)\)/g;
   let match;
   while ((match = mdRe.exec(body)) !== null) {
-    const inside = match[1].trim();
-    const ws = inside.search(/\s/);
-    consider(ws === -1 ? inside : inside.slice(0, ws));
+    consider(parseMarkdownDestination(match[1]));
   }
   const codeRe = /`([^`\n]+)`/g;
   while ((match = codeRe.exec(body)) !== null) {
@@ -252,6 +304,7 @@ function runDoctor({ resolved = resolveConfig() } = {}) {
   // --- Skills ---
   const skillDirs = listDirs(paths.skillsDir);
   const skillNames = new Set(skillDirs.map((e) => e.name));
+  const duplicateCandidates = [];
 
   for (const entry of skillDirs) {
     const dirName = entry.name;
@@ -268,6 +321,7 @@ function runDoctor({ resolved = resolveConfig() } = {}) {
       push('error', 'skill.missing-skill-md', 'skill', dirName, { name: dirName });
       continue;
     }
+    duplicateCandidates.push(dirName);
 
     let text = '';
     try {
@@ -314,15 +368,15 @@ function runDoctor({ resolved = resolveConfig() } = {}) {
     }
   }
 
-  // --- Duplicate skills (dirHash) ---
+  // --- Duplicate skills (doctor-yerel görünür dosya hash'i) ---
   const hashGroups = new Map();
-  for (const entry of skillDirs) {
-    const skillDir = path.join(paths.skillsDir, entry.name);
+  for (const name of duplicateCandidates) {
+    const skillDir = path.join(paths.skillsDir, name);
     let hash = null;
-    try { hash = dirHash(skillDir); } catch { hash = null; }
+    try { hash = visibleFilesHash(skillDir); } catch { hash = null; }
     if (!hash) continue;
     if (!hashGroups.has(hash)) hashGroups.set(hash, []);
-    hashGroups.get(hash).push(entry.name);
+    hashGroups.get(hash).push(name);
   }
   for (const names of hashGroups.values()) {
     if (names.length < 2) continue;
@@ -466,7 +520,7 @@ function cmdDoctor({ resolved = resolveConfig(), strict = false, json = false, l
   } else {
     const paths = (resolved && resolved.paths) || {};
     log(t(lang, 'doctor.header', {
-      hub: paths.hubRoot,
+      hub: paths.hubRoot || (resolved && resolved.config && resolved.config.hub && resolved.config.hub.root) || '-',
       skills: summary.skills,
       agents: summary.agents,
       mcp: summary.mcp,

@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { parseSkillFrontmatter, runDoctor, resolveConfig, t } = require('../wise-skill-hub.js');
+const { parseSkillFrontmatter, runDoctor, resolveConfig } = require('../wise-skill-hub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-doctor-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -131,4 +131,165 @@ test('runDoctor: harness uyarıları (boş/kısmi hub) + scoring/grad sınırlar
   // name-mismatch warn + missing-description warn + missing-recommended-by warn + unused info = 3 warn + 1 info → 100-9-1=90
   assert.equal(r2.summary.warnings, 3); assert.equal(r2.summary.infos, 1);
   assert.equal(r2.score, 90); assert.equal(r2.grade, 'A');
+});
+
+test('runDoctor: skill.missing-name — description var ama name yok (error)', () => {
+  const r = mkHub({
+    'skills/noname/SKILL.md': '---\ndescription: Has description\n---\n\nBody\n',
+  });
+  const res = runDoctor({ resolved: r });
+  const missing = res.issues.filter((i) => i.code === 'skill.missing-name' && i.name === 'noname');
+  assert.equal(missing.length, 1);
+  assert.equal(missing[0].severity, 'error');
+  assert.equal(missing[0].scope, 'skill');
+});
+
+test('runDoctor: .env/gizli öğeler hiç okunmaz (readFileSync gözetimi)', () => {
+  const r = mkHub({
+    'skills/alpha/SKILL.md': skillMd('alpha'),
+    'skills/alpha/.env': 'SECRET=alpha',
+    'skills/alpha/.hidden/secret.txt': 'hidden',
+    'skills/beta/SKILL.md': skillMd('beta'),
+    'skills/beta/.env': 'SECRET=beta',
+  });
+  const orig = fs.readFileSync;
+  const reads = [];
+  fs.readFileSync = function (file, ...args) {
+    reads.push(String(file));
+    return orig.call(this, file, ...args);
+  };
+  let res;
+  try {
+    res = runDoctor({ resolved: r });
+  } finally {
+    fs.readFileSync = orig;
+  }
+  assert.ok(res);
+  const segments = (p) => String(p).split(/[\\/]+/);
+  assert.ok(reads.some((p) => p.endsWith('SKILL.md')), 'gözetim SKILL.md okumalarını gördü');
+  assert.ok(reads.every((p) => !segments(p).includes('.env')), `hiçbir .env okunmamalı: ${reads.join(', ')}`);
+  assert.ok(reads.every((p) => !segments(p).includes('.hidden')), `gizli dizin okunmamalı: ${reads.join(', ')}`);
+});
+
+test('runDoctor: yalnız gizli dosyalarda farklı iki skill duplicate sayılır', () => {
+  const r = mkHub({
+    'skills/dup-a/SKILL.md': skillMd('dup', 'Same'),
+    'skills/dup-a/.env': 'A=1',
+    'skills/dup-a/.DS_Store': 'mac-a',
+    'skills/dup-a/.cache/data.bin': 'cache-a',
+    'skills/dup-b/SKILL.md': skillMd('dup', 'Same'),
+    'skills/dup-b/.env': 'B=2',
+    'skills/dup-b/.DS_Store': 'mac-b',
+    'skills/dup-b/.cache/data.bin': 'cache-b',
+  });
+  const res = runDoctor({ resolved: r });
+  const dups = res.issues.filter((i) => i.code === 'skill.duplicate');
+  assert.deepEqual(dups.map((i) => i.name).sort(), ['dup-a', 'dup-b']);
+});
+
+test('runDoctor: SKILL.md içermeyen veya symlink SKILL.md olan klasörler duplicate gruplanmaz', () => {
+  const r = mkHub({
+    'skills/no-md-a/notes.txt': 'same',
+    'skills/no-md-b/notes.txt': 'same',
+  });
+  const company = path.dirname(r.paths.skillsDir);
+  const home = path.dirname(company);
+  const shared = path.join(home, 'shared-skill.md');
+  write(shared, skillMd('shared', 'Shared'));
+  for (const name of ['sym-a', 'sym-b']) {
+    fs.mkdirSync(path.join(r.paths.skillsDir, name), { recursive: true });
+    fs.symlinkSync(shared, path.join(r.paths.skillsDir, name, 'SKILL.md'), 'file');
+  }
+  const res = runDoctor({ resolved: r });
+  assert.ok(!res.issues.some((i) => i.code === 'skill.duplicate'), 'duplicate olmamalı');
+  assert.ok(!res.issues.some((i) => i.code === 'skill.missing-skill-md' && (i.name === 'sym-a' || i.name === 'sym-b')));
+  assert.ok(res.issues.some((i) => i.code === 'skill.missing-skill-md' && i.name === 'no-md-a'));
+  assert.ok(res.issues.some((i) => i.code === 'skill.missing-skill-md' && i.name === 'no-md-b'));
+});
+
+test('runDoctor: broken-reference — #fragment, ?query ve angle-bracket hedefleri', () => {
+  const r = mkHub({
+    'skills/links/SKILL.md': skillMd('links', 'Links', [
+      '',
+      '[frag](references/api.md#usage)',
+      '[query](references/api.md?raw=1)',
+      '[both](references/api.md?raw=1#usage)',
+      '[missing-frag](references/nope.md#section)',
+      '[missing-query](references/nopeq.md?raw=1)',
+      '[angle ok](<references/my file.md>)',
+      '[angle title](<references/my file.md> "Title")',
+      '[angle missing](<references/missing file.md>)',
+      '[dup-frag](references/dup.md#one) [dup-frag2](references/dup.md#two)',
+      '',
+    ].join('\n')),
+    'skills/links/references/api.md': '# API',
+    'skills/links/references/my file.md': 'content',
+  });
+  const res = runDoctor({ resolved: r });
+  const broken = res.issues.filter((i) => i.code === 'skill.broken-reference' && i.name === 'links');
+  const messages = broken.map((i) => i.message);
+  assert.ok(!messages.some((m) => m.includes('references/api.md')), 'mevcut dosya fragment/query ile kırık sayılmamalı');
+  assert.ok(!messages.some((m) => m.includes('references/my file.md')), 'angle-bracket mevcut dosya kırık sayılmamalı');
+  assert.equal(broken.length, 4, messages.join('\n'));
+  assert.ok(messages.some((m) => m.includes('references/nope.md#section')));
+  assert.ok(messages.some((m) => m.includes('references/nopeq.md?raw=1')));
+  assert.ok(messages.some((m) => m.includes('references/missing file.md')));
+  const dups = messages.filter((m) => m.includes('references/dup.md'));
+  assert.equal(dups.length, 1, 'fragment-stripped hedef tekilleştirilir');
+  assert.ok(dups[0].includes('references/dup.md#one'), 'orijinal hedef mesajda kalır');
+});
+
+test('runDoctor: grade sınırları — A/B/C/D/F', () => {
+  const missingSkillHub = (count) => {
+    const files = {};
+    for (let i = 1; i <= count; i++) files[`skills/err-${i}/.keep`] = '';
+    return mkHub(files);
+  };
+  // A: 1 error → 90
+  const a = runDoctor({ resolved: missingSkillHub(1) });
+  assert.equal(a.score, 90); assert.equal(a.grade, 'A');
+
+  // B: 81 (1 error + 3 warn) ve 80 (2 error, alt sınır)
+  const bMid = runDoctor({ resolved: mkHub({
+    'skills/err/.keep': '',
+    'skills/mismatch/SKILL.md': skillMd('other'),
+    'setups/w.json': JSON.stringify(setup('w', { description: '', recommendedBy: null })),
+  }) });
+  assert.equal(bMid.summary.errors, 1); assert.equal(bMid.summary.warnings, 3);
+  assert.equal(bMid.score, 81); assert.equal(bMid.grade, 'B');
+  const bLow = runDoctor({ resolved: missingSkillHub(2) });
+  assert.equal(bLow.score, 80); assert.equal(bLow.grade, 'B');
+
+  // C: 79 (7 warn) ve 70 (3 error, alt sınır)
+  const cHigh = runDoctor({ resolved: mkHub({
+    'skills/mismatch/SKILL.md': skillMd('other'),
+    'setups/w1.json': JSON.stringify(setup('w1', { description: '', recommendedBy: null, tags: [] })),
+    'setups/w2.json': JSON.stringify(setup('w2', { description: '', recommendedBy: null, tags: [] })),
+  }) });
+  assert.equal(cHigh.summary.warnings, 7); assert.equal(cHigh.score, 79); assert.equal(cHigh.grade, 'C');
+  const cLow = runDoctor({ resolved: missingSkillHub(3) });
+  assert.equal(cLow.score, 70); assert.equal(cLow.grade, 'C');
+
+  // D: 69 (1 error + 7 warn) ve 60 (4 error, alt sınır)
+  const dHigh = runDoctor({ resolved: mkHub({
+    'skills/err/.keep': '',
+    'skills/mismatch/SKILL.md': skillMd('other'),
+    'setups/w1.json': JSON.stringify(setup('w1', { description: '', recommendedBy: null, tags: [] })),
+    'setups/w2.json': JSON.stringify(setup('w2', { description: '', recommendedBy: null, tags: [] })),
+  }) });
+  assert.equal(dHigh.summary.errors, 1); assert.equal(dHigh.summary.warnings, 7);
+  assert.equal(dHigh.score, 69); assert.equal(dHigh.grade, 'D');
+  const dLow = runDoctor({ resolved: missingSkillHub(4) });
+  assert.equal(dLow.score, 60); assert.equal(dLow.grade, 'D');
+
+  // F: 59 (4 error + 1 info) ve 50 (5 error)
+  const fHigh = runDoctor({ resolved: mkHub({
+    'skills/err-1/.keep': '', 'skills/err-2/.keep': '', 'skills/err-3/.keep': '', 'skills/err-4/.keep': '',
+    'skills/ok/SKILL.md': skillMd('ok'),
+    'skills/ok/unused.txt': 'x',
+  }) });
+  assert.equal(fHigh.summary.errors, 4); assert.equal(fHigh.summary.infos, 1);
+  assert.equal(fHigh.score, 59); assert.equal(fHigh.grade, 'F');
+  const f = runDoctor({ resolved: missingSkillHub(5) });
+  assert.equal(f.score, 50); assert.equal(f.grade, 'F');
 });

@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { spawnSync } = require('node:child_process');
-const { parseCliArgs, resolveConfig } = require('../wise-skill-hub.js');
+const { parseCliArgs, resolveConfig, cmdDoctor, t } = require('../wise-skill-hub.js');
 
 const BIN = path.join(__dirname, '..', 'wise-skill-hub.js');
 
@@ -213,4 +213,58 @@ test('CLI doctor: temiz hub --json sözleşmesi; --strict warning exit kodu; har
   const homeTr = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-doctor-tr-'));
   const helpTr = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env: { ...process.env, HOME: homeTr, USERPROFILE: homeTr } });
   assert.ok(helpTr.stdout.includes('doctor'));
+});
+
+test('CLI doctor: hatalı hub insan ve --json modunda exit 1; JSON geçerli ve errors >= 1', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-doctor-err-'));
+  const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: path.join(home, 'company') }, lang: 'en' });
+  fs.mkdirSync(path.join(home, 'company', 'skills', 'broken'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'company', 'skills', 'broken', 'notes.txt'), 'x');
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const human = spawnSync(process.execPath, [BIN, 'doctor'], { encoding: 'utf8', env });
+  assert.equal(human.status, 1, human.stderr || human.stdout);
+  assert.ok(human.stdout.includes('[skill.missing-skill-md]'));
+  const json = spawnSync(process.execPath, [BIN, 'doctor', '--json'], { encoding: 'utf8', env });
+  assert.equal(json.status, 1, json.stderr || json.stdout);
+  const parsed = JSON.parse(json.stdout);
+  assert.ok(parsed.summary.errors >= 1);
+  assert.ok(parsed.issues.some((i) => i.code === 'skill.missing-skill-md' && i.name === 'broken'));
+});
+
+test('cmdDoctor insan çıktısı: en başlık/sağlık/[code]; tr yerelleştirilmiş', () => {
+  const mkResolved = (lang) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-doc-human-'));
+    fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+    const company = path.join(home, 'company');
+    fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: company }, lang }));
+    const skillDir = path.join(company, 'skills', 'broken');
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.writeFileSync(path.join(skillDir, 'notes.txt'), 'x');
+    return resolveConfig({ homeDir: home });
+  };
+
+  const enResolved = mkResolved('en');
+  const enLogs = [];
+  const enCode = cmdDoctor({ resolved: enResolved, log: (line) => enLogs.push(String(line)) });
+  assert.equal(enCode, 1);
+  const enOut = enLogs.join('\n');
+  assert.ok(enOut.includes(t('en', 'doctor.header', {
+    hub: enResolved.paths.hubRoot, skills: 1, agents: 0, mcp: 0, setups: 0,
+  })), enOut);
+  assert.ok(enOut.includes('Doctor:'));
+  assert.ok(enOut.includes('[skill.missing-skill-md]'));
+  assert.ok(enOut.includes('Health: 90/100 (A)'), enOut);
+
+  const trResolved = mkResolved('tr');
+  const trLogs = [];
+  const trCode = cmdDoctor({ resolved: trResolved, log: (line) => trLogs.push(String(line)) });
+  assert.equal(trCode, 1);
+  const trOut = trLogs.join('\n');
+  assert.ok(trOut.includes('Doktor:'), trOut);
+  assert.ok(trOut.includes('[skill.missing-skill-md]'), trOut);
+  assert.ok(trOut.includes(t('tr', 'doctor.health', { score: 90, grade: 'A', errors: 1, warnings: 0, infos: 0 })), trOut);
+  assert.ok(!trOut.includes('Health:'), trOut);
 });
