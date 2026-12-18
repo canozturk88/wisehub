@@ -35,11 +35,14 @@ test('isValidName / normalizeTags: geçerli adlar, normalize + tekilleştirme, h
 test('validateSetup: varsayılanlar, normalizasyon ve EINVALID yolları', () => {
   const min = validateSetup({ name: 'mini' });
   assert.deepEqual(min, { name: 'mini', description: '', recommendedBy: null, tags: [], skills: [], agents: [], mcp: [] });
+  const explicitNull = validateSetup({ name: 'mini', recommendedBy: null });
+  assert.equal(explicitNull.recommendedBy, null);
   const v = validateSetup(mkSetup('frontend', { expectedName: 'frontend' }));
   assert.deepEqual(v.tags, ['postgres', 'sql']);
   for (const bad of [
     { name: '../evil' }, { name: 'ok', skills: 'x' }, { name: 'ok', skills: ['a/b'] },
     { name: 'ok', tags: [''] }, { name: 'ok', mcp: ['../x'] }, { name: 'ok', description: 5 },
+    { name: 'ok', recommendedBy: 5 },
   ]) {
     assert.throws(() => validateSetup(bad), (e) => e.code === 'EINVALID', JSON.stringify(bad));
   }
@@ -144,4 +147,67 @@ test('cmdSetupPublish: doğrular, kopyalar; farklıysa yedekler; aynıysa dokunm
   // geçersiz dosya → 1, yazma yok
   const bad = path.join(srcDir, 'bad.json'); writeJson(bad, { name: '../evil' });
   assert.equal(cmdSetupPublish({ file: bad, resolved: r, log: () => {}, err: () => {} }), 1);
+});
+
+test('refreshSources: ilk clone öncesi sourcesDir oluşturulur', () => {
+  const home = tmpdir();
+  const r = resolvedWith(home, { hub: { root: path.join(home, 'company') }, setupSources: [
+    { name: 'fresh', url: 'https://x/fresh.git' },
+  ] });
+  assert.ok(!fs.existsSync(r.paths.sourcesDir));
+  let parentExistedAtCall = false;
+  let cloneCalled = false;
+  const fakeGit = (args) => {
+    if (args[0] === 'clone') {
+      cloneCalled = true;
+      parentExistedAtCall = fs.existsSync(r.paths.sourcesDir);
+    }
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  const res = refreshSources({ config: r.config, paths: r.paths, gitImpl: fakeGit });
+  assert.equal(res.ok, true);
+  assert.equal(res.results[0].ok, true);
+  assert.equal(cloneCalled, true);
+  assert.equal(parentExistedAtCall, true, 'clone çağrıldığında kaynak kök dizini var olmalı');
+});
+
+test('invalid-source: metin olmayan kaynak adı ? olarak normalize edilir', () => {
+  const home = tmpdir();
+  const r = resolvedWith(home, { hub: { root: path.join(home, 'company') }, setupSources: [
+    { name: 42, url: 'https://x/a.git' },
+    { url: 'https://x/b.git' },
+  ] });
+  const res = refreshSources({ config: r.config, paths: r.paths, gitImpl: () => ({ status: 0, stdout: '', stderr: '' }) });
+  assert.equal(res.results.length, 2);
+  assert.equal(res.results[0].name, '?');
+  assert.equal(res.results[0].error, 'invalid-source');
+  assert.equal(res.results[1].name, '?');
+  assert.equal(res.results[1].error, 'invalid-source');
+  const { warnings } = loadCatalog({ config: r.config, paths: r.paths });
+  const invalid = warnings.filter(w => w.code === 'invalid-source');
+  assert.equal(invalid.length, 2);
+  assert.deepEqual(invalid.map(w => w.source), ['?', '?']);
+});
+
+test('cmdSetupPublish: recommendedBy olmadan yayınlanan minimal setup katalogda okunur; tekrar yayın yedek üretmez', () => {
+  const home = tmpdir();
+  const r = resolvedWith(home, { hub: { root: path.join(home, 'company') } });
+  const srcDir = tmpdir();
+  const file = path.join(srcDir, 'minimal.json');
+  writeJson(file, { name: 'minimal', description: 'd' });
+  const errors = [];
+  assert.equal(cmdSetupPublish({ file, resolved: r, log: () => {}, err: (...a) => errors.push(a.join(' ')) }), 0);
+  assert.deepEqual(errors, []);
+  const target = path.join(r.paths.setupsDir, 'minimal.json');
+  const written = JSON.parse(fs.readFileSync(target, 'utf8'));
+  assert.equal(written.recommendedBy, null);
+  const { setups, warnings } = loadCatalog({ config: r.config, paths: r.paths });
+  assert.deepEqual(setups.map(s => `${s.source}:${s.setup.name}`), ['hub:minimal']);
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(setups[0].setup, {
+    name: 'minimal', description: 'd', recommendedBy: null, tags: [], skills: [], agents: [], mcp: [],
+  });
+  // aynı içerikle ikinci publish → yedek yok
+  assert.equal(cmdSetupPublish({ file, resolved: r, log: () => {} }), 0);
+  assert.ok(!fs.existsSync(path.join(r.paths.backupDir, 'hub', 'setups', 'minimal.json')));
 });

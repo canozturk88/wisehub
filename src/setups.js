@@ -62,7 +62,7 @@ function validateSetup(obj, { expectedName = null } = {}) {
     description = obj.description;
   }
   let recommendedBy = null;
-  if (obj.recommendedBy !== undefined) {
+  if (obj.recommendedBy != null) {
     if (typeof obj.recommendedBy !== 'string') throw invalidError('Setup "recommendedBy" alanı metin olmalı');
     recommendedBy = obj.recommendedBy;
   }
@@ -115,20 +115,27 @@ function isValidSource(src) {
     && src.url.trim().length > 0;
 }
 
+function invalidSourceName(src) {
+  return isPlainObject(src) && typeof src.name === 'string' && src.name ? src.name : '?';
+}
+
 // setupSources'u sırayla klonla (önbellek yoksa) veya pull et (varsa).
 function refreshSources({ config, paths, gitImpl } = {}) {
   const sources = config && Array.isArray(config.setupSources) ? config.setupSources : [];
   const results = [];
   for (const src of sources) {
     if (!isValidSource(src)) {
-      const name = src && typeof src === 'object' && src.name ? src.name : '?';
-      results.push({ name, ok: false, status: null, error: 'invalid-source' });
+      results.push({ name: invalidSourceName(src), ok: false, status: null, error: 'invalid-source' });
       continue;
     }
     const dir = sourceCacheDir(paths, src.name);
-    const r = fs.existsSync(dir)
-      ? gitPull(dir, { gitImpl })
-      : gitClone(src.url, dir, { branch: src.branch || null, gitImpl });
+    let r;
+    if (fs.existsSync(dir)) {
+      r = gitPull(dir, { gitImpl });
+    } else {
+      fs.mkdirSync(paths.sourcesDir, { recursive: true });
+      r = gitClone(src.url, dir, { branch: src.branch || null, gitImpl });
+    }
     results.push({
       name: src.name,
       ok: r.ok,
@@ -180,7 +187,7 @@ function loadCatalog({ config, paths } = {}) {
   const sources = config && Array.isArray(config.setupSources) ? config.setupSources : [];
   for (const src of sources) {
     if (!isValidSource(src)) {
-      warnings.push({ code: 'invalid-source', source: (src && typeof src === 'object' && src.name) || '?' });
+      warnings.push({ code: 'invalid-source', source: invalidSourceName(src) });
       continue;
     }
     const sourceDir = sourceCacheDir(paths, src.name);
