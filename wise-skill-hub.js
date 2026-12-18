@@ -21,6 +21,7 @@ const serveMod = require('./src/serve.js');
 const doctorMod = require('./src/doctor.js');
 const mcpDoctor = require('./src/mcp-doctor.js');
 const mcpProbe = require('./src/mcp-probe.js');
+const security = require('./src/security.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -364,6 +365,9 @@ module.exports = {
   cmdMcpList: mcpDoctor.cmdMcpList, cmdMcpDoctor: mcpDoctor.cmdMcpDoctor,
   cmdMcpTest: mcpDoctor.cmdMcpTest,
   probeMcpServer: mcpProbe.probeMcpServer,
+  // Security modülü
+  SECURITY_PATTERNS: security.SECURITY_PATTERNS,
+  scanSecurity: security.scanSecurity, cmdSecurityScan: security.cmdSecurityScan,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI
