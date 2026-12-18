@@ -27,6 +27,7 @@ const depsMod = require('./src/deps.js');
 const versionMod = require('./src/version.js');
 const profilesMod = require('./src/profiles.js');
 const evalMod = require('./src/eval.js');
+const registryMod = require('./src/registry.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -121,8 +122,10 @@ Usage:
   wise-skill-hub profile match [dir] [--json]  Match a project's detected tags against profiles
   wise-skill-hub profile create <name> [dir] [--apply] [--json]  Capture a project profile (preview; --apply writes)
   wise-skill-hub eval [skill...] [--min-score <n>] [--json]  Static skill quality evaluation (rubric score/grade)
+  wise-skill-hub registry index [--json]  Print the machine-readable registry catalog (read-only)
+  wise-skill-hub registry serve [--port <port>]  Serve the catalog portal + registry API on localhost (default port 4180)
 
-Note: registry/portal is coming in M3.`;
+Note: the registry API is read-only; publishing and approval happen through Git hub pull requests.`;
 
 const HELP_TR = `wise-skill-hub — hub → ajan skill senkronu + güncelleme kontrolü
 
@@ -165,8 +168,10 @@ Kullanım:
   wise-skill-hub profile match [dizin] [--json]  Projenin algılanan etiketlerini profillerle eşleştirir
   wise-skill-hub profile create <ad> [dizin] [--apply] [--json]  Projeden profil yakalar (önizleme; --apply yazar)
   wise-skill-hub eval [skill...] [--min-score <n>] [--json]  Statik skill kalite değerlendirmesi (rubrik skor/not)
+  wise-skill-hub registry index [--json]  Makine-okunur registry kataloğunu yazdırır (salt-okunur)
+  wise-skill-hub registry serve [--port <port>]  Katalog portalını + registry API'sini localhost'ta açar (varsayılan port 4180)
 
-Not: registry/portal M3'te gelecek.`;
+Not: registry API'si salt-okunurdur; yayınlama ve onay Git hub pull request'leriyle yapılır.`;
 
 const HELP = HELP_EN;
 
@@ -183,7 +188,7 @@ function uiLang() {
 const RESOLVED_COMMANDS = new Set([
   'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
   'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp', 'security', 'snapshot',
-  'version', 'deps', 'profile', 'eval',
+  'version', 'deps', 'profile', 'eval', 'registry',
 ]);
 
 async function main(argv = []) {
@@ -419,6 +424,18 @@ async function main(argv = []) {
         const minScore = flags['min-score'] === undefined || flags['min-score'] === false ? null : flags['min-score'];
         return await evalMod.cmdEval({ skillNames: rest, resolved, json: !!flags.json, minScore });
       }
+      case 'registry': {
+        const sub = rest[0];
+        if (sub === 'index') {
+          return await registryMod.cmdRegistryIndex({ resolved, json: !!flags.json });
+        }
+        if (sub === 'serve') {
+          const rawPort = flags.port === undefined || flags.port === false ? 4180 : flags.port;
+          return await registryMod.cmdRegistryServe({ port: rawPort, resolved });
+        }
+        usage('wise-skill-hub registry <index|serve> ...');
+        return 1;
+      }
       default:
         return 1;
     }
@@ -553,6 +570,13 @@ module.exports = {
   gradeFor: evalMod.gradeFor,
   parseMinScore: evalMod.parseMinScore,
   cmdEval: evalMod.cmdEval,
+  // Registry modülü
+  REGISTRY_SCHEMA_VERSION: registryMod.REGISTRY_SCHEMA_VERSION,
+  REGISTRY_ITEM_TYPES: registryMod.ITEM_TYPES,
+  buildRegistry: registryMod.buildRegistry,
+  createRegistryServer: registryMod.createRegistryServer,
+  cmdRegistryIndex: registryMod.cmdRegistryIndex,
+  cmdRegistryServe: registryMod.cmdRegistryServe,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI

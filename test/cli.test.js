@@ -694,3 +694,25 @@ More detail to ensure the body is comfortably longer than three hundred characte
   const help = run('--help');
   assert.ok(help.stdout.includes('eval [skill...]'));
 });
+
+test('CLI registry: index --json, bilinmeyen alt komut, help', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-reg-'));
+  const hub = path.join(home, 'hub');
+  const writeFile = (rel, c) => { const f = path.join(hub, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
+  fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: hub }, lang: 'en' }));
+  writeFile('skills/alpha/SKILL.md', '---\nname: alpha\ndescription: Alpha\n---\nBody\n');
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env });
+
+  const idx = run('registry', 'index', '--json');
+  assert.equal(idx.status, 0, idx.stderr);
+  const parsed = JSON.parse(idx.stdout);
+  assert.equal(parsed.schemaVersion, 1);
+  assert.equal(parsed.counts.skills, 1);
+  assert.equal(parsed.items.skills[0].name, 'alpha');
+
+  assert.equal(run('registry', 'nope').status, 1);
+  const help = run('--help');
+  assert.ok(help.stdout.includes('registry serve'));
+});

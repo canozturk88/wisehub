@@ -239,6 +239,10 @@ const MESSAGES = {
     'eval.noSkills': 'No skills found in hub.',
     'eval.notFound': 'Skill not found in hub: {name}',
     'eval.invalidMinScore': 'Invalid --min-score value: {value} (expected an integer between 0 and 100).',
+    'registry.header': 'Registry (schema v{schemaVersion}) — {skills} skill(s), {agents} agent(s), {mcp} MCP, {setups} setup(s), {profiles} profile(s)',
+    'registry.generated': 'Generated: {date}',
+    'registry.listening': 'Registry serving at {url} (localhost only, read-only).',
+    'registry.failed': 'Registry server failed: {message}',
   },
   tr: {
     'init.configExists': 'Config zaten mevcut: {path}; üzerine yazılmadı.',
@@ -476,6 +480,10 @@ const MESSAGES = {
     'eval.noSkills': 'Hub\'da skill bulunamadı.',
     'eval.notFound': 'Skill hub\'da bulunamadı: {name}',
     'eval.invalidMinScore': 'Geçersiz --min-score değeri: {value} (0-100 arası tam sayı bekleniyor).',
+    'registry.header': 'Registry (şema v{schemaVersion}) — {skills} skill, {agents} agent, {mcp} MCP, {setups} setup, {profiles} profil',
+    'registry.generated': 'Oluşturulma: {date}',
+    'registry.listening': 'Registry şu adreste açık: {url} (yalnız localhost, salt-okunur).',
+    'registry.failed': 'Registry sunucusu başarısız: {message}',
   },
 };
 
