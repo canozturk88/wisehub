@@ -14,6 +14,7 @@ const initMod = require('./src/init.js');
 const setups = require('./src/setups.js');
 const agents = require('./src/agents.js');
 const mcp = require('./src/mcp.js');
+const setupInstall = require('./src/setup-install.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -213,6 +214,10 @@ module.exports = {
   SERVER_FIELDS: mcp.SERVER_FIELDS, stripMcpDef: mcp.stripMcpDef,
   expandMcpEnv: mcp.expandMcpEnv, mergeMcpServer: mcp.mergeMcpServer,
   readMcpConfig: mcp.readMcpConfig,
+  // Setup install modülü
+  FAILURE_KINDS: setupInstall.FAILURE_KINDS, loadSetupPlan: setupInstall.loadSetupPlan,
+  buildInstallPlan: setupInstall.buildInstallPlan, applyInstallPlan: setupInstall.applyInstallPlan,
+  cmdSetupShow: setupInstall.cmdSetupShow, cmdSetupInstall: setupInstall.cmdSetupInstall,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI
