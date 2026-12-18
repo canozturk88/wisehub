@@ -240,6 +240,8 @@ Sample output:
 Detected: postgres, sql
 Recommended setups:
   postgres [hub] — matched: postgres, sql (score: 2) — by: ali
+    skills: pgbot
+    mcp: pgbot
     install: wise-skill-hub setup install postgres
 ```
 

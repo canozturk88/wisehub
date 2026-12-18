@@ -57,7 +57,10 @@ test('buildRecommendations + cmdScan --json sözleşmesi ve sıralama', () => {
   assert.deepEqual(keys, ['agents', 'description', 'matchedTags', 'mcp', 'name', 'recommendedBy', 'score', 'skills', 'source']);
   const textOut = [];
   assert.equal(cmdScan({ projectDir: proj, resolved: r, log: (...a) => textOut.push(a.join(' ')) }), 0);
-  assert.ok(textOut.join('\n').includes('postgres') && textOut.join('\n').includes('setup install'));
+  const scanText = textOut.join('\n');
+  assert.ok(scanText.includes('postgres') && scanText.includes('setup install'));
+  assert.ok(scanText.includes('skills: pgbot'), 'öneride kurulacak skill görünür');
+  assert.ok(scanText.includes('mcp: pgbot'), 'öneride kurulacak MCP görünür');
 });
 
 test('cmdScan: önbelleksiz kaynak ağa çıkmaz, boş proje 0 döner', () => {

@@ -240,6 +240,8 @@ wise-skill-hub scan --json          # makine okunur çıktı
 Tespit edilen: postgres, sql
 Önerilen setup'lar:
   postgres [hub] — eşleşen: postgres, sql (skor: 2) — öneren: ali
+    skill: pgbot
+    mcp: pgbot
     kur: wise-skill-hub setup install postgres
 ```
 

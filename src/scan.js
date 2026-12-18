@@ -200,6 +200,9 @@ function cmdScan({ projectDir = '.', json = false, resolved = resolveConfig(), l
         score: rec.score,
         recommendedBy: rec.recommendedBy || '-',
       }));
+      if (rec.skills.length) log(t(lang, 'scan.skillsLine', { items: rec.skills.join(', ') }));
+      if (rec.agents.length) log(t(lang, 'scan.agentsLine', { items: rec.agents.join(', ') }));
+      if (rec.mcp.length) log(t(lang, 'scan.mcpLine', { items: rec.mcp.join(', ') }));
       log(t(lang, 'scan.install', { name: rec.name }));
     }
   }
