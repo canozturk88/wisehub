@@ -25,6 +25,7 @@ const security = require('./src/security.js');
 const snapshotMod = require('./src/snapshot.js');
 const depsMod = require('./src/deps.js');
 const versionMod = require('./src/version.js');
+const profilesMod = require('./src/profiles.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -114,6 +115,10 @@ Usage:
   wise-skill-hub deps list [--json]      List skill dependency declarations (deps.json)
   wise-skill-hub deps check [--strict] [--json]  Check hub refs, cycles, PATH commands and env names (--strict fails on warnings)
   wise-skill-hub deps tree <skill> [--json]  Show transitive dependencies for a skill
+  wise-skill-hub profile list [--json]     List project profiles (profiles/*.json)
+  wise-skill-hub profile show <name> [--json]  Show a project profile and missing hub references
+  wise-skill-hub profile match [dir] [--json]  Match a project's detected tags against profiles
+  wise-skill-hub profile create <name> [dir] [--apply] [--json]  Capture a project profile (preview; --apply writes)
 
 Note: registry/portal is coming in M3.`;
 
@@ -153,6 +158,10 @@ Kullanım:
   wise-skill-hub deps list [--json]      Skill bağımlılık bildirimlerini listeler (deps.json)
   wise-skill-hub deps check [--strict] [--json]  Hub başvurularını, döngüleri, PATH komutlarını ve env adlarını denetler (--strict uyarılarda da başarısız olur)
   wise-skill-hub deps tree <skill> [--json]  Bir skill'in geçişli bağımlılıklarını gösterir
+  wise-skill-hub profile list [--json]     Proje profillerini listeler (profiles/*.json)
+  wise-skill-hub profile show <ad> [--json]  Proje profilini ve eksik hub referanslarını gösterir
+  wise-skill-hub profile match [dizin] [--json]  Projenin algılanan etiketlerini profillerle eşleştirir
+  wise-skill-hub profile create <ad> [dizin] [--apply] [--json]  Projeden profil yakalar (önizleme; --apply yazar)
 
 Not: registry/portal M3'te gelecek.`;
 
@@ -171,7 +180,7 @@ function uiLang() {
 const RESOLVED_COMMANDS = new Set([
   'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
   'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp', 'security', 'snapshot',
-  'version', 'deps',
+  'version', 'deps', 'profile',
 ]);
 
 async function main(argv = []) {
@@ -372,6 +381,37 @@ async function main(argv = []) {
         usage('wise-skill-hub deps <list|check|tree> ...');
         return 1;
       }
+      case 'profile': {
+        const sub = rest[0];
+        if (sub === 'list') {
+          return await profilesMod.cmdProfileList({ resolved, json: !!flags.json });
+        }
+        if (sub === 'show') {
+          if (!rest[1]) {
+            usage('wise-skill-hub profile show <name> [--json]');
+            return 1;
+          }
+          return await profilesMod.cmdProfileShow({ name: rest[1], resolved, json: !!flags.json });
+        }
+        if (sub === 'match') {
+          return await profilesMod.cmdProfileMatch({ projectDir: rest[1] || '.', resolved, json: !!flags.json });
+        }
+        if (sub === 'create') {
+          if (!rest[1]) {
+            usage('wise-skill-hub profile create <name> [dir] [--apply] [--json]');
+            return 1;
+          }
+          return await profilesMod.cmdProfileCreate({
+            name: rest[1],
+            projectDir: rest[2] || '.',
+            apply: !!flags.apply,
+            resolved,
+            json: !!flags.json,
+          });
+        }
+        usage('wise-skill-hub profile <list|show|match|create> ...');
+        return 1;
+      }
       default:
         return 1;
     }
@@ -488,6 +528,17 @@ module.exports = {
   compareSemver: versionMod.compareSemver,
   getVersionInfo: versionMod.getVersionInfo,
   cmdVersion: versionMod.cmdVersion,
+  // Profiles modülü
+  PROFILE_VERSION: profilesMod.PROFILE_VERSION,
+  PROFILE_FIELDS: profilesMod.PROFILE_FIELDS,
+  validateProfile: profilesMod.validateProfile,
+  collectProfiles: profilesMod.collectProfiles,
+  missingReferences: profilesMod.missingReferences,
+  matchProfiles: profilesMod.matchProfiles,
+  cmdProfileList: profilesMod.cmdProfileList,
+  cmdProfileShow: profilesMod.cmdProfileShow,
+  cmdProfileMatch: profilesMod.cmdProfileMatch,
+  cmdProfileCreate: profilesMod.cmdProfileCreate,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI

@@ -44,6 +44,7 @@ const os = require('os');
  * @property {string} agentsDir
  * @property {string} mcpDir
  * @property {string} setupsDir
+ * @property {string} profilesDir
  * @property {string} hubConfigFile
  * @property {string} userConfigPath
  * @property {string} backupDir
@@ -106,6 +107,7 @@ function configPaths({ homeDir = os.homedir(), hubRoot, userConfigPath, date = n
     agentsDir: path.join(hubRoot, 'agents'),
     mcpDir: path.join(hubRoot, 'mcp'),
     setupsDir: path.join(hubRoot, 'setups'),
+    profilesDir: path.join(hubRoot, 'profiles'),
     hubConfigFile: path.join(hubRoot, 'hub.json'),
     userConfigPath: userConfigPath || path.join(home, '.wise-skill-hub', 'config.json'),
     backupDir: path.join(home, `wise-skill-hub-backup-${day}`),

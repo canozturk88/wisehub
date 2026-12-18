@@ -601,3 +601,46 @@ test('CLI version + deps: version --json, deps list/check/tree, --strict, exit k
   fs.writeFileSync(path.join(hub, 'hub.json'), JSON.stringify({ minCliVersion: '99.0.0' }));
   assert.equal(run('version').status, 1);
 });
+
+test('CLI profile: create --apply, list/show/match --json, usage/help', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-prof-'));
+  const hub = path.join(home, 'hub');
+  const writeFile = (file, c) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof c === 'string' ? c : JSON.stringify(c, null, 2)); };
+  fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: hub }, lang: 'en' }));
+  writeFile(path.join(hub, 'setups', 'web.json'), { name: 'web', description: 'Web setup', recommendedBy: 'ali', tags: ['react', 'node'], skills: [], agents: [], mcp: [] });
+  const project = path.join(home, 'proj');
+  writeFile(path.join(project, 'package.json'), { dependencies: { react: '^18' } });
+  writeFile(path.join(project, 'tsconfig.json'), '{}');
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env });
+
+  const created = run('profile', 'create', 'web-front', project, '--apply', '--json');
+  assert.equal(created.status, 0, created.stderr);
+  const createdJson = JSON.parse(created.stdout);
+  assert.equal(createdJson.applied, true);
+  assert.equal(createdJson.file, 'profiles/web-front.json');
+  assert.deepEqual(createdJson.profile.setups, ['web']);
+
+  const list = run('profile', 'list', '--json');
+  assert.equal(list.status, 0, list.stderr);
+  assert.equal(JSON.parse(list.stdout).profiles[0].profile.name, 'web-front');
+
+  const show = run('profile', 'show', 'web-front', '--json');
+  assert.equal(show.status, 0, show.stderr);
+  const shown = JSON.parse(show.stdout);
+  assert.equal(shown.profile.name, 'web-front');
+  assert.deepEqual(shown.missing, { setups: [], skills: [], agents: [], mcp: [] });
+
+  const match = run('profile', 'match', project, '--json');
+  assert.equal(match.status, 0, match.stderr);
+  const matched = JSON.parse(match.stdout);
+  assert.equal(matched.matches[0].name, 'web-front');
+  assert.equal(matched.matches[0].score, 3);
+
+  assert.equal(run('profile', 'show').status, 1);
+  assert.equal(run('profile', 'create').status, 1);
+  assert.equal(run('profile', 'nope').status, 1);
+  const help = run('--help');
+  assert.ok(help.stdout.includes('profile match'));
+});
