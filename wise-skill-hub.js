@@ -10,84 +10,188 @@ const harnesses = require('./src/harnesses.js');
 const sync = require('./src/sync.js');
 const updates = require('./src/updates.js');
 const git = require('./src/git.js');
-const messages = require('./src/messages.js');
 const initMod = require('./src/init.js');
+const messages = require('./src/messages.js');
 
+// --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
 const HOME = os.homedir();
+const LEGACY_PATHS = config.legacyPaths(HOME);
 const P = {
-  hub: path.join(HOME, '.agents', 'skills'),
-  lockFile: path.join(HOME, '.agents', '.skill-lock.json'),
-  bmadManifest: path.join(HOME, '_bmad', '_config', 'manifest.yaml'),
-  bmadV7Marker: path.join(HOME, '.agents', 'skills', 'bmod-core-tools', 'bmod.toml'),
+  hub: LEGACY_PATHS.skillsDir,
+  lockFile: LEGACY_PATHS.lockFile,
+  bmadManifest: LEGACY_PATHS.bmadManifest,
+  bmadV7Marker: LEGACY_PATHS.bmadV7Marker,
 };
 const AGENTS = [
   { name: 'claude', dir: path.join(HOME, '.claude', 'skills') },
   { name: 'opencode', dir: path.join(HOME, '.config', 'opencode', 'skills') },
   { name: 'pi', dir: path.join(HOME, '.pi', 'agent', 'skills') },
 ];
-// @latest pin: kullanıcı kararı — 7.x'e geçiş (2026-12-11)
-const BMAD_UPDATE_CMD = 'npx bmad-method@latest install';
+const PROTECTED = new Set(config.LEGACY_PROTECTED);
+const BMAD_UPDATE_CMD = config.LEGACY_UPDATES.bmad.cmd;
 
-// Sync modülü export'ları (Task 4: src/sync.js'e taşındı; geriye uyumlu re-export)
-const {
-  PROTECTED, scanDir, dirHash, isEmptyDir, makeLink, isLinkTarget, planSync,
-  executePlan, readLock, defaultBackupDir, collectState, cmdReport, cmdSync,
-} = sync;
+const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md']);
 
-// Updates modülü export'ları (Task 5: src/updates.js'e taşındı; geriye uyumlu re-export)
-const {
-  repoFromUrl, checkUpstream, parseBmadManifest, parseBmodToml, checkBmad,
-  checkUpdate, shellSplit, cmdCheck, cmdApply,
-} = updates;
-
-// --- Task 6: export-hub / import-hub src/transfer.js'e taşındı (Task 1: modül ayrımı) ---
+/**
+ * Komut sonrası argümanları ayrıştırır.
+ * @param {string[]} args
+ * @returns {{ flags: Record<string, string|boolean>, rest: string[] }}
+ */
+function parseCliArgs(args = []) {
+  const flags = {};
+  const rest = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (typeof a === 'string' && a.startsWith('--') && a.length > 2) {
+      const eq = a.indexOf('=');
+      if (eq !== -1) {
+        flags[a.slice(2, eq)] = a.slice(eq + 1);
+        continue;
+      }
+      const key = a.slice(2);
+      if (VALUE_FLAGS.has(key) && i + 1 < args.length) {
+        flags[key] = args[++i];
+      } else {
+        flags[key] = true;
+      }
+    } else {
+      rest.push(a);
+    }
+  }
+  return { flags, rest };
+}
 
 const HELP = `wise-skill-hub — hub → ajan skill senkronu + güncelleme kontrolü
 
 Kullanım:
+  wise-skill-hub init [<hub-url>] [--dir <dizin>] [--harnesses a,b] [--lang tr|en] [--yes]
+                                         Kurulum: şirket hub'ı klonla veya kişisel hub'ı sahiplen
   wise-skill-hub report [--md <dosya>]   Envanter matrix'i + drift/öksüz/kırık bulguları
   wise-skill-hub check                   Upstream güncelleme raporu (salt-rapor, GitHub API + npm)
   wise-skill-hub apply [--bmad] [isim...] Onaylanan güncellemeleri uygula + senkronla
-  wise-skill-hub sync [--dry-run]        Hub→3 ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
+  wise-skill-hub sync [--dry-run]        Hub→ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
   wise-skill-hub export-hub [dosya]      Hub + lock'u tar.gz olarak dışa aktar (default: ~/wise-skill-hub-export-<tarih>.tar.gz)
-  wise-skill-hub import-hub <dosya> [--apply]  Archive'dan hub'ı karşılaştırmalı kur (default salt-rapor; --apply yedekleyip yazar)`;
+  wise-skill-hub import-hub <dosya> [--apply]  Archive'dan hub'ı karşılaştırmalı kur (default salt-rapor; --apply yedekleyip yazar)
+  wise-skill-hub harnesses               Harness tablosu (6 yerleşik + custom; etkin/tespit edildi)
+  wise-skill-hub config                  Etkin config'i JSON olarak yaz
+  wise-skill-hub hub pull [--no-sync]    Şirket hub'ını git pull ile güncelle (+ senkron)
 
-async function main(argv) {
+Not: setup ve scan komutları M2'de gelecek.`;
+
+const RESOLVED_COMMANDS = new Set([
+  'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
+  'harnesses', 'config', 'hub',
+]);
+
+async function main(argv = []) {
   const cmd = argv[0];
-  const flags = {};
-  const rest = [];
-  for (const a of argv.slice(1)) { if (a.startsWith('--')) flags[a.slice(2)] = true; else rest.push(a); }
+  const { flags, rest } = parseCliArgs(argv.slice(1));
+
+  if (cmd === undefined || cmd === 'help' || cmd === '-h' || cmd === '--help') {
+    console.log(HELP);
+    return 0;
+  }
+
+  // init kendi config çözümlemesini/doğrulamasını yapar; resolveConfig önceden çağrılmaz.
+  if (cmd === 'init') {
+    return initMod.cmdInit({
+      hubUrl: rest[0] || null,
+      dir: flags.dir || null,
+      harnesses: flags.harnesses
+        ? String(flags.harnesses).split(',').map(s => s.trim()).filter(Boolean)
+        : null,
+      lang: flags.lang || null,
+      yes: !!flags.yes,
+    });
+  }
+
+  if (!RESOLVED_COMMANDS.has(cmd)) {
+    console.error(`Bilinmeyen komut: ${cmd}\n\n${HELP}`);
+    return 1;
+  }
+
+  let resolved;
+  try {
+    resolved = config.resolveConfig();
+  } catch (e) {
+    console.error(e.message);
+    return 1;
+  }
+
   switch (cmd) {
-    case 'report': return cmdReport({ mdPath: rest.length ? rest[0] : null });
-    case 'sync': return cmdSync({ dryRun: !!flags['dry-run'] });
-    case 'check': return cmdCheck();
-    case 'apply': return cmdApply(rest, flags);
-    case 'export-hub': return transfer.cmdExportHub({ out: rest[0] });
+    case 'report':
+      return sync.cmdReport({ mdPath: flags.md || rest[0] || null, resolved });
+    case 'sync':
+      return sync.cmdSync({ dryRun: !!flags['dry-run'], resolved });
+    case 'check':
+      return updates.cmdCheck({ resolved });
+    case 'apply':
+      return updates.cmdApply(rest, flags, { resolved });
+    case 'export-hub':
+      return transfer.cmdExportHub({
+        out: rest[0],
+        hubDir: resolved.paths.skillsDir,
+        lockFile: resolved.paths.lockFile,
+      });
     case 'import-hub':
-      if (!rest[0]) { console.error('Kullanım: wise-skill-hub import-hub <dosya> [--apply]'); return 1; }
-      return transfer.cmdImportHub(rest[0], { apply: !!flags.apply });
-    case undefined: case '-h': case '--help': case 'help':
-      console.log(HELP); return 0;
+      return transfer.cmdImportHub(rest[0], {
+        apply: !!flags.apply,
+        hubDir: resolved.paths.skillsDir,
+        lockFile: resolved.paths.lockFile,
+        protectedNames: new Set(resolved.config.protected),
+        syncImpl: () => sync.cmdSync({ resolved }),
+      });
+    case 'harnesses':
+      return initMod.cmdHarnesses({ resolved });
+    case 'config':
+      return initMod.cmdConfig({ resolved });
+    case 'hub':
+      if (rest[0] === 'pull') {
+        return git.cmdHubPull({ resolved, noSync: !!flags['no-sync'] });
+      }
+      console.error('Kullanım: wise-skill-hub hub pull [--no-sync]');
+      return 1;
     default:
-      console.error(`Bilinmeyen komut: ${cmd}\n\n${HELP}`); return 1;
+      return 1;
   }
 }
 
-module.exports = { HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD, scanDir, dirHash, isEmptyDir, makeLink, isLinkTarget, planSync,
-  executePlan, readLock, collectState, defaultBackupDir, cmdReport, cmdSync,
-  repoFromUrl, checkUpstream, parseBmadManifest, parseBmodToml, checkBmad, shellSplit, checkUpdate, cmdCheck, cmdApply,
+module.exports = {
+  // Geriye uyumlu sabitler
+  HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD,
+  // Sync modülü
+  scanDir: sync.scanDir, dirHash: sync.dirHash, isEmptyDir: sync.isEmptyDir,
+  makeLink: sync.makeLink, isLinkTarget: sync.isLinkTarget, planSync: sync.planSync,
+  executePlan: sync.executePlan, readLock: sync.readLock, defaultBackupDir: sync.defaultBackupDir,
+  collectState: sync.collectState, cmdReport: sync.cmdReport, cmdSync: sync.cmdSync,
+  // Updates modülü
+  repoFromUrl: updates.repoFromUrl, checkUpstream: updates.checkUpstream,
+  parseBmadManifest: updates.parseBmadManifest, parseBmodToml: updates.parseBmodToml,
+  checkBmad: updates.checkBmad, shellSplit: updates.shellSplit,
+  checkUpdate: updates.checkUpdate, cmdCheck: updates.cmdCheck, cmdApply: updates.cmdApply,
+  // Transfer modülü
   cmdExportHub: transfer.cmdExportHub, cmdImportHub: transfer.cmdImportHub,
-  expandHome: config.expandHome, loadJsonFile: config.loadJsonFile, configPaths: config.configPaths,
-  mergeConfig: config.mergeConfig, resolveConfig: config.resolveConfig, legacyResolved: config.legacyResolved,
+  // Config modülü
+  expandHome: config.expandHome, loadJsonFile: config.loadJsonFile,
+  configPaths: config.configPaths, mergeConfig: config.mergeConfig,
+  resolveConfig: config.resolveConfig, legacyResolved: config.legacyResolved,
   isLegacyHubRoot: config.isLegacyHubRoot, legacyPaths: config.legacyPaths,
   LEGACY_PROTECTED: config.LEGACY_PROTECTED, LEGACY_UPDATES: config.LEGACY_UPDATES,
-  BUILTIN_HARNESSES: harnesses.BUILTIN_HARNESSES, resolveHarnesses: harnesses.resolveHarnesses,
+  // Harness modülü
+  BUILTIN_HARNESSES: harnesses.BUILTIN_HARNESSES,
+  resolveHarnesses: harnesses.resolveHarnesses,
   harnessAgents: harnesses.harnessAgents,
-  defaultGitImpl: git.defaultGitImpl, gitClone: git.gitClone, gitPull: git.gitPull, cmdHubPull: git.cmdHubPull,
-  MESSAGES: messages.MESSAGES, t: messages.t,
+  // Git modülü
+  defaultGitImpl: git.defaultGitImpl, gitClone: git.gitClone, gitPull: git.gitPull,
+  cmdHubPull: git.cmdHubPull,
+  // Init modülü
   buildInitConfig: initMod.buildInitConfig, buildHarnessOverrides: initMod.buildHarnessOverrides,
   cmdInit: initMod.cmdInit, cmdHarnesses: initMod.cmdHarnesses, cmdConfig: initMod.cmdConfig,
-  main };
+  // Mesajlar
+  MESSAGES: messages.MESSAGES, t: messages.t,
+  // CLI
+  parseCliArgs, HELP, main,
+};
 
 if (require.main === module) {
   main(process.argv.slice(2)).then(code => { process.exitCode = code ?? 0; });
