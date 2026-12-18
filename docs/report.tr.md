@@ -1,0 +1,167 @@
+# wise-skill-hub — Proje Raporu
+
+**Sürüm:** 0.1.0 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 18, sıfır npm bağımlılığı
+
+## Yönetici özeti
+
+wise-skill-hub, AI kodlama ortamlarını ekip ölçeğinde yönetmek için geliştirilmiş bir komut satırı aracıdır. Skill'leri, agent tanımlarını, MCP sunucu yapılandırmalarını ve önerilen "setup" paketlerini tek bir Git tabanlı hub deposunda merkezileştirir; ardından bunları geliştiricilerin kullandığı kodlama harness'larına dağıtır: Claude Code, opencode, pi, Codex, Cursor, GitHub Copilot veya özel harness'lar.
+
+Şirketler ve yazılım departmanları için tasarlanmıştır: AI araçları için tek bir şirket içi doğruluk kaynağı oluşturur. Yeni bir geliştirici yalnızca bir depo adresi alır, tek komut çalıştırır ve şirketin önerdiği ortamı makinesine kurar. Güncellemeler Git üzerinden akar (`hub pull`), öneriler incelenebilir ve sürümlenebilir; her kurulum önizlenir, yedeklenir ve geri alınabilir.
+
+## Çözdüğü problem
+
+AI kodlama asistanlarının skill ve araç ekosistemi parçalıdır:
+
+- Her harness skill, agent ve MCP yapılandırmalarını farklı dizinlerde ve farklı biçimlerde saklar.
+- Geliştiriciler makineler arasında (ör. Mac ve Windows) birbirinden sapan kişisel kopyalar tutar.
+- Ekiplerin önerilen skill, agent ve MCP sunucularını paylaşacağı, incelenebilir bir dağıtım yolu yoktur.
+- Elle kurulum hataya açıktır: mevcut yapılandırmaların ezilmesi, symlink'lerin bozulması veya özelleştirmelerin kaybolması.
+
+wise-skill-hub bunu hub merkezli bir model, adaptör tabanlı harness desteği ve güvenlik öncelikli komut tasarımıyla çözer.
+
+## Neler yapıyor?
+
+### 1. Tek hub, çoklu harness
+
+- Hub bir dizindir (kişisel/legacy `~/.agents/skills` veya `~/.wise-skill-hub/hub` altına klonlanan şirket hub'ı).
+- Skill'ler her etkin harness'a bağlanır: Windows'ta junction (yönetici izni gerekmez), macOS/Linux'ta symlink; bağlantı kurulamazsa kopyalama.
+- Yerleşik harness adaptörleri: `claude`, `opencode`, `pi`, `codex`, `cursor`, `copilot`; özel harness'lar kendi dizinleriyle yapılandırılabilir.
+- `sync` görünürlüğü zorlar: eksik linkleri oluşturur, özdeş kopyaları linke çevirir, hub dışındaki kopyaları hub'a taşır, ölü linkleri temizler ve drift'i üzerine yazmadan raporlar.
+
+### 2. Güncelleme kontrolü ve kontrollü güncelleme
+
+- `check`, güncelliği geçmiş skill'leri (lockfile ile GitHub commit tarihi/SHA karşılaştırması) ve yapılandırılmış sürümlü araçları (ör. npm üzerinden BMAD Method) salt-okunur raporlar.
+- `apply`, hub'ı yedekler, legacy hub kökünde skills CLI güncellemesini çalıştırır (şirket hub'ında atlar), tanımlı güncelleme komutlarını çalıştırır ve yeniden senkronlar.
+- `hub pull`, şirket hub'ını `git pull --ff-only` ile günceller ve senkronlar.
+- `report`, envanter matrisi (skill × harness) ile drift, öksüz, kırık link ve hub'sız skill bulgularını yazdırır.
+
+### 3. Katmanlı yapılandırma ve güvenli varsayılanlar
+
+- İki katman: kullanıcı config'i (`~/.wise-skill-hub/config.json`) ve şirket hub config'i (`<hubRoot>/hub.json`); CLI bayrakları her zaman önceliklidir.
+- Skalar alanlar override eder; `protected` birleşimdir; `updates` anahtar bazında birleşir; `setupSources` tekilleştirilir; `defaultSetups` hub'dan gelir.
+- Legacy mod: kullanıcı config'i yoksa davranış geriye uyumludur (kişisel hub `~/.agents`, üç eski ajan etkin, Türkçe mesajlar).
+- Geçersiz JSON veya desteklenmeyen `lang` sessizce yok sayılmaz — net hata ve çıkış kodu 1.
+
+### 4. Tek komutla şirket kurulumu (onboarding)
+
+```bash
+npx -y github:canozturk88/wise-skill-hub init <hub-url>
+```
+
+- Şirket hub'ını klonlar, kullanıcı config'ini yazar, kurulu harness'ları tespit eder, senkron planını önizler ve onay sonrası uygular (otomasyon için `--yes`).
+- Mevcut kişisel hub (`~/.agents`) değiştirilmez; mevcut config'in üzerine yazılmaz.
+- `hub.json` içindeki `defaultSetups` önizlenir ve onay sonrası kurulur.
+- `--dir`, `--harnesses a,b`, `--lang tr|en` desteklenir.
+
+### 5. Tavsiye katmanı: setup'lar
+
+Setup, skill + agent + MCP sunucularından oluşan adlandırılmış bir tavsiye paketidir:
+
+```json
+{
+  "name": "postgres",
+  "description": "Postgres geliştirme için pgbot MCP + skill",
+  "recommendedBy": "ali",
+  "tags": ["postgres", "sql"],
+  "skills": ["pgbot"],
+  "agents": [],
+  "mcp": ["pgbot"]
+}
+```
+
+Komutlar: `setup list [--refresh] [--source]`, `setup show`, `setup install [--apply]`, `setup publish`.
+
+- **Varsayılan önizleme:** `setup install` `--apply` olmadan hiçbir şey yazmaz.
+- **Skill kurulumu:** eksik öğeler hub'a kopyalanır; aynı içerikli öğeler atlanır; farklı hub öğeleri yedeklenip üzerine yazılır; korunan isimlere ve yerel symlink'lere dokunulmaz.
+- **Agent kurulumu:** kanonik Markdown tanımları Claude/opencode tarzı agent dizinlerine kopyalanır; Codex agent'ları TOML'a dönüştürülür.
+- **MCP kurulumu:** JSON yapılandırmaları (`~/.claude.json`, `~/.cursor/mcp.json`) diğer tüm anahtarlar korunarak birleştirilir; metadata ayıklanır; `${VAR}` ortam yer tutucuları genişletilir, eksik değişken o yazımı iptal eder (`env-missing`). Bozuk harness config'leri asla ezilmez (`mcp-config-invalid`).
+- **Kaynaklar:** `setupSources` ile ek Git depoları tanımlanabilir; yalnız `setup list --refresh` ağa çıkar, diğer her şey önbellekten çevrimdışı çalışır.
+- **Köken ve lockfile:** setup'tan kopyalanan öğeler `.skill-lock.json` içine `sourceType: "setup"` ile kaydedilir; güncelleme kontrolleri bu girdileri atlar.
+- **Yedekler:** tüm üzerine yazmalar `~/wise-skill-hub-backup-<tarih>/` altına yedeklenir.
+
+### 6. Proje tarama
+
+- `scan [dizin] [--json]`, projenin teknoloji yığınını yalnız dosya adı ve manifest sinyallerinden tespit eder (`package.json`, `tsconfig.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, Dockerfile'lar, Compose dosyaları vb.).
+- `.env*` dosyalarını asla okumaz; ağ erişimi yapmaz.
+- Tespit edilen etiketler (`node`, `typescript`, `react`, `nextjs`, `react-native`, `expo`, `python`, `dotnet`, `go`, `rust`, `docker`, `github-actions`, `postgres`, `sql`) setup etiketleriyle eşleştirilir; eşleşmeler skora göre sıralanır.
+- `--json` ajanlar ve otomasyon için kararlı bir sözleşme döner: `{ detectedTags, recommendations }`.
+
+### 7. Web kataloğu
+
+- `site [--out <dizin>]`, hub içeriğinden kendi kendine yeterli statik bir HTML kataloğu (`index.html`) üretir: gömülü JSON, sunucu-taraflı kartlar, metin araması, etiket filtreleri ve kurulum komutunu tek tıkla kopyalama. CDN veya harici kaynak yoktur.
+- `serve [--port]`, aynı kataloğu yalnız `127.0.0.1` üzerinde salt-okunur sunar (yalnız GET/HEAD, varsayılan port 4173, geçersiz/dolu portlar için net hata).
+- Çıktı statik barındırmaya (GitHub Pages, intranet) uygundur; örnek GitHub Actions workflow'u README'dedir.
+- Hub'dan gelen tüm metinler kaçışlanır (XSS güvenli), gömülü JSON yükü dahil.
+
+### 8. Makineler arası aktarım ve yedekleme
+
+- `export-hub` / `import-hub`, hub ve lockfile'ı taşınabilir bir arşive paketler; fark önizlemesi ve uygulamada yedekleme sunar.
+- Yedekleme ve geri alma yolları deterministiktir: `~/wise-skill-hub-backup-<YYYY-MM-DD>/` ve tür bazlı alt dizinler.
+
+## Desteklenen harness'lar
+
+| Harness | Skill'ler | Agent'lar | MCP |
+|---|---|---|---|
+| Claude Code (`claude`) | ✓ | Markdown | JSON (`~/.claude.json`) |
+| opencode | ✓ | Markdown | — |
+| pi | ✓ | — | — |
+| Codex | ✓ | TOML | — |
+| Cursor | ✓ | — | JSON (`~/.cursor/mcp.json`) |
+| GitHub Copilot (`copilot`) | ✓ | — | — |
+
+MCP yazımı JSON yapılandırmalı harness'larda uygulanmıştır; diğerleri `harness-mcp-unsupported` raporlar. Codex TOML MCP yazıcısı sonraki bir milestone için planlanmıştır.
+
+## Mimari
+
+```text
+wise-skill-hub/
+├── wise-skill-hub.js        # ince CLI girişi (argüman ayrıştırma, yardım, yönlendirme, re-export)
+├── src/
+│   ├── config.js            # katmanlı config, legacy mod, yol çözümleme
+│   ├── harnesses.js         # yerleşik + özel harness adaptörleri, tespit
+│   ├── sync.js              # tarama, hash, linkler, senkron planlama/uygulama, rapor
+│   ├── updates.js           # check/apply, güncelleme tanımları
+│   ├── transfer.js          # export-hub / import-hub (platform fallback'li tar)
+│   ├── git.js               # clone/pull, hub pull
+│   ├── init.js              # init, harnesses, config komutları
+│   ├── messages.js          # yeni komutlar için tr/en mesaj tablosu
+│   ├── setups.js            # setup şeması, kaynak önbelleği, katalog, list/publish
+│   ├── agents.js            # agent Markdown ayrıştırma, Codex TOML üretimi
+│   ├── mcp.js               # MCP tanımları, ${VAR} genişletme, JSON merge
+│   ├── setup-install.js     # kurulum planı/uygulama, yedekler, lockfile, show/install
+│   ├── scan.js              # deterministik proje dedektörleri + öneriler
+│   ├── site.js              # katalog verisi + statik HTML üretimi
+│   └── serve.js             # salt-okunur yerel HTTP sunucusu (127.0.0.1)
+├── skill/wise-skill-hub/    # ajan skill sarmalayıcısı (SKILL.md + SKILL.tr.md)
+├── test/                    # birim ve CLI testleri (node:test)
+└── docs/                    # tasarım spec'i, uygulama planları, bu rapor
+```
+
+- **Sıfır npm bağımlılığı**, CommonJS, yalnız Node gömülü modülleri.
+- Tüm kullanıcıya dönük değişiklikler önce planlanır (saf plan nesneleri), sonra uygulanır; dosya sistemi, git, ağ ve sorular enjekte edilebilir — gerçek ana dizine dokunmadan izole testler mümkündür.
+
+## Dağıtım ve kullanım
+
+- Doğrudan GitHub üzerinden dağıtılır; npm yayını gerekmez: `npx -y github:canozturk88/wise-skill-hub <komut>`.
+- Sürüm sabitleme: `github:canozturk88/wise-skill-hub#v0.1.0`.
+- Lisans: MIT. Paket metadata'sı (`repository`, `homepage`, `bugs`, `files`, `keywords`) ileride npm yayını istenirse hazırdır.
+
+## Kalite ve mevcut durum
+
+- **172 test geçiyor** (`node --test`): config çözümleme, harness tespiti, senkron planlama, setup kurulumu, MCP birleştirme, tarama, site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
+- **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu).
+- **Sıradaki milestone (M3):** merkezi registry/portal — katalog API'si, kimlik doğrulama ve roller, web'den yayınlama ve onay.
+
+## Bilinen sınırlar
+
+- Eski komut çıktıları (`report`, `sync`, `check`, `apply`, `export-hub`, `import-hub`) Türkçedir; yeni komutlar ile yardım/kullanım iki dillidir (İngilizce/Türkçe, `lang` ile).
+- MCP yazımı yalnız JSON yapılandırmalı harness'larda (`claude`, `cursor`) desteklenir; Codex TOML MCP yazıcısı henüz yoktur.
+- Şirket hub'larında skill güncellemeleri Git tabanlıdır (`hub pull`); `apply` skills CLI adımını atlar.
+- Katalog bir anlık görüntüdür: hub güncellendikten sonra `site` yeniden çalıştırılmalıdır.
+
+## Dokümantasyon
+
+- `README.md` (İngilizce) ve `README.tr.md` (Türkçe): kurulum, komutlar, yapılandırma, setup'lar, tarama, web kataloğu, GitHub Actions örneği, yedekleme/geri alma, politikalar.
+- `skill/wise-skill-hub/SKILL.md` ve `SKILL.tr.md`: ajanlara yönelik kullanım rehberi.
+- `docs/specs/2026-12-18-company-skill-hub-design.md`: ürün tasarım spesifikasyonu.
+- `docs/plans/`: M1, M2, M2.5 uygulama planları.
