@@ -1,0 +1,241 @@
+'use strict';
+// wise-skill-hub — init / harnesses / config komutları + init config üretimi.
+// Sıfır bağımlılık, Node >= 18.
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const readline = require('node:readline');
+const { resolveConfig, configPaths, LEGACY_PROTECTED, LEGACY_UPDATES } = require('./config.js');
+const { BUILTIN_HARNESSES, resolveHarnesses } = require('./harnesses.js');
+const { scanDir, collectState, planSync, executePlan } = require('./sync.js');
+const { gitClone } = require('./git.js');
+const { t } = require('./messages.js');
+
+function invalidError(message) {
+  const err = new Error(message);
+  err.code = 'EINVALID';
+  return err;
+}
+
+function cloneLegacyUpdates() {
+  return Object.fromEntries(Object.entries(LEGACY_UPDATES).map(([k, v]) => [k, { ...v }]));
+}
+
+/**
+ * Init config nesnesi üretir (saf).
+ * @param {{ mode: 'company'|'fresh-local'|'legacy-adopt', hubRoot: string, hubUrl?: string|null, harnesses?: object|null, lang?: string|null }} opts
+ */
+function buildInitConfig({ mode, hubRoot, hubUrl = null, harnesses = null, lang = null } = {}) {
+  if (mode === 'company') {
+    return {
+      version: 1,
+      hub: { root: hubRoot, remote: hubUrl },
+      ...(harnesses ? { harnesses } : {}),
+      ...(lang ? { lang } : {}),
+    };
+  }
+  if (mode === 'fresh-local') {
+    return {
+      version: 1,
+      hub: { root: hubRoot },
+      ...(harnesses ? { harnesses } : {}),
+      ...(lang ? { lang } : {}),
+    };
+  }
+  if (mode === 'legacy-adopt') {
+    return {
+      version: 1,
+      hub: { root: hubRoot },
+      protected: [...LEGACY_PROTECTED],
+      updates: cloneLegacyUpdates(),
+      lang: lang || 'tr',
+      ...(harnesses ? { harnesses } : {}),
+    };
+  }
+  throw invalidError(`Bilinmeyen init modu: ${mode}`);
+}
+
+/**
+ * 6 yerleşik harness için enabled override nesnesi üretir.
+ * list null/boşsa null; bilinmeyen id → EINVALID Error.
+ */
+function buildHarnessOverrides(list) {
+  if (list === null || list === undefined) return null;
+  let raw;
+  if (Array.isArray(list)) raw = list;
+  else if (typeof list === 'string') raw = list.split(',');
+  else throw invalidError('Harness listesi dizi veya virgülle ayrılmış metin olmalı');
+
+  const items = raw.map(item => String(item).trim()).filter(item => item.length > 0);
+  if (items.length === 0) return null;
+
+  const validIds = BUILTIN_HARNESSES.map(h => h.id);
+  const unknown = items.filter(id => !validIds.includes(id));
+  if (unknown.length > 0) {
+    throw invalidError(`Bilinmeyen harness: ${unknown.join(', ')} (geçerli: ${validIds.join(', ')})`);
+  }
+  const selected = new Set(items);
+  return Object.fromEntries(validIds.map(id => [id, { enabled: selected.has(id) }]));
+}
+
+function defaultPrompt(question) {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    rl.question(question, (answer) => {
+      rl.close();
+      resolve(answer);
+    });
+  });
+}
+
+/**
+ * init komutu: config oluşturur, onayla (veya --yes) planı uygular.
+ * @param {{ hubUrl?: string|null, dir?: string|null, harnesses?: string|string[]|null, lang?: string|null, yes?: boolean }} opts
+ * @param {{ homeDir?: string, gitImpl?: Function, promptImpl?: Function, log?: Function, err?: Function }} deps
+ * @returns {Promise<number>}
+ */
+async function cmdInit(opts = {}, deps = {}) {
+  const { hubUrl = null, dir = null, harnesses = null, lang = null, yes = false } = opts || {};
+  const { homeDir = os.homedir(), gitImpl, promptImpl, log = console.log, err = console.error } = deps;
+
+  // 1. Dil doğrulama
+  if (lang !== null && lang !== undefined && lang !== 'tr' && lang !== 'en') {
+    err(t('en', 'init.invalidLang', { lang }));
+    return 1;
+  }
+
+  // 2. Harness listesi doğrulama (dosya yazılmaz / klonlanmaz)
+  let harnessOverrides = null;
+  try {
+    harnessOverrides = buildHarnessOverrides(harnesses);
+  } catch (e) {
+    err(t(lang || 'en', 'init.invalidHarness', { message: e.message }));
+    return 1;
+  }
+
+  // 3. Mevcut config üzerine yazma yok
+  const userConfigPath = configPaths({
+    homeDir,
+    hubRoot: path.join(homeDir, '.wise-skill-hub', 'hub'),
+  }).userConfigPath;
+  if (fs.existsSync(userConfigPath)) {
+    err(t(lang || 'en', 'init.configExists', { path: userConfigPath }));
+    return 1;
+  }
+
+  // 4. Legacy kişisel hub tespiti
+  const legacyScan = scanDir(path.join(homeDir, '.agents', 'skills'));
+  const hasLegacyHub = legacyScan.size > 0;
+
+  // 5. Mod belirle
+  let mode;
+  let hubRoot;
+  if (hubUrl) {
+    hubRoot = dir ? path.resolve(dir) : path.join(homeDir, '.wise-skill-hub', 'hub');
+    if (fs.existsSync(hubRoot)) {
+      let entries = null;
+      try { entries = fs.readdirSync(hubRoot); } catch { entries = null; }
+      if (!entries || entries.length > 0) {
+        err(t(lang || 'en', 'init.dirNotEmpty', { dir: hubRoot }));
+        return 1;
+      }
+    }
+    const result = gitClone(hubUrl, hubRoot, { gitImpl });
+    if (!result.ok) {
+      err(result.stderr);
+      return 1;
+    }
+    log(t(lang || 'en', 'init.cloned', { dir: hubRoot }));
+    mode = 'company';
+    if (hasLegacyHub) {
+      log(t(lang || 'en', 'init.personalUntouched', { count: legacyScan.size }));
+    }
+  } else if (hasLegacyHub) {
+    hubRoot = path.join(homeDir, '.agents');
+    mode = 'legacy-adopt';
+  } else {
+    hubRoot = path.join(homeDir, '.wise-skill-hub', 'hub');
+    fs.mkdirSync(hubRoot, { recursive: true });
+    mode = 'fresh-local';
+  }
+
+  // 6. Config yaz
+  const initConfig = buildInitConfig({ mode, hubRoot, hubUrl, harnesses: harnessOverrides, lang });
+  fs.mkdirSync(path.dirname(userConfigPath), { recursive: true });
+  fs.writeFileSync(userConfigPath, JSON.stringify(initConfig, null, 2) + '\n', 'utf8');
+
+  // 7. Etkin dil
+  const resolved = resolveConfig({ homeDir });
+  const effectiveLang = resolved.config.lang;
+  const T = (key, params) => t(effectiveLang, key, params);
+
+  // 8. Harness listesi + plan
+  const st = collectState(resolved);
+  const { actions } = planSync({
+    hub: st.hub,
+    agents: st.agents,
+    hubScan: st.hubScan,
+    protected: new Set(resolved.config.protected),
+  });
+  const mutating = actions.filter(a => !a.kind.startsWith('skip'));
+  log(T('init.plan', { count: mutating.length }));
+  for (const a of mutating) log(`  ${a.kind} ${a.agent}/${a.name}`);
+  const defaultSetups = resolved.config.defaultSetups || [];
+  for (const name of defaultSetups) log(T('init.defaultSetups', { name }));
+
+  // 9. Onay
+  if (!yes) {
+    const ask = promptImpl || defaultPrompt;
+    const answer = await ask(T('init.prompt'));
+    if (!/^y(es)?$/i.test(String(answer == null ? '' : answer).trim())) {
+      log(T('init.declined'));
+      return 0;
+    }
+  }
+
+  // 10. Uygula
+  const { failed } = executePlan(actions, {
+    hub: resolved.paths.skillsDir,
+    agentsByName: st.agentsByName,
+    backupDir: resolved.paths.backupDir,
+    log,
+  });
+  log(T('init.done', { failed: failed.length }));
+  log(T('init.nextSteps'));
+  return failed.length ? 1 : 0;
+}
+
+/**
+ * Harness tablosunu satır satır yazar.
+ */
+function cmdHarnesses({ resolved = resolveConfig(), log = console.log } = {}) {
+  const list = resolveHarnesses({
+    config: resolved.config,
+    paths: resolved.paths,
+    homeDir: resolved.paths.home,
+    legacy: resolved.legacy,
+  });
+  const lang = resolved.config.lang || 'en';
+  log(t(lang, 'harnesses.header'));
+  for (const h of list) {
+    const enabled = h.enabled ? '✓' : '—';
+    const detected = h.detected ? '✓' : '—';
+    const mcp = h.mcp ? h.mcp.format : '-';
+    log(`  ${h.id}  enabled:${enabled}  detected:${detected}  ${h.skillsDir}  ${h.agentsDir || '-'}  ${mcp}`);
+  }
+}
+
+/**
+ * Etkin config'i JSON olarak yazar.
+ */
+function cmdConfig({ resolved = resolveConfig(), log = console.log } = {}) {
+  log(JSON.stringify(resolved.config, null, 2));
+}
+
+module.exports = {
+  buildInitConfig,
+  buildHarnessOverrides,
+  cmdInit,
+  cmdHarnesses,
+  cmdConfig,
+};

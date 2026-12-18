@@ -1,0 +1,159 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs'); const path = require('path'); const os = require('os');
+const {
+  cmdInit, cmdHarnesses, cmdConfig, buildInitConfig, t, MESSAGES,
+  resolveConfig, scanDir, planSync, cmdSync,
+} = require('../wise-skill-hub.js');
+
+function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-init-')); }
+function mkSkill(dir, name, content) { const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }
+function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
+function fakeClone(skills = { s1: 'S1' }, hubJson = null) {
+  return (args) => {
+    if (args[0] !== 'clone') return { status: 1, stderr: 'unexpected ' + args.join(' ') };
+    const dir = args[args.length - 1];
+    fs.mkdirSync(dir, { recursive: true });
+    for (const [n, c] of Object.entries(skills)) mkSkill(path.join(dir, 'skills'), n, c);
+    if (hubJson) writeJson(path.join(dir, 'hub.json'), hubJson);
+    return { status: 0, stdout: '', stderr: '' };
+  };
+}
+
+test('mesaj tablosu: en/tr aynı anahtar kümesi, {param} yerleştirme', () => {
+  assert.deepEqual(Object.keys(MESSAGES.en).sort(), Object.keys(MESSAGES.tr).sort());
+  assert.ok(t('en', 'init.personalUntouched', { count: 5 }).includes('5'));
+  assert.ok(t('tr', 'init.personalUntouched', { count: 5 }).includes('5'));
+  assert.throws(() => t('en', 'yok.anahtar'));
+});
+
+test('cmdInit: fresh makine + URL → klon, config, algılanan harness linkleri (--yes)', async () => {
+  const home = tmpdir();
+  fs.mkdirSync(path.join(home, '.claude'));
+  const logs = [];
+  const code = await cmdInit(
+    { hubUrl: 'https://github.com/acme/ai-hub.git', yes: true },
+    { homeDir: home, gitImpl: fakeClone(), log: (...a) => logs.push(a.join(' ')), err: () => {} },
+  );
+  assert.equal(code, 0);
+  const cfg = JSON.parse(fs.readFileSync(path.join(home, '.wise-skill-hub', 'config.json'), 'utf8'));
+  assert.equal(cfg.hub.root, path.join(home, '.wise-skill-hub', 'hub'));
+  assert.equal(cfg.hub.remote, 'https://github.com/acme/ai-hub.git');
+  assert.equal(fs.readFileSync(path.join(home, '.claude', 'skills', 's1', 'SKILL.md'), 'utf8'), 'S1');
+  assert.ok(!fs.existsSync(path.join(home, '.cursor')), 'algılanmayan harness oluşturulmadı');
+});
+
+test('cmdInit: --dir boşluk/Unicode içeren yol + --harnesses kısıtı (Review Focus 1)', async () => {
+  const home = tmpdir();
+  fs.mkdirSync(path.join(home, '.claude')); fs.mkdirSync(path.join(home, '.cursor')); fs.mkdirSync(path.join(home, '.codex'));
+  const dir = path.join(home, 'Şirket Hub', 'ai');
+  const code = await cmdInit(
+    { hubUrl: 'https://github.com/acme/ai-hub.git', dir, harnesses: 'claude,cursor', yes: true },
+    { homeDir: home, gitImpl: fakeClone(), log: () => {}, err: () => {} },
+  );
+  assert.equal(code, 0);
+  assert.ok(fs.existsSync(path.join(dir, 'skills', 's1', 'SKILL.md')));
+  const cfg = JSON.parse(fs.readFileSync(path.join(home, '.wise-skill-hub', 'config.json'), 'utf8'));
+  assert.equal(cfg.hub.root, dir);
+  assert.deepEqual(cfg.harnesses.claude, { enabled: true });
+  assert.deepEqual(cfg.harnesses.cursor, { enabled: true });
+  assert.deepEqual(cfg.harnesses.codex, { enabled: false });
+  assert.ok(fs.existsSync(path.join(home, '.claude', 'skills', 's1')));
+  assert.ok(fs.existsSync(path.join(home, '.cursor', 'skills', 's1')));
+  assert.ok(!fs.existsSync(path.join(home, '.codex', 'skills', 's1')), 'kısıt dışı harness linklenmedi');
+});
+
+test('cmdInit: kişisel hub + URL → şirket aktif, kişisel dokunulmaz; eski link skip-foreign (Review Focus 2)', async () => {
+  const home = tmpdir();
+  const personal = path.join(home, '.agents', 'skills');
+  mkSkill(personal, 'personal', 'P');
+  fs.mkdirSync(path.join(home, '.claude', 'skills'), { recursive: true });
+  fs.symlinkSync(path.join(personal, 'personal'), path.join(home, '.claude', 'skills', 'personal'), process.platform === 'win32' ? 'junction' : 'dir');
+  const oldTarget = fs.readlinkSync(path.join(home, '.claude', 'skills', 'personal'));
+  const code = await cmdInit(
+    { hubUrl: 'https://github.com/acme/ai-hub.git', yes: true },
+    { homeDir: home, gitImpl: fakeClone({ team: 'T' }), log: () => {}, err: () => {} },
+  );
+  assert.equal(code, 0);
+  assert.equal(fs.readFileSync(path.join(personal, 'personal', 'SKILL.md'), 'utf8'), 'P', 'kişisel hub dokunulmadı');
+  assert.equal(fs.readlinkSync(path.join(home, '.claude', 'skills', 'personal')), oldTarget, 'eski link korundu');
+  assert.equal(fs.readFileSync(path.join(home, '.claude', 'skills', 'team', 'SKILL.md'), 'utf8'), 'T', 'yeni şirket skill linklendi');
+  const r = resolveConfig({ homeDir: home });
+  assert.equal(r.config.hub.root, path.join(home, '.wise-skill-hub', 'hub'));
+  assert.equal(cmdSync({ resolved: r, log: () => {} }), 0, 'sync yeniden foreign linke dokunmaz');
+  assert.equal(fs.readlinkSync(path.join(home, '.claude', 'skills', 'personal')), oldTarget);
+});
+
+test('cmdInit: kişisel hub var, URL yok → legacy-adopt config; onay yoksa link yok; onayla legacy 3 ajan linklenir', async () => {
+  const home = tmpdir();
+  mkSkill(path.join(home, '.agents', 'skills'), 'personal', 'P');
+  const declined = await cmdInit({ yes: false }, { homeDir: home, promptImpl: async () => 'n', log: () => {}, err: () => {} });
+  assert.equal(declined, 0);
+  const cfg = JSON.parse(fs.readFileSync(path.join(home, '.wise-skill-hub', 'config.json'), 'utf8'));
+  assert.equal(cfg.hub.root, path.join(home, '.agents'));
+  assert.deepEqual(cfg.protected, ['aso', 'ego-browser']);
+  assert.equal(cfg.updates.bmad.cmd, 'npx bmad-method@latest install');
+  assert.equal(cfg.lang, 'tr');
+  assert.ok(!fs.existsSync(path.join(home, '.pi', 'agent', 'skills', 'personal')), 'onaysız sync yok');
+
+  const home2 = tmpdir();
+  mkSkill(path.join(home2, '.agents', 'skills'), 'personal', 'P');
+  fs.mkdirSync(path.join(home2, '.claude'));
+  fs.mkdirSync(path.join(home2, '.config', 'opencode'), { recursive: true });
+  fs.mkdirSync(path.join(home2, '.pi', 'agent'), { recursive: true });
+  const accepted = await cmdInit({ yes: true }, { homeDir: home2, log: () => {}, err: () => {} });
+  assert.equal(accepted, 0);
+  for (const p of ['.claude/skills', '.config/opencode/skills', '.pi/agent/skills']) {
+    assert.equal(fs.readFileSync(path.join(home2, p, 'personal', 'SKILL.md'), 'utf8'), 'P', p);
+  }
+});
+
+test('cmdInit: ne kişisel hub ne URL → boş fresh-local hub (~/.wise-skill-hub/hub), config yazılır', async () => {
+  const home = tmpdir();
+  const code = await cmdInit({ yes: true }, { homeDir: home, log: () => {}, err: () => {} });
+  assert.equal(code, 0);
+  const cfg = JSON.parse(fs.readFileSync(path.join(home, '.wise-skill-hub', 'config.json'), 'utf8'));
+  assert.equal(cfg.hub.root, path.join(home, '.wise-skill-hub', 'hub'));
+  assert.ok(fs.existsSync(cfg.hub.root));
+});
+
+test('cmdInit: mevcut config varken üzerine yazmaz (exit 1) (Review Focus 5)', async () => {
+  const home = tmpdir();
+  const cfgPath = path.join(home, '.wise-skill-hub', 'config.json');
+  writeJson(cfgPath, { version: 1, hub: { root: 'mevcut' } });
+  const before = fs.readFileSync(cfgPath, 'utf8');
+  const code = await cmdInit({ hubUrl: 'https://x/y.git', yes: true }, { homeDir: home, gitImpl: fakeClone(), log: () => {}, err: () => {} });
+  assert.equal(code, 1);
+  assert.equal(fs.readFileSync(cfgPath, 'utf8'), before);
+});
+
+test('cmdInit: bilinmeyen harness ve başarısız klon → 1, config yazılmaz (Review Focus 4)', async () => {
+  const home = tmpdir();
+  fs.mkdirSync(path.join(home, '.claude'));
+  const bad1 = await cmdInit({ hubUrl: 'https://x/y.git', harnesses: 'claude,nope', yes: true }, { homeDir: home, gitImpl: fakeClone(), log: () => {}, err: () => {} });
+  assert.equal(bad1, 1);
+  const bad2 = await cmdInit({ hubUrl: 'https://x/y.git', yes: true }, { homeDir: home, gitImpl: () => ({ status: 128, stdout: '', stderr: 'fatal: could not read' }), log: () => {}, err: () => {} });
+  assert.equal(bad2, 1);
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub', 'config.json')));
+});
+
+test('cmdInit: hub.json defaultSetups ipucu + cmdHarnesses/cmdConfig çıktısı', async () => {
+  const home = tmpdir();
+  fs.mkdirSync(path.join(home, '.claude'));
+  const logs = [];
+  const code = await cmdInit(
+    { hubUrl: 'https://x/y.git', yes: true },
+    { homeDir: home, gitImpl: fakeClone({ s1: 'S1' }, { defaultSetups: ['frontend'] }), log: (...a) => logs.push(a.join(' ')), err: () => {} },
+  );
+  assert.equal(code, 0);
+  assert.ok(logs.join('\n').includes('frontend'), 'defaultSetups ipucu loglandı');
+  const r = resolveConfig({ homeDir: home });
+  const hLogs = [];
+  cmdHarnesses({ resolved: r, log: (...a) => hLogs.push(a.join(' ')) });
+  const hText = hLogs.join('\n');
+  assert.ok(hText.includes('claude') && hText.includes('codex') && hText.includes('cursor'));
+  const cLogs = [];
+  cmdConfig({ resolved: r, log: (...a) => cLogs.push(a.join(' ')) });
+  assert.deepEqual(JSON.parse(cLogs.join('\n')), r.config);
+});

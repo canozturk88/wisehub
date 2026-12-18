@@ -4,6 +4,7 @@
 const { spawnSync } = require('child_process');
 const { resolveConfig } = require('./config.js');
 const { cmdSync } = require('./sync.js');
+const { t } = require('./messages.js');
 
 function defaultGitImpl(args, opts = {}) {
   return spawnSync('git', args, { encoding: 'utf8', ...opts });
@@ -35,12 +36,14 @@ function gitPull(dir, { gitImpl = defaultGitImpl } = {}) {
 }
 
 function cmdHubPull({ resolved = resolveConfig(), noSync = false, gitImpl, syncImpl, log = console.log, err = console.error } = {}) {
+  const lang = (resolved.config && resolved.config.lang) || 'en';
   const result = gitPull(resolved.paths.hubRoot, { gitImpl });
   if (!result.ok) {
-    err(result.stderr || `git pull başarısız (status ${result.status})`);
+    const detail = result.stderr || `git pull başarısız (status ${result.status})`;
+    err(t(lang, 'hubPull.failed', { message: detail }));
     return 1;
   }
-  log(`Hub güncellendi: ${resolved.config.hub.root}`);
+  log(t(lang, 'hubPull.done', { root: resolved.config.hub.root }));
   if (noSync) return 0;
   return syncImpl ? syncImpl(resolved) : cmdSync({ resolved, log });
 }

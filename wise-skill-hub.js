@@ -10,6 +10,8 @@ const harnesses = require('./src/harnesses.js');
 const sync = require('./src/sync.js');
 const updates = require('./src/updates.js');
 const git = require('./src/git.js');
+const messages = require('./src/messages.js');
+const initMod = require('./src/init.js');
 
 const HOME = os.homedir();
 const P = {
@@ -82,6 +84,9 @@ module.exports = { HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD, scanDir, dirHash
   BUILTIN_HARNESSES: harnesses.BUILTIN_HARNESSES, resolveHarnesses: harnesses.resolveHarnesses,
   harnessAgents: harnesses.harnessAgents,
   defaultGitImpl: git.defaultGitImpl, gitClone: git.gitClone, gitPull: git.gitPull, cmdHubPull: git.cmdHubPull,
+  MESSAGES: messages.MESSAGES, t: messages.t,
+  buildInitConfig: initMod.buildInitConfig, buildHarnessOverrides: initMod.buildHarnessOverrides,
+  cmdInit: initMod.cmdInit, cmdHarnesses: initMod.cmdHarnesses, cmdConfig: initMod.cmdConfig,
   main };
 
 if (require.main === module) {
