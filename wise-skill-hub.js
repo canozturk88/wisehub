@@ -11,6 +11,7 @@ const sync = require('./src/sync.js');
 const updates = require('./src/updates.js');
 const git = require('./src/git.js');
 const initMod = require('./src/init.js');
+const setups = require('./src/setups.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -195,6 +196,13 @@ module.exports = {
   // Init modülü
   buildInitConfig: initMod.buildInitConfig, buildHarnessOverrides: initMod.buildHarnessOverrides,
   cmdInit: initMod.cmdInit, cmdHarnesses: initMod.cmdHarnesses, cmdConfig: initMod.cmdConfig,
+  // Setup modülü
+  isValidName: setups.isValidName, normalizeTags: setups.normalizeTags,
+  validateSetup: setups.validateSetup, readSetupFile: setups.readSetupFile,
+  parseQualifiedName: setups.parseQualifiedName, sourceCacheDir: setups.sourceCacheDir,
+  refreshSources: setups.refreshSources, loadCatalog: setups.loadCatalog,
+  findCatalogEntry: setups.findCatalogEntry, cmdSetupList: setups.cmdSetupList,
+  cmdSetupPublish: setups.cmdSetupPublish,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI
