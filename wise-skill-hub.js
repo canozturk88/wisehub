@@ -16,6 +16,7 @@ const agents = require('./src/agents.js');
 const mcp = require('./src/mcp.js');
 const setupInstall = require('./src/setup-install.js');
 const scan = require('./src/scan.js');
+const site = require('./src/site.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -258,6 +259,9 @@ module.exports = {
   // Scan modülü
   TAG_VOCABULARY: scan.TAG_VOCABULARY, detectProjectTags: scan.detectProjectTags,
   buildRecommendations: scan.buildRecommendations, cmdScan: scan.cmdScan,
+  // Site modülü
+  collectCatalogData: site.collectCatalogData, renderSiteHtml: site.renderSiteHtml,
+  escapeHtml: site.escapeHtml, cmdSite: site.cmdSite,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI
