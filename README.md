@@ -36,6 +36,8 @@ wise-skill-hub --help
 | `wise-skill-hub setup install <ad> [--apply]` | Varsayılan **önizleme**; `--apply` skill/agent/MCP kurar (backup + lockfile + otomatik sync) |
 | `wise-skill-hub setup publish <dosya>` | Setup dosyasını doğrular, hub'a `setups/<ad>.json` olarak kopyalar (çakışmada mevcut dosya yedeklenir) |
 | `wise-skill-hub scan [dizin] [--json]` | Proje dizinini (varsayılan `.`) tarar, teknolojilere göre setup önerir (salt-okunur, ağsız) |
+| `wise-skill-hub site [--out <dizin>]` | Hub içeriğinden tek dosyalık statik HTML web kataloğu üretir (default: `./wise-skill-hub-site`) |
+| `wise-skill-hub serve [--port <port>]` | Kataloğu yalnız `127.0.0.1` üzerinde yerelde sunar (salt-okunur; default port 4173) |
 
 > Not: `check` ile `apply --bmad` artık aynı hedefte: npm **latest** (7.x — geçiş 2026-12-11). v7'de yerel sürüm işareti `~/.agents/skills/bmod-core-tools/bmod.toml` (`[bmod] version`); eski `~/_bmad/_config/manifest.yaml` yalnız v6 yedeği olarak okunur.
 >
@@ -172,12 +174,62 @@ Tespit edilen: node, postgres, sql
 
 `--json` sözleşmesi: `{ "detectedTags": [...], "recommendations": [{ "name", "source", "recommendedBy", "matchedTags", "score", "skills", "agents", "mcp", "description" }] }`.
 
-## Bilinen sınır (M2)
+## Web kataloğu (`site` / `serve`)
+
+```bash
+wise-skill-hub site                      # ./wise-skill-hub-site/index.html üretir
+wise-skill-hub site --out _site          # çıktı dizinini belirt
+wise-skill-hub serve                     # http://127.0.0.1:4173/ (varsayılan port)
+wise-skill-hub serve --port 8080         # portu değiştir
+```
+
+`site`, hub kökündeki `setups/`, `skills/`, `agents/` ve `mcp/` içeriğinden tek dosyalık statik bir katalog (`index.html`) üretir; yalnız `--out` dizinine yazar (varsayılan `./wise-skill-hub-site`). Çıktı harici CDN/kaynak yüklemez; herhangi bir statik host'a veya intranet'e kopyalanabilir, GitHub Pages ile yayınlanabilir. Örnek GitHub Actions workflow'u:
+
+```yaml
+name: catalog
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npx wise-skill-hub site --out _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+```
+
+`serve` aynı kataloğu `node:http` ile **yalnız `127.0.0.1`** üzerinde, salt-okunur sunar (yalnız `GET`/`HEAD`; hiçbir dosyaya yazmaz). Geçersiz port (`abc`, negatif, `>65535`) veya dolu port net hata + çıkış kodu 1 verir; `--port` verilmezse 4173 kullanılır.
+
+Tarayıcıda katalog üstündeki arama kutusu ve tag düğmeleriyle metin araması + tag filtresi çalışır; her setup kartındaki `wise-skill-hub setup install <ad>` komutu tek tıkla kopyalanabilir. Arayüz dili (`html lang` ve etiketler) config'teki `lang` (`tr`/`en`) değerine uyar.
+
+Güvenlik: hub içeriğinden gelen tüm metinler HTML'e yazılırken kaçışlanır (`escapeHtml`), gömülü JSON `<` → `\u003c` ile güvenli hale getirilir, istemci JS'i veriyi `textContent`/`dataset` ile kullanır; dış ağa çıkılmaz. Katalog bir anlık görüntüdür — hub güncellenince `site` yeniden çalıştırılır.
+
+## Bilinen sınır (M2.5)
 
 - M2 tamam: setup şeması/kaynaklar/`setup list/show/install/publish`, agent (Markdown + codex TOML) ve MCP (JSON merge) kurulumu, `scan`, `init` `defaultSetups` kurulumu.
-- M2.5: `site`/`serve` web kataloğu. M3: merkezi registry/portal.
+- M2.5 tamam: `site`/`serve` web kataloğu (`src/site.js` + `src/serve.js`, CLI `site`/`serve`). Sıradaki M3: merkezi registry/portal (auth/roller, web'den yayınlama).
 - MCP yazımı yalnız JSON destekleyen harness'larda (`claude`, `cursor`) yapılır; codex/opencode/copilot/pi MCP için `harness-mcp-unsupported` satırı raporlanır. Codex TOML MCP yazıcısı M2'de yok.
-- Yeni komutlar (`init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`) tr/en mesaj tablosunu kullanır; eski komut çıktıları Türkçe kalır.
+- Yeni komutlar (`init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`) tr/en mesaj tablosunu kullanır; eski komut çıktıları Türkçe kalır.
 - Şirket hub'ında skill güncellemeleri `hub pull` iledir; `apply` skills CLI adımını atlar.
 
 ## Skill sarmalayıcı

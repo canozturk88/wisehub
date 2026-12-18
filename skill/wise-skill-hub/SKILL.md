@@ -21,6 +21,8 @@ description: Üç coding ajanın (Claude Code, opencode, pi) skill hub'ını sen
 | `wise-skill-hub setup install <ad> [--apply]` | Varsayılan **önizleme**; `--apply` yazar (skill/agent/MCP, backup, lockfile, sonunda sync) | **`--apply` yalnız kullanıcı onayıyla** |
 | `wise-skill-hub setup publish <dosya>` | Setup dosyasını doğrulayıp hub'a `setups/<ad>.json` olarak kopyalar | Kullanıcı setup yayınlamak istediğinde |
 | `wise-skill-hub scan [dizin] [--json]` | Projeyi tarar, teknoloji etiketleri + önerilen setup'ları raporlar (salt-okunur, ağsız) | "Bu projeye ne lazım?" sorusunda |
+| `wise-skill-hub site [--out <dizin>]` | Hub içeriğinden tek dosyalık statik HTML web kataloğu üretir (default: `./wise-skill-hub-site`) | Kataloğu paylaşmak için (GitHub Pages/intranet) |
+| `wise-skill-hub serve [--port <port>]` | Kataloğu yalnız `127.0.0.1` üzerinde yerelde sunar (salt-okunur, default port 4173) | Kataloğa tarayıcıdan bakmak için |
 
 ## Kurallar
 
@@ -31,3 +33,5 @@ description: Üç coding ajanın (Claude Code, opencode, pi) skill hub'ını sen
 5. DRIFT uyarısı (kopya ≠ hub) görünürse üzerine yazma — kullanıcıya bildir.
 6. Korunan isimler (`aso`, `ego-browser` gibi `protected`) ve yabancı/local symlink'lere `setup install --apply` dahil dokunulmaz; bunlar raporda atlama satırı olarak görünür.
 7. Çıkış kodu 0 = tamam; 1 = başarısız action var (çıktıdaki ✗ satırlarını göster). Önizleme komutları 0 döner.
+8. `site` statik çıktıyı yalnız `--out` dizinine yazar; çıktıyı paylaşmak için (GitHub Pages/intranet) kullanılır. `serve` salt-okunur ve yalnız `127.0.0.1` üzerinde dinler; hiçbir dosyaya yazmaz.
+9. Tarayıcıdan katalogda metin araması + tag filtresi çalışır; setup kartındaki `wise-skill-hub setup install <ad>` komutu kopyalanabilir.

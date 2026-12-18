@@ -111,3 +111,33 @@ test('CLI init: stdin EOF → onay reddedildi sayılır (declined), takılmaz', 
   assert.equal(r.status, 0, r.stderr);
   assert.ok(r.stdout.includes('Declined'), r.stdout);
 });
+
+test('parseCliArgs: out ve port değer bayrakları', () => {
+  assert.deepEqual(parseCliArgs(['--out', 'dist', '--port', '8080']), { flags: { out: 'dist', port: '8080' }, rest: [] });
+  assert.deepEqual(parseCliArgs(['--port=4173']), { flags: { port: '4173' }, rest: [] });
+});
+
+test('CLI --help: site ve serve listelenir (M2.5 notu kalktı)', () => {
+  const r = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  assert.ok(r.stdout.includes('site [--out'));
+  assert.ok(r.stdout.includes('serve [--port'));
+  assert.ok(!r.stdout.includes('M2.5\'te gelecek'));
+});
+
+test('CLI site/serve: geçici HOME ile site üretir, geçersiz port 1 döner', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-m25-'));
+  const company = path.join(home, 'company');
+  const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: company } });
+  writeJson(path.join(company, 'setups', 'postgres.json'), { name: 'postgres', description: 'PG', recommendedBy: 'ali', tags: ['postgres'], skills: [], agents: [], mcp: [] });
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const outDir = path.join(home, 'dist');
+  const site = spawnSync(process.execPath, [BIN, 'site', '--out', outDir], { encoding: 'utf8', env });
+  assert.equal(site.status, 0, site.stderr);
+  const html = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
+  assert.ok(html.includes('postgres'));
+  const serve = spawnSync(process.execPath, [BIN, 'serve', '--port', 'abc'], { encoding: 'utf8', env });
+  assert.equal(serve.status, 1);
+  assert.ok(serve.stderr.length > 0);
+});

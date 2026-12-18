@@ -16,7 +16,7 @@ const agents = require('./src/agents.js');
 const mcp = require('./src/mcp.js');
 const setupInstall = require('./src/setup-install.js');
 const scan = require('./src/scan.js');
-const site = require('./src/site.js');
+const siteMod = require('./src/site.js');
 const serveMod = require('./src/serve.js');
 const messages = require('./src/messages.js');
 
@@ -37,7 +37,7 @@ const AGENTS = [
 const PROTECTED = new Set(config.LEGACY_PROTECTED);
 const BMAD_UPDATE_CMD = config.LEGACY_UPDATES.bmad.cmd;
 
-const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md', 'source']);
+const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md', 'source', 'out', 'port']);
 
 /**
  * Komut sonrası argümanları ayrıştırır.
@@ -93,12 +93,14 @@ Kullanım:
   wise-skill-hub setup install <ad> [--apply]  Setup kur (varsayılan önizleme; --apply yazar)
   wise-skill-hub setup publish <dosya>   Setup dosyasını hub'a yayınla (setups/<ad>.json)
   wise-skill-hub scan [dizin] [--json]   Projeyi tara, teknolojilere göre setup öner
+  wise-skill-hub site [--out <dizin>]     Hub içeriğinden statik web kataloğu üret (default: ./wise-skill-hub-site)
+  wise-skill-hub serve [--port <port>]    Kataloğu localhost'ta aç (127.0.0.1, default port 4173)
 
-Not: web kataloğu/site M2.5'te gelecek (registry M3).`;
+Not: registry/portal M3'te gelecek.`;
 
 const RESOLVED_COMMANDS = new Set([
   'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
-  'harnesses', 'config', 'hub', 'setup', 'scan',
+  'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve',
 ]);
 
 async function main(argv = []) {
@@ -195,6 +197,12 @@ async function main(argv = []) {
       }
       case 'scan':
         return await scan.cmdScan({ projectDir: rest[0] || '.', json: !!flags.json, resolved });
+      case 'site':
+        return await siteMod.cmdSite({ out: flags.out || rest[0] || null, resolved });
+      case 'serve': {
+        const rawPort = flags.port === undefined || flags.port === false ? 4173 : Number(flags.port);
+        return await serveMod.cmdServe({ port: rawPort, resolved });
+      }
       default:
         return 1;
     }
@@ -261,8 +269,8 @@ module.exports = {
   TAG_VOCABULARY: scan.TAG_VOCABULARY, detectProjectTags: scan.detectProjectTags,
   buildRecommendations: scan.buildRecommendations, cmdScan: scan.cmdScan,
   // Site modülü
-  collectCatalogData: site.collectCatalogData, renderSiteHtml: site.renderSiteHtml,
-  escapeHtml: site.escapeHtml, cmdSite: site.cmdSite,
+  collectCatalogData: siteMod.collectCatalogData, renderSiteHtml: siteMod.renderSiteHtml,
+  escapeHtml: siteMod.escapeHtml, cmdSite: siteMod.cmdSite,
   // Serve modülü
   createCatalogServer: serveMod.createCatalogServer, parsePort: serveMod.parsePort,
   cmdServe: serveMod.cmdServe,
