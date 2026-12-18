@@ -1,39 +1,41 @@
 ---
 name: wise-skill-hub
-description: Üç coding ajanın (Claude Code, opencode, pi) skill hub'ını senkronlar, güncelleme kontrolü yapar, setup'ları (skill + agent + MCP) listeler/kurar ve projeye göre setup önerir. Skill güncellemesi/senkronu, "skill'lerim güncel mi", "skill'leri eşitle", "setup kur", "bu projeye ne lazım" denildiğinde kullan.
+description: Syncs the skill hub for coding agent harnesses (Claude Code, opencode, pi, Codex, Cursor, Copilot), checks for updates, lists/installs setups (skill + agent + MCP) and recommends setups for a project. Use when the user asks about skill updates or sync, "are my skills up to date", "sync my skills", "install setup", "what does this project need" (Turkish: "skill'lerim güncel mi", "skill'leri eşitle", "setup kur", "bu projeye ne lazım").
 ---
 
 # wise-skill-hub
 
-`wise-skill-hub` CLI'ı Bash üzerinden çalıştırılır. Hub = `~/.agents/skills` (kişisel/legacy) veya şirket hub'ı (`~/.wise-skill-hub/hub`, config'e göre).
+The `wise-skill-hub` CLI runs through Bash. Hub = `~/.agents/skills` (personal/legacy) or a company hub (`~/.wise-skill-hub/hub`, per config).
 
-`wise-skill-hub` komutu PATH'te yoksa (clone + `npm link` yapılmadıysa): aynı komutları `npx -y github:canozturk88/wise-skill-hub <komut>` ile çalıştır (repo public ise; npm publish gerekmez).
+If `wise-skill-hub` is not on PATH (clone + `npm link` not done), run the same commands with `npx -y github:canozturk88/wise-skill-hub <command>` (works when the repo is public; npm publish is not required).
 
-## Komutlar
+> Turkish version: [SKILL.tr.md](SKILL.tr.md). User-facing language follows config `lang` (`en` default with a config, `tr` in legacy no-config mode; set `"lang": "tr"` for Turkish).
 
-| Komut | Ne yapar | Ne zaman |
+## Commands
+
+| Command | What it does | When |
 |---|---|---|
-| `wise-skill-hub report` | Envanter matrix'i + drift/öksüz/kırık bulguları | Durum görmek için |
-| `wise-skill-hub check` | Salt-rapor güncelleme kontrolü (GitHub API + npm) | "Güncel mi?" sorusunda |
-| `wise-skill-hub sync` | Hub→ajan senkronu (eksik link, kopya→link) | Senkron bozulduğunda |
-| `wise-skill-hub apply [isim...]` | Güncellemeleri UYGULAR | **Yalnız kullanıcı onayıyla** |
-| `wise-skill-hub apply --bmad` | bmad reinstall (`@latest` pin — 7.x) | **Yalnız kullanıcı onayıyla** |
-| `wise-skill-hub setup list [--refresh] [--source <ad>]` | Hub + kaynaklardaki setup'ları listeler (`--refresh` kaynakları git ile günceller) | Setup keşfi |
-| `wise-skill-hub setup show <ad>` | Setup içeriği + kurulum önizlemesi (salt-önizleme) | Kullanıcı bir setup'ı incelemek istediğinde |
-| `wise-skill-hub setup install <ad> [--apply]` | Varsayılan **önizleme**; `--apply` yazar (skill/agent/MCP, backup, lockfile, sonunda sync) | **`--apply` yalnız kullanıcı onayıyla** |
-| `wise-skill-hub setup publish <dosya>` | Setup dosyasını doğrulayıp hub'a `setups/<ad>.json` olarak kopyalar | Kullanıcı setup yayınlamak istediğinde |
-| `wise-skill-hub scan [dizin] [--json]` | Projeyi tarar, teknoloji etiketleri + önerilen setup'ları raporlar (salt-okunur, ağsız) | "Bu projeye ne lazım?" sorusunda |
-| `wise-skill-hub site [--out <dizin>]` | Hub içeriğinden tek dosyalık statik HTML web kataloğu üretir (default: `./wise-skill-hub-site`) | Kataloğu paylaşmak için (GitHub Pages/intranet) |
-| `wise-skill-hub serve [--port <port>]` | Kataloğu yalnız `127.0.0.1` üzerinde yerelde sunar (salt-okunur, default port 4173) | Kataloğa tarayıcıdan bakmak için |
+| `wise-skill-hub report` | Inventory matrix + drift/orphan/broken findings | To see current state |
+| `wise-skill-hub check` | Read-only update report (GitHub API + npm) | When asked "is it up to date?" |
+| `wise-skill-hub sync` | Hub→agent sync (missing links, copy→link) | When sync is out of date |
+| `wise-skill-hub apply [name...]` | APPLIES updates | **Only with user approval** |
+| `wise-skill-hub apply --bmad` | bmad reinstall (`@latest` pin — 7.x) | **Only with user approval** |
+| `wise-skill-hub setup list [--refresh] [--source <name>]` | Lists setups in hub + sources (`--refresh` pulls sources via git) | Setup discovery |
+| `wise-skill-hub setup show <name>` | Setup content + install preview (read-only) | When the user wants to inspect a setup |
+| `wise-skill-hub setup install <name> [--apply]` | Default is **preview**; `--apply` writes (skill/agent/MCP, backup, lockfile, then sync) | **`--apply` only with user approval** |
+| `wise-skill-hub setup publish <file>` | Validates the setup file and copies it to hub `setups/<name>.json` | When the user wants to publish a setup |
+| `wise-skill-hub scan [dir] [--json]` | Scans the project, reports technology tags + recommended setups (read-only, offline) | When asked "what does this project need?" |
+| `wise-skill-hub site [--out <dir>]` | Generates a single-file static HTML web catalog from hub content (default: `./wise-skill-hub-site`) | To share the catalog (GitHub Pages/intranet) |
+| `wise-skill-hub serve [--port <port>]` | Serves the catalog locally on `127.0.0.1` only (read-only, default port 4173) | To browse the catalog in a browser |
 
-## Kurallar
+## Rules
 
-1. `apply`, migration (`sync`'in `move` action'ları) ve `setup install --apply` kullanıcı onayı olmadan ÇALIŞTIRILMAZ.
-2. Önce `check`/`report`/`sync --dry-run`/`setup show`/`setup install` (önizleme) ile durum raporlanır, kullanıcı onaylar, sonra uygulanır.
-3. Proje önerisi için `wise-skill-hub scan --json` çalıştırılır; sonuç (tespit edilen etiketler + önerilen setup'lar ve eşleşen etiketler) kullanıcıya özetlenir, kurulum için onay istenir; onaydan sonra `setup install <ad> --apply` çalıştırılır.
-4. `setup list --refresh` dışında setup komutları (`list`/`show`/`install`/`publish`) ve `scan` ağa çıkmaz; önbellekte olmayan kaynak uyarı satırı basar (çökmemesi normaldir). `scan` `.env*` dosyalarını okumaz.
-5. DRIFT uyarısı (kopya ≠ hub) görünürse üzerine yazma — kullanıcıya bildir.
-6. Korunan isimler (`aso`, `ego-browser` gibi `protected`) ve yabancı/local symlink'lere `setup install --apply` dahil dokunulmaz; bunlar raporda atlama satırı olarak görünür.
-7. Çıkış kodu 0 = tamam; 1 = başarısız action var (çıktıdaki ✗ satırlarını göster). Önizleme komutları 0 döner.
-8. `site` statik çıktıyı yalnız `--out` dizinine yazar; çıktıyı paylaşmak için (GitHub Pages/intranet) kullanılır. `serve` salt-okunur ve yalnız `127.0.0.1` üzerinde dinler; hiçbir dosyaya yazmaz.
-9. Tarayıcıdan katalogda metin araması + tag filtresi çalışır; setup kartındaki `wise-skill-hub setup install <ad>` komutu kopyalanabilir.
+1. Never run `apply`, migrations (`move` actions of `sync`) or `setup install --apply` without user approval.
+2. First report state with `check`/`report`/`sync --dry-run`/`setup show`/`setup install` (preview); after the user approves, apply.
+3. For project recommendations, run `wise-skill-hub scan --json`; summarize the detected tags + recommended setups and matched tags, ask for approval, then run `setup install <name> --apply`.
+4. Except for `setup list --refresh`, setup commands (`list`/`show`/`install`/`publish`) and `scan` never touch the network; a source that is not cached prints a warning line (not a crash). `scan` never reads `.env*` files.
+5. If a DRIFT warning (copy ≠ hub) appears, do not overwrite — report it to the user.
+6. Protected names (`aso`, `ego-browser` etc. `protected`) and foreign/local symlinks are never touched, even by `setup install --apply`; they appear as skip lines in the report.
+7. Exit code 0 = ok; 1 = at least one failed action (show the ✗ lines from the output). Preview commands return 0.
+8. `site` writes static output only to the `--out` directory; use it to share the catalog (GitHub Pages/intranet). `serve` is read-only and listens only on `127.0.0.1`; it never writes files.
+9. In the browser, the catalog supports text search + tag filter; the `wise-skill-hub setup install <name>` command on each setup card can be copied.

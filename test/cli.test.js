@@ -49,6 +49,29 @@ test('CLI config/harnesses: geçici HOME ile çalışır (gerçek HOME kullanıl
   assert.ok(h.stdout.includes('claude') && h.stdout.includes('codex'));
 });
 
+test('CLI help/usage dili config lang\'e uyar (en varsayılan, tr seçilebilir)', () => {
+  const mk = (lang) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-lang-'));
+    fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: path.join(home, 'hub') }, lang }));
+    return { ...process.env, HOME: home, USERPROFILE: home };
+  };
+  const en = mk('en');
+  const hEn = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env: en });
+  assert.equal(hEn.status, 0);
+  assert.ok(hEn.stdout.includes('Usage:'));
+  assert.ok(!hEn.stdout.includes('Kullanım:'));
+  const uEn = spawnSync(process.execPath, [BIN, 'nope'], { encoding: 'utf8', env: en });
+  assert.equal(uEn.status, 1);
+  assert.ok(uEn.stderr.includes('Unknown command: nope'));
+  const tr = mk('tr');
+  const hTr = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env: tr });
+  assert.equal(hTr.status, 0);
+  assert.ok(hTr.stdout.includes('Kullanım:'));
+  const uTr = spawnSync(process.execPath, [BIN, 'nope'], { encoding: 'utf8', env: tr });
+  assert.ok(uTr.stderr.includes('Bilinmeyen komut: nope'));
+});
+
 test('CLI bozuk config: çıkış 1 + net hata (Review Focus 3)', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-bad-'));
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });

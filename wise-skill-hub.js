@@ -74,7 +74,31 @@ function parseCliArgs(args = []) {
   return { flags, rest };
 }
 
-const HELP = `wise-skill-hub — hub → ajan skill senkronu + güncelleme kontrolü
+const HELP_EN = `wise-skill-hub — hub → agent skill sync + update checks
+
+Usage:
+  wise-skill-hub init [<hub-url>] [--dir <dir>] [--harnesses a,b] [--lang tr|en] [--yes]
+                                         Setup: clone the company hub or adopt the personal hub
+  wise-skill-hub report [--md <file>]    Inventory matrix + drift/orphan/broken findings
+  wise-skill-hub check                   Upstream update report (read-only, GitHub API + npm)
+  wise-skill-hub apply [--bmad] [name...] Apply approved updates + sync
+  wise-skill-hub sync [--dry-run]        Hub→agent sync (missing links, copy→link, moves into hub)
+  wise-skill-hub export-hub [file]       Export hub + lock as tar.gz (default: ~/wise-skill-hub-export-<date>.tar.gz)
+  wise-skill-hub import-hub <file> [--apply]  Compare archive against hub (default report; --apply backs up and writes)
+  wise-skill-hub harnesses               Harness table (6 built-ins + custom; enabled/detected)
+  wise-skill-hub config                  Print the effective config as JSON
+  wise-skill-hub hub pull [--no-sync]    Update the company hub with git pull (+ sync)
+  wise-skill-hub setup list [--refresh] [--source <name>]  List setups (--refresh updates sources via git)
+  wise-skill-hub setup show <name>       Setup content + install plan (read-only preview)
+  wise-skill-hub setup install <name> [--apply]  Install setup (default preview; --apply writes)
+  wise-skill-hub setup publish <file>    Publish a setup file to the hub (setups/<name>.json)
+  wise-skill-hub scan [dir] [--json]     Scan the project and recommend setups by technology
+  wise-skill-hub site [--out <dir>]      Generate a static web catalog from hub content (default: ./wise-skill-hub-site)
+  wise-skill-hub serve [--port <port>]   Serve the catalog on localhost (127.0.0.1, default port 4173)
+
+Note: registry/portal is coming in M3.`;
+
+const HELP_TR = `wise-skill-hub — hub → ajan skill senkronu + güncelleme kontrolü
 
 Kullanım:
   wise-skill-hub init [<hub-url>] [--dir <dizin>] [--harnesses a,b] [--lang tr|en] [--yes]
@@ -98,6 +122,18 @@ Kullanım:
 
 Not: registry/portal M3'te gelecek.`;
 
+const HELP = HELP_EN;
+
+// Etkin dil config'ten okunur; config yoksa/bozuksa `en` (help/usage için güvenli varsayılan).
+function uiLang() {
+  try {
+    const r = config.resolveConfig();
+    return (r.config.lang || 'en') === 'tr' ? 'tr' : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
 const RESOLVED_COMMANDS = new Set([
   'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
   'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve',
@@ -109,7 +145,8 @@ async function main(argv = []) {
 
   try {
     if (cmd === undefined || cmd === 'help' || cmd === '-h' || cmd === '--help') {
-      console.log(HELP);
+      const helpLang = uiLang();
+      console.log(helpLang === 'tr' ? HELP_TR : HELP_EN);
       return 0;
     }
 
@@ -127,11 +164,14 @@ async function main(argv = []) {
     }
 
     if (!RESOLVED_COMMANDS.has(cmd)) {
-      console.error(`Bilinmeyen komut: ${cmd}\n\n${HELP}`);
+      const lang = uiLang();
+      console.error(`${messages.t(lang, 'cli.unknownCommand', { cmd })}\n\n${lang === 'tr' ? HELP_TR : HELP_EN}`);
       return 1;
     }
 
     const resolved = config.resolveConfig();
+    const lang = resolved.config.lang || 'en';
+    const usage = (u) => console.error(messages.t(lang, 'cli.usage', { usage: u }));
 
     switch (cmd) {
       case 'report':
@@ -164,7 +204,7 @@ async function main(argv = []) {
         if (rest[0] === 'pull') {
           return await git.cmdHubPull({ resolved, noSync: !!flags['no-sync'] });
         }
-        console.error('Kullanım: wise-skill-hub hub pull [--no-sync]');
+        usage('wise-skill-hub hub pull [--no-sync]');
         return 1;
       case 'setup': {
         const sub = rest[0];
@@ -173,33 +213,33 @@ async function main(argv = []) {
         }
         if (sub === 'show') {
           if (!rest[1]) {
-            console.error('Kullanım: wise-skill-hub setup show <ad>');
+            usage('wise-skill-hub setup show <ad>');
             return 1;
           }
           return await setupInstall.cmdSetupShow({ name: rest[1], resolved });
         }
         if (sub === 'install') {
           if (!rest[1]) {
-            console.error('Kullanım: wise-skill-hub setup install <ad> [--apply]');
+            usage('wise-skill-hub setup install <ad> [--apply]');
             return 1;
           }
           return await setupInstall.cmdSetupInstall({ name: rest[1], apply: !!flags.apply, resolved });
         }
         if (sub === 'publish') {
           if (!rest[1]) {
-            console.error('Kullanım: wise-skill-hub setup publish <dosya>');
+            usage('wise-skill-hub setup publish <dosya>');
             return 1;
           }
           return await setups.cmdSetupPublish({ file: rest[1], resolved });
         }
-        console.error('Kullanım: wise-skill-hub setup <list|show|install|publish> ...');
+        usage('wise-skill-hub setup <list|show|install|publish> ...');
         return 1;
       }
       case 'scan':
         return await scan.cmdScan({ projectDir: rest[0] || '.', json: !!flags.json, resolved });
       case 'site':
         if (flags.out === '') {
-          console.error('Kullanım: wise-skill-hub site [--out <dizin>]');
+          usage('wise-skill-hub site [--out <dizin>]');
           return 1;
         }
         return await siteMod.cmdSite({ out: flags.out || rest[0] || null, resolved });
@@ -281,7 +321,7 @@ module.exports = {
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI
-  parseCliArgs, HELP, main,
+  parseCliArgs, HELP, HELP_EN, HELP_TR, main,
 };
 
 if (require.main === module) {
