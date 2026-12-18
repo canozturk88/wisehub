@@ -15,6 +15,7 @@ const setups = require('./src/setups.js');
 const agents = require('./src/agents.js');
 const mcp = require('./src/mcp.js');
 const setupInstall = require('./src/setup-install.js');
+const scan = require('./src/scan.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -218,6 +219,9 @@ module.exports = {
   FAILURE_KINDS: setupInstall.FAILURE_KINDS, loadSetupPlan: setupInstall.loadSetupPlan,
   buildInstallPlan: setupInstall.buildInstallPlan, applyInstallPlan: setupInstall.applyInstallPlan,
   cmdSetupShow: setupInstall.cmdSetupShow, cmdSetupInstall: setupInstall.cmdSetupInstall,
+  // Scan modülü
+  TAG_VOCABULARY: scan.TAG_VOCABULARY, detectProjectTags: scan.detectProjectTags,
+  buildRecommendations: scan.buildRecommendations, cmdScan: scan.cmdScan,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI

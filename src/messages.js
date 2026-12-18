@@ -47,6 +47,12 @@ const MESSAGES = {
     'setup.show.mcpSourceUrl': '  MCP {name}: {url}',
     'setup.show.actions': 'Actions:',
     'setup.action': '  {icon} {kind}{harness} {name}{detail}',
+    'scan.detected': 'Detected: {tags}',
+    'scan.noTags': 'No project technologies detected.',
+    'scan.noRecommendations': 'No matching setups found.',
+    'scan.recommendations': 'Recommended setups:',
+    'scan.recommendation': '  {name} [{source}] — matched: {matchedTags} (score: {score}) — recommended by: {recommendedBy}',
+    'scan.install': '    install: wise-skill-hub setup install {name}',
   },
   tr: {
     'init.configExists': 'Config zaten mevcut: {path}; üzerine yazılmadı.',
@@ -92,6 +98,12 @@ const MESSAGES = {
     'setup.show.mcpSourceUrl': '  MCP {name}: {url}',
     'setup.show.actions': 'İşlemler:',
     'setup.action': '  {icon} {kind}{harness} {name}{detail}',
+    'scan.detected': 'Tespit edilen: {tags}',
+    'scan.noTags': 'Proje teknolojisi tespit edilmedi.',
+    'scan.noRecommendations': 'Eşleşen setup bulunamadı.',
+    'scan.recommendations': 'Önerilen setup\'lar:',
+    'scan.recommendation': '  {name} [{source}] — eşleşen: {matchedTags} (skor: {score}) — öneren: {recommendedBy}',
+    'scan.install': '    kur: wise-skill-hub setup install {name}',
   },
 };
 
