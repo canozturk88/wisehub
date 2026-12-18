@@ -7,10 +7,9 @@ const os = require('os');
 const PROTECTED = new Set(['aso', 'ego-browser']);
 const EXPORT_LOCK_NAME = '.skill-lock-export.json';
 
-// scanDir/readLock/dirHash/cmdSync geçici olarak wise-skill-hub.js'de yaşar
-// (Task 4'te src/sync.js'e taşınınca import güncellenir). Lazy require: döngüsel
+// scanDir/readLock/dirHash/cmdSync src/sync.js'de yaşar. Lazy require: döngüsel
 // yükleme sırasında eksik exports yakalanmasın.
-function hub() { return require('../wise-skill-hub.js'); }
+function hub() { return require('./sync.js'); }
 
 function defaultBackupDir() {
   return path.join(os.homedir(), `wise-skill-hub-backup-${new Date().toISOString().slice(0, 10)}`);
