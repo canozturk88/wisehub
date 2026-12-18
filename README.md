@@ -1,90 +1,136 @@
 # wise-skill-hub
 
-Hub-based skill sync + update checking + setup (skill/agent/MCP) catalog + project scanning for coding agent harnesses (Claude Code / opencode / pi + 6 built-in harnesses).
-Cross-platform: Windows + macOS + Linux. Zero dependencies, Node ≥ 18.
+**Hub-based skill, agent, and MCP setup management for AI coding harnesses.**
+
+wise-skill-hub gives teams a single source of truth for their AI development environment. Skills, agents, MCP server definitions, and recommended setups live in one Git-based hub and are distributed to every supported coding harness on Windows, macOS, and Linux — with zero npm dependencies (Node.js ≥ 18).
 
 _[English](README.md) · [Türkçe](README.tr.md)_
 
-- **Hub:** personal/legacy default `~/.agents/skills` + `~/.agents/.skill-lock.json`; company hub `~/.wise-skill-hub/hub`
-- **Agents:** `~/.claude/skills` · `~/.config/opencode/skills` · `~/.pi/agent/skills` (+ codex, cursor, copilot)
-- **Link type:** Windows → junction (no admin required), macOS/Linux → symlink
+## Highlights
 
-## Installation
+- **One hub, many harnesses** — `claude`, `opencode`, `pi`, `codex`, `cursor`, `copilot`, plus custom harnesses defined in configuration.
+- **One-command onboarding** — `init` clones a company hub, writes the user config, links detected harnesses, and installs the company's default setups after approval.
+- **Recommendation layer (setups)** — bundle skills, agents, and MCP servers under a named, versionable recommendation with preview, backup, and rollback safety.
+- **Project scanning** — `scan` detects a project's technology stack and recommends matching setups from the hub.
+- **Web catalog** — `site` generates a self-contained static HTML catalog; `serve` hosts it locally on `127.0.0.1`.
+- **Safe by default** — preview before apply, timestamped backups, drift protection, protected names, local symlink protection, and deterministic offline behavior.
 
-No npm publish needed — distribution is via GitHub (the repo must be public):
+## Quick start
+
+Run directly from GitHub — no npm publication or local installation required (repository must be public):
 
 ```bash
-# 1) Persistent install (recommended): clone + npm link (no npm install needed — zero dependencies)
-git clone https://github.com/canozturk88/wise-skill-hub ~/wise-skill-hub    # On Windows: C:\Projects\wise-skill-hub
-cd ~/wise-skill-hub
-npm link
-wise-skill-hub --help
-
-# 2) One-off without installing (npx straight from GitHub; does not use the npm registry)
 npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-> `npx github:...` works when the repo is public and fetches from GitHub on each run; pin a version with `github:canozturk88/wise-skill-hub#v0.1.0` (tag/commit). If the repo is private, git authentication is required, or use clone + `npm link`.
+Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v0.1.0`.
+
+> Examples below use the short form `wise-skill-hub <command>`. If the CLI is not on your PATH, replace `wise-skill-hub` with `npx -y github:canozturk88/wise-skill-hub`.
+
+## Supported harnesses
+
+| Harness | Skills | Agents | MCP |
+|---|---|---|---|
+| Claude Code (`claude`) | ✓ | Markdown (`~/.claude/agents`) | JSON (`~/.claude.json`) |
+| opencode | ✓ | Markdown (`~/.config/opencode/agent`) | — |
+| pi | ✓ | — | — |
+| Codex | ✓ | TOML (`~/.codex/agents`) | — |
+| Cursor | ✓ | — | JSON (`~/.cursor/mcp.json`) |
+| GitHub Copilot (`copilot`) | ✓ | — | — |
+
+Skill links use junctions on Windows (no administrator privileges required) and symlinks on macOS/Linux. Custom harnesses can be added in `~/.wise-skill-hub/config.json` with an `id`, `skillsDir`, and optional `agentsDir`/`mcp`.
 
 ## Commands
 
-| Command | What it does |
+| Command | Description |
 |---|---|
-| `wise-skill-hub init [hub-url] [--dir dir] [--harnesses a,b] [--lang tr\|en] [--yes]` | Setup/onboarding: clones the company hub or adopts the personal hub; writes config, syncs after approval |
-| `wise-skill-hub report [--md file]` | Inventory matrix + drift/orphan/broken findings |
-| `wise-skill-hub check` | Read-only update report (GitHub API date/SHA + bmad npm version) |
-| `wise-skill-hub sync [--dry-run]` | Hub→enabled harness sync (missing links, copy→link, moves, dead link cleanup) |
-| `wise-skill-hub apply [name...]` | Applies updates: hub backup + `npx skills update -g -y` + automatic sync (skills CLI skipped on company root) |
-| `wise-skill-hub apply --bmad` | bmad reinstall (`npx bmad-method@latest install` — moved to 7.x, 2026-12-11) |
-| `wise-skill-hub export-hub [file]` | Exports hub + lock as tar.gz (default: `~/wise-skill-hub-export-<date>.tar.gz`) |
-| `wise-skill-hub import-hub <file> [--apply]` | Compares archive against hub — default read-only report; `--apply` backs up different items and overwrites |
-| `wise-skill-hub harnesses` | Harness table: 6 built-ins + custom, enabled/detected state and capabilities |
-| `wise-skill-hub config` | Prints the effective (merged) config as JSON |
-| `wise-skill-hub hub pull [--no-sync]` | `git pull --ff-only` in the company hub directory + sync (`--no-sync` pulls only) |
-| `wise-skill-hub setup list [--refresh] [--source <name>]` | Lists setups in hub + `setupSources` sources (`--refresh` clones/pulls sources via git) |
-| `wise-skill-hub setup show <name>` | Setup content + install plan preview (what will be written to which harness; offline) |
-| `wise-skill-hub setup install <name> [--apply]` | Default is **preview**; `--apply` installs skill/agent/MCP (backup + lockfile + automatic sync) |
-| `wise-skill-hub setup publish <file>` | Validates the setup file, copies it to hub as `setups/<name>.json` (existing file backed up on conflict) |
-| `wise-skill-hub scan [dir] [--json]` | Scans the project directory (default `.`), recommends setups by technology (read-only, offline) |
-| `wise-skill-hub site [--out <dir>]` | Generates a single-file static HTML web catalog from hub content (default: `./wise-skill-hub-site`) |
-| `wise-skill-hub serve [--port <port>]` | Serves the catalog locally on `127.0.0.1` only (read-only; default port 4173) |
+| `wise-skill-hub init [hub-url] [--dir dir] [--harnesses a,b] [--lang tr\|en] [--yes]` | Onboarding: clones the company hub or adopts the personal hub; writes config and syncs after approval |
+| `wise-skill-hub report [--md file]` | Inventory matrix plus drift, orphan, and broken-link findings |
+| `wise-skill-hub check` | Read-only update report (GitHub API date/SHA + npm version) |
+| `wise-skill-hub sync [--dry-run]` | Hub → enabled harness synchronization (links, copy→link conversion, moves, dead-link cleanup) |
+| `wise-skill-hub apply [name...]` | Applies approved updates (hub backup, skills CLI update on legacy root, automatic sync) |
+| `wise-skill-hub apply --bmad` | Reinstalls BMAD Method (`npx bmad-method@latest install`) |
+| `wise-skill-hub export-hub [file]` | Export hub + lockfile as `tar.gz` |
+| `wise-skill-hub import-hub <file> [--apply]` | Compare an archive against the hub (default read-only report; `--apply` backs up and writes) |
+| `wise-skill-hub harnesses` | Harness table: built-ins and custom, enabled/detected state, capabilities |
+| `wise-skill-hub config` | Print the effective (merged) configuration as JSON |
+| `wise-skill-hub hub pull [--no-sync]` | `git pull --ff-only` in the company hub followed by sync |
+| `wise-skill-hub setup list [--refresh] [--source name]` | List setups in the hub and configured sources (`--refresh` updates sources via git) |
+| `wise-skill-hub setup show <name>` | Setup content and installation plan preview (read-only, offline) |
+| `wise-skill-hub setup install <name> [--apply]` | Install a setup (default: preview; `--apply` writes with backup, lockfile, and sync) |
+| `wise-skill-hub setup publish <file>` | Validate a setup file and publish it to the hub as `setups/<name>.json` |
+| `wise-skill-hub scan [dir] [--json]` | Scan a project directory and recommend setups by technology (read-only, offline) |
+| `wise-skill-hub site [--out dir]` | Generate a single-file static HTML web catalog from hub content |
+| `wise-skill-hub serve [--port port]` | Serve the catalog locally on `127.0.0.1` (read-only; default port 4173) |
 
-> Note: `check` and `apply --bmad` share the same target: npm **latest** (7.x — transition 2026-12-11). In v7 the local version marker is `~/.agents/skills/bmod-core-tools/bmod.toml` (`[bmod] version`); the old `~/_bmad/_config/manifest.yaml` is read only as a v6 backup.
->
-> Note (uv/Python): the v7 installer runs `uv run setup.py`. If the uv-managed Python crashes on TLS (`OPENSSL_Uplink … no OPENSSL_Applink`), select a working system Python via `UV_PYTHON` — on this machine the permanent fix is the user environment variable `UV_PYTHON=3.14`.
+### Update checks
 
-## Config layers
+`check` and `apply --bmad` target npm `latest` (BMAD 7.x). Local version markers: v7 reads `~/.agents/skills/bmod-core-tools/bmod.toml` (`[bmod] version`); the v6 `~/_bmad/_config/manifest.yaml` is used only as a legacy fallback.
 
-Two file layers are merged; CLI flags always win:
+> Python/uv note: the BMAD v7 installer runs `uv run setup.py`. If the uv-managed Python fails with a TLS error (`OPENSSL_Uplink … no OPENSSL_Applink`), set `UV_PYTHON` to a working system Python.
 
-1. **User config:** `~/.wise-skill-hub/config.json` (`hub.root`, `hub.remote`/`branch`, `harnesses`, `protected`, `updates`, `lang`).
-2. **Company hub config:** `<hubRoot>/hub.json` (`defaultSetups`, `protected`, `updates`, `lang`, `setupSources`).
+## Configuration
 
-Precedence: CLI flag > user config > `<hubRoot>/hub.json` > built-in defaults. `protected` is a union; `updates` and `harnesses` merge per key (user wins). `wise-skill-hub config` prints the effective result as JSON; broken JSON or invalid `lang` is never silently ignored — clear error + exit code 1.
+Two layers are merged; CLI flags always take precedence:
 
-**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for the newer commands (`init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`) are fully localized; legacy command output (report/sync/check/apply/import/export) is still Turkish.
+1. **User config:** `~/.wise-skill-hub/config.json` — `hub.root`, `hub.remote`/`branch`, `harnesses`, `protected`, `updates`, `lang`.
+2. **Company hub config:** `<hubRoot>/hub.json` — `defaultSetups`, `protected`, `updates`, `lang`, `setupSources`.
 
-**Legacy compatibility:** when `~/.wise-skill-hub/config.json` does not exist, behavior stays as before (legacy mode): hub root `~/.agents`, only `claude`/`opencode`/`pi` enabled, `protected = {aso, ego-browser}`, `lang = tr`, updates via `updates.bmad` / skills CLI.
+Precedence: CLI flag > user config > `<hubRoot>/hub.json` > built-in defaults. `protected` is merged as a union; `updates` merge per key (user wins); `harnesses` are defined in user config and merge per field against built-in adapter defaults. `wise-skill-hub config` prints the effective result. Invalid JSON or an unsupported `lang` fails with a clear error and exit code 1 — never silently.
 
-## Multi-harness
+**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, and `serve`, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
 
-6 built-in harnesses: `claude`, `opencode`, `pi`, `codex`, `cursor`, `copilot`. In legacy mode only the first three are enabled; with a config, detected harnesses are enabled automatically (can be forced with `--harnesses claude,cursor`). In `~/.wise-skill-hub/config.json`, `harnesses.<id>` can disable a harness (`enabled: false`) or define a custom harness with an unknown id + `skillsDir`/`agentsDir` (`~` is expanded). `wise-skill-hub harnesses` lists the whole table. `sync` only touches skills; agent/MCP writes happen only via `setup install --apply` with user approval.
+**Legacy compatibility:** when `~/.wise-skill-hub/config.json` does not exist, the CLI runs in legacy mode: hub root `~/.agents`, `claude`/`opencode`/`pi` enabled, `protected = {aso, ego-browser}`, `lang = tr`, updates via `updates.bmad` and the skills CLI.
+
+### Example user config
+
+```json
+{
+  "version": 1,
+  "hub": {
+    "root": "~/.wise-skill-hub/hub",
+    "remote": "git@github.com:acme/ai-hub.git",
+    "branch": "main"
+  },
+  "harnesses": {
+    "claude": { "enabled": true },
+    "cursor": { "enabled": false }
+  },
+  "protected": ["aso", "ego-browser"],
+  "lang": "en",
+  "setupSources": [
+    { "name": "public", "url": "https://github.com/acme/public-setups.git", "branch": "main" }
+  ]
+}
+```
 
 ## Company onboarding
 
 ```bash
-# Without installing (from GitHub, no npm publish needed):
-npx -y github:canozturk88/wise-skill-hub init <hub-url>   # clones hub to ~/.wise-skill-hub/hub, writes config, syncs after approval
-# (with clone + npm link install, simply: wise-skill-hub init <hub-url>)
-wise-skill-hub hub pull                      # pull updates + sync
+npx -y github:canozturk88/wise-skill-hub init <hub-url>
+wise-skill-hub hub pull
 ```
 
-`init` does not touch an existing personal hub (`~/.agents`); personal skills stay in place. It never overwrites an existing config. No mutation without approval: the plan is previewed and confirmed (`--yes` for automatic). If the company hub has a `hub.json`, `defaultSetups` are added to the preview and installed after approval (skill links + agent + MCP; a missing setup name is skipped with a warning line and does not change the exit code).
+`init` clones the company hub to `~/.wise-skill-hub/hub`, writes the user config, and syncs detected harnesses after approval (`--yes` for non-interactive use). An existing personal hub at `~/.agents` is never modified, and an existing config is never overwritten.
+
+If the company hub contains a `hub.json` with `defaultSetups`, those setups are included in the preview and installed after approval (skill links, agents, MCP definitions). Missing setup names are reported as warnings and do not change the exit code. No filesystem mutation occurs without approval.
+
+### Hub repository layout
+
+```text
+<company-hub>/
+├── hub.json                   # company defaults: defaultSetups, protected, updates, lang, setupSources
+├── .skill-lock.json           # skills CLI lockfile
+├── skills/<name>/SKILL.md     # hub skills
+├── agents/<name>.md           # canonical agent definitions (Markdown frontmatter + prompt)
+├── mcp/<name>.json            # harness-independent MCP server definitions
+└── setups/<name>.json         # recommended setups
+```
 
 ## Setups (recommendations)
 
-A setup is a recommendation package: it installs skill + agent + MCP items from the hub (or from a `setupSources` source) under one name. Schema (`setups/<name>.json`):
+A setup is a named recommendation package that installs skills, agents, and MCP servers from the hub (or from a configured source) under one name.
 
 ```json
 {
@@ -98,46 +144,44 @@ A setup is a recommendation package: it installs skill + agent + MCP items from 
 }
 ```
 
-- Name rule: `[a-z0-9][a-z0-9._-]*`; `..`, `/`, absolute paths are rejected. `name` must match the file name.
-- `skills`/`agents`/`mcp` lists point to `skills/<name>/`, `agents/<name>.md`, `mcp/<name>.json` items in the hub; if the same name exists in a `setupSources` source, the source content is preferred and copied into the hub during install (the hub remains the single source of truth).
-- `tags` are normalized to lowercase; `scan` recommendations match on these tags.
-
-Commands:
+- **Names:** `[a-z0-9][a-z0-9._-]*`; `..`, `/`, and absolute paths are rejected. `name` must match the file name.
+- **Item references:** `skills`/`agents`/`mcp` point to `skills/<name>/`, `agents/<name>.md`, and `mcp/<name>.json` in the hub. If the same item exists in a `setupSources` source, the source content is preferred and copied into the hub during install.
+- **Tags:** normalized to lowercase; `scan` recommendations match on these tags.
 
 ```bash
-wise-skill-hub setup list                      # hub + cached sources (cache only; no network)
+wise-skill-hub setup list                      # hub + cached sources (offline)
 wise-skill-hub setup list --refresh            # clone/pull sources via git (the only networked setup command)
 wise-skill-hub setup list --source <name>      # filter to one source
 wise-skill-hub setup show postgres             # content + install preview
 wise-skill-hub setup install postgres          # preview only — nothing is written
-wise-skill-hub setup install postgres --apply  # apply: write skill/agent/MCP, take backup, sync
-wise-skill-hub setup publish ./postgres.json   # copy setup file to hub as setups/postgres.json
+wise-skill-hub setup install postgres --apply  # apply: write skill/agent/MCP, backup, lockfile, sync
+wise-skill-hub setup publish ./postgres.json   # publish to hub as setups/postgres.json
 ```
 
-Install semantics:
+### Installation semantics
 
-- **Preview by default:** `setup install <name>` only prints the plan (`•` / `✗` lines) and exits 0. Writing happens only with `--apply`.
-- **`--apply`:** installs missing items, skips identical items, backs up different hub items under `~/wise-skill-hub-backup-<date>/` and overwrites them; never touches PROTECTED names or local symlinks. Automatic `sync` runs at the end.
-- **Errors:** an MCP definition with a missing `${VAR}` environment variable is never written to harness config (`env-missing`, exit 1); a corrupt existing harness config JSON is never overwritten (`mcp-config-invalid`, exit 1); missing/invalid source items (`item-missing`/`item-invalid`) are reported.
-- **Lockfile:** skills copied into / overwritten in the hub from a setup are recorded in `.skill-lock.json` with `source: "setup:<name>"`, `sourceType: "setup"`; `check` skips these entries for upstream checks.
+- **Preview by default:** `setup install <name>` prints the plan and exits 0. Files are written only with `--apply`.
+- **`--apply`:** installs missing items, skips identical content, backs up differing hub items under `~/wise-skill-hub-backup-<date>/` before overwriting, and never touches protected names or local symlinks. An automatic `sync` runs at the end.
+- **Errors:** an MCP definition with a missing `${VAR}` environment variable is not written (`env-missing`, exit 1); a corrupt harness config JSON is never overwritten (`mcp-config-invalid`, exit 1); missing or invalid items are reported (`item-missing` / `item-invalid`).
+- **Lockfile:** skills copied into or overwritten in the hub from a setup are recorded in `.skill-lock.json` with `source: "setup:<name>"` and `sourceType: "setup"`. `check` skips these entries for upstream checks.
 
 ### Sources (`setupSources`)
 
-The hub is always the first source. Additional git sources are defined via `setupSources` in `~/.wise-skill-hub/config.json` or `<hubRoot>/hub.json`:
+The hub is always the first source. Additional Git sources are declared via `setupSources` in `~/.wise-skill-hub/config.json` or `<hubRoot>/hub.json`:
 
 ```json
 {
   "setupSources": [
-    { "name": "public", "url": "https://github.com/some/agent-setups.git", "branch": "main" }
+    { "name": "public", "url": "https://github.com/acme/public-setups.git", "branch": "main" }
   ]
 }
 ```
 
-Sources are cached under `~/.wise-skill-hub/sources/<name>/` and use the same layout (`setups/`, `skills/`, `agents/`, `mcp/`). Only `setup list --refresh` clones/pulls; `list`/`show`/`install`/`publish`/`scan` read the cache and print a warning line (without crashing) for an uncached source. If the same setup name exists in multiple sources, the hub (or the earlier source) wins. Qualified names (`source:setup`) are supported; after `publish`, commit/PR is up to the user (a `git -C <hubRoot> add setups/<file>` hint is printed).
+Sources are cached under `~/.wise-skill-hub/sources/<name>/` and use the same layout (`setups/`, `skills/`, `agents/`, `mcp/`). Only `setup list --refresh` clones or pulls; `list`, `show`, `install`, `publish`, and `scan` read the cache and emit a warning line for uncached sources without failing. On name collisions the hub (or the earlier source) wins. Qualified names (`source:setup`) are supported. After `publish`, committing and opening a pull request is left to the user (a `git -C <hubRoot> add setups/<file>` hint is printed).
 
-### pgbot example
+### Example: pgbot
 
-Example of vendoring pgbot — an MCP server + skill for Postgres intelligence — into the hub:
+Vendoring [pgbot](https://github.com/pgrundev/pgbot) — an MCP server and skill for Postgres intelligence — into a hub:
 
 `mcp/pgbot.json`:
 
@@ -150,7 +194,7 @@ Example of vendoring pgbot — an MCP server + skill for Postgres intelligence �
 }
 ```
 
-`skills/pgbot/SKILL.md`: pgbot's skill content is copied into the hub via PR.
+`skills/pgbot/SKILL.md`: pgbot's skill content is added to the hub via pull request.
 
 `setups/postgres.json`:
 
@@ -166,17 +210,17 @@ Example of vendoring pgbot — an MCP server + skill for Postgres intelligence �
 }
 ```
 
-If `DATABASE_URL` is not in the environment, `setup install postgres --apply` does not write the MCP config and fails with `env-missing`; `scan` recommends this setup for a project that uses Postgres.
+If `DATABASE_URL` is not set, `setup install postgres --apply` does not write the MCP config and exits with code 1 reporting `env-missing`. `scan` recommends this setup for projects that use Postgres.
 
 ## Project scanning (`scan`)
 
 ```bash
 wise-skill-hub scan                 # current directory
-wise-skill-hub scan ./app           # specify a directory
+wise-skill-hub scan ./app           # specific directory
 wise-skill-hub scan --json          # machine-readable output
 ```
 
-`scan` only looks at file-name/manifest signals (`package.json`, `tsconfig.json`, `pyproject.toml`, `requirements.txt`, `docker-compose.yml`, etc.); it **never reads `.env*` files** and never touches the network. Detected tags (`node`, `typescript`, `react`, `nextjs`, `react-native`, `expo`, `python`, `dotnet`, `go`, `rust`, `docker`, `github-actions`, `postgres`, `sql`) are intersected with the `tags` of hub + source setups; matching setups are sorted by score.
+`scan` inspects only file-name and manifest signals (`package.json`, `tsconfig.json`, `pyproject.toml`, `requirements.txt`, `docker-compose.yml`, etc.). It never reads `.env*` files and performs no network access. Detected tags — `node`, `typescript`, `react`, `nextjs`, `react-native`, `expo`, `python`, `dotnet`, `go`, `rust`, `docker`, `github-actions`, `postgres`, `sql` — are intersected with setup `tags`; matches are ranked by score.
 
 Sample output:
 
@@ -187,18 +231,39 @@ Recommended setups:
     install: wise-skill-hub setup install postgres
 ```
 
-`--json` contract: `{ "detectedTags": [...], "recommendations": [{ "name", "source", "recommendedBy", "matchedTags", "score", "skills", "agents", "mcp", "description" }] }`.
+`--json` contract:
+
+```json
+{
+  "detectedTags": ["postgres", "sql"],
+  "recommendations": [
+    {
+      "name": "postgres",
+      "source": "hub",
+      "recommendedBy": "ali",
+      "matchedTags": ["postgres", "sql"],
+      "score": 2,
+      "skills": ["pgbot"],
+      "agents": [],
+      "mcp": ["pgbot"],
+      "description": "Postgres MCP + skill (pgbot)"
+    }
+  ]
+}
+```
 
 ## Web catalog (`site` / `serve`)
 
 ```bash
 wise-skill-hub site                      # generates ./wise-skill-hub-site/index.html
 wise-skill-hub site --out _site          # specify output directory
-wise-skill-hub serve                     # http://127.0.0.1:4173/ (default port)
+wise-skill-hub serve                     # http://127.0.0.1:4173/
 wise-skill-hub serve --port 8080         # change the port
 ```
 
-`site` generates a single-file static catalog (`index.html`) from `setups/`, `skills/`, `agents/` and `mcp/` in the hub root; it writes only to the `--out` directory (default `./wise-skill-hub-site`). The output loads no external CDN/resources; it can be copied to any static host or intranet, or published with GitHub Pages. Example GitHub Actions workflow:
+`site` generates a single-file static catalog (`index.html`) from `setups/`, `skills/`, `agents/`, and `mcp/` in the hub root. It writes only to the `--out` directory (default `./wise-skill-hub-site`). The output loads no external CDN or resources and can be hosted on any static server, intranet, or GitHub Pages.
+
+Example GitHub Actions workflow:
 
 ```yaml
 name: catalog
@@ -236,72 +301,70 @@ jobs:
         uses: actions/deploy-pages@v4
 ```
 
-> Note: `site` reads `setups/`, `skills/`, `agents/` and `mcp/` under `hub.root`. On a clean GitHub Actions runner, without a user config `resolveConfig()` falls back to legacy mode and reads `~/.agents`; that is why the workflow first writes a bootstrap config pointing `hub.root` at the checkout directory (`$GITHUB_WORKSPACE`). Otherwise an empty catalog is published. `npx -y github:...` needs no npm publish while the repo is public; if the `wise-skill-hub` repo is private, check it out separately and run `node <tool-dir>/wise-skill-hub.js site --out _site`.
+> The workflow writes a bootstrap config first because a clean runner has no user config; without it `resolveConfig()` falls back to legacy mode and reads `~/.agents`, producing an empty catalog. If the `wise-skill-hub` repository is private, check it out separately and run `node <tool-dir>/wise-skill-hub.js site --out _site`.
 
-`serve` serves the same catalog over `node:http`, **on `127.0.0.1` only**, read-only (only `GET`/`HEAD`; never writes files). An invalid port (`abc`, negative, `>65535`) or an occupied port returns a clear error + exit code 1; if `--port` is omitted, 4173 is used.
+`serve` hosts the same catalog over `node:http`, bound to **`127.0.0.1` only**, read-only (`GET`/`HEAD` only; no filesystem writes). Invalid ports (`abc`, negative, `>65535`) and occupied ports produce a clear error and exit code 1. Default port: 4173.
 
-In the browser, the search box and tag buttons provide text search + tag filtering; the `wise-skill-hub setup install <name>` command on each setup card can be copied with one click. The UI language (`html lang` and labels) follows the config `lang` (`tr`/`en`) value.
+The catalog supports text search and tag filtering in the browser, and one-click copy of the `wise-skill-hub setup install <name>` command on each setup card. UI language (`html lang` and labels) follows the configured `lang` (`tr`/`en`).
 
-Security: all text coming from hub content is escaped when written to HTML (`escapeHtml`), the embedded JSON is made safe with `<` → `\u003c`, client JS uses data via `textContent`/`dataset`; no external network requests are made. The catalog is a snapshot — re-run `site` after the hub is updated.
-
-## Known limits (M2.5)
-
-- M2 done: setup schema/sources/`setup list/show/install/publish`, agent (Markdown + codex TOML) and MCP (JSON merge) installation, `scan`, `init` `defaultSetups` installation.
-- M2.5 done: `site`/`serve` web catalog (`src/site.js` + `src/serve.js`, CLI `site`/`serve`). Next is M3: central registry/portal (auth/roles, publishing from the web).
-- MCP writes happen only on harnesses with JSON support (`claude`, `cursor`); for codex/opencode/copilot/pi MCP a `harness-mcp-unsupported` line is reported. No Codex TOML MCP writer in M2.
-- Newer commands (`init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`) use the tr/en message table; legacy command output remains Turkish (docs: [README.tr.md](README.tr.md)).
-- In a company hub, skill updates are via `hub pull`; `apply` skips the skills CLI step.
+**Security:** all hub-derived text is HTML-escaped (`escapeHtml`), embedded JSON is sanitized (`<` → `\u003c`), and client JavaScript uses `textContent`/`dataset` only — no external network requests. The catalog is a snapshot; re-run `site` after hub updates.
 
 ## Skill wrapper
 
 ```bash
-cp -R skill/wise-skill-hub ~/.agents/skills/    # copy into hub
-wise-skill-hub sync                              # link into all agents
+cp -R skill/wise-skill-hub ~/.agents/skills/    # add wrapper to the hub
+wise-skill-hub sync                              # link into all harnesses
 ```
 
 `skill/wise-skill-hub/` contains `SKILL.md` (English) and `SKILL.tr.md` (Turkish).
 
-## Backup / rollback
+## Backup and rollback
 
-- `sync` and `apply` copy move/convert/fix-broken sources under `~/wise-skill-hub-backup-<YYYY-MM-DD>/` before changing anything.
-- `setup install --apply` and `setup publish` back up different targets into the same backup directory:
-  hub skill `hub/<name>/`, hub agent `hub/agents/<name>.md`, hub MCP `hub/mcp/<name>.json`,
-  setup file `hub/setups/<name>.json`, harness agent `agents/<harness>/<file>`,
-  harness MCP config `mcp/<harness>/<file>`.
-- `apply` with no names (full update) backs up the whole hub + prints a warning.
-
-## Tests
-
-```bash
-npm test   # node --test (root wise-skill-hub.test.js + test/*.test.js)
-```
-
-## macOS install
-
-1. `git clone https://github.com/canozturk88/wise-skill-hub ~/wise-skill-hub && cd ~/wise-skill-hub`
-2. `npm link`
-3. `wise-skill-hub check && wise-skill-hub report` — paths are `os.homedir()`-based; the same directories are used on macOS
-4. Link type is automatic: regular symlink on macOS (junction is used only on Windows)
-5. `wise-skill-hub sync --dry-run` → approve → `wise-skill-hub sync`
-6. Skill wrapper: `cp -R skill/wise-skill-hub ~/.agents/skills/` then `wise-skill-hub sync`
+- `sync` and `apply` copy move/convert/fix-broken sources under `~/wise-skill-hub-backup-<YYYY-MM-DD>/` before modifying them.
+- `setup install --apply` and `setup publish` back up differing targets under the same backup directory:
+  - hub skill `hub/<name>/`, hub agent `hub/agents/<name>.md`, hub MCP `hub/mcp/<name>.json`
+  - setup file `hub/setups/<name>.json`
+  - harness agent `agents/<harness>/<file>`, harness MCP config `mcp/<harness>/<file>`
+- `apply` with no names (full update) backs up the entire hub and prints a warning.
 
 ## Cross-machine transfer (Windows ↔ macOS)
 
-Machines have independent hubs; skills are installed per machine. Transfer in one command:
+Each machine has an independent hub. Use the transfer commands to move a hub between machines:
 
 1. `wise-skill-hub export-hub` — creates `~/wise-skill-hub-export-<date>.tar.gz` (hub + lockfile).
-2. Move the file to the other machine (scp / usb / airdrop — whatever you have).
-3. `wise-skill-hub import-hub <file>` — **preview**: identical/missing/different report (writes nothing).
-4. `wise-skill-hub import-hub <file> --apply` — missing → copy, different → back up under `~/wise-skill-hub-backup-<date>/hub/` and overwrite; merges lockfile; automatic sync at the end (links new hub skills into agents).
+2. Copy the archive to the other machine.
+3. `wise-skill-hub import-hub <file>` — preview: identical/missing/different report; writes nothing.
+4. `wise-skill-hub import-hub <file> --apply` — missing items are copied; differing items are backed up under `~/wise-skill-hub-backup-<date>/hub/` and overwritten; lockfile is merged; automatic sync links new skills into harnesses.
 
-> Note: import updates **GREEDILY** (overwrites different after backup); it does not touch PROTECTED names (`aso`, `ego-browser`) or local symlinks.
+> Import updates greedily (overwrites differing items after backup). Protected names (`aso`, `ego-browser`) and local symlinks are never touched.
+
+## Platform notes
+
+- Paths are derived from `os.homedir()`; the same directory layout applies on Windows, macOS, and Linux.
+- Link type is automatic: junctions on Windows, symlinks on macOS/Linux; copy fallback if links are unavailable.
+- On macOS the CLI can be invoked the same way: `npx -y github:canozturk88/wise-skill-hub <command>`.
+
+## Testing
+
+```bash
+npm test   # node --test — root wise-skill-hub.test.js + test/*.test.js
+```
+
+## Scope and roadmap
+
+- **M1** complete: config layers, multi-harness adapters, Git hub root, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
+- **M2** complete: setup schema/sources, `setup list/show/install/publish`, agent (Markdown + Codex TOML) and MCP (JSON merge) installation, `scan`, `init` default setups.
+- **M2.5** complete: static/local web catalog (`site` / `serve`).
+- **M3** planned: central registry/portal (catalog API, authentication/roles, web-based publishing).
+- MCP writes are supported on JSON-config harnesses (`claude`, `cursor`); other harnesses report `harness-mcp-unsupported`. No Codex TOML MCP writer yet.
+- In a company hub, skill updates are performed with `hub pull`; `apply` skips the skills CLI step.
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
 
-## Rules
+## Policies
 
-- `apply`/migration is run manually by the user only (report + approve policy).
-- DRIFT copies (copy ≠ hub) are never overwritten — only reported.
-- Protected names: `aso`, `ego-browser` (links to plugin/system directories — untouched).
+- `apply` and migrations are run manually by the user (report-then-approve policy).
+- DRIFT copies (copy ≠ hub) are never overwritten automatically — only reported.
+- Protected names (`aso`, `ego-browser` by default) and foreign/local symlinks are never touched.

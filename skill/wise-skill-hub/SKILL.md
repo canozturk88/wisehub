@@ -7,7 +7,7 @@ description: Syncs the skill hub for coding agent harnesses (Claude Code, openco
 
 The `wise-skill-hub` CLI runs through Bash. Hub = `~/.agents/skills` (personal/legacy) or a company hub (`~/.wise-skill-hub/hub`, per config).
 
-If `wise-skill-hub` is not on PATH (clone + `npm link` not done), run the same commands with `npx -y github:canozturk88/wise-skill-hub <command>` (works when the repo is public; npm publish is not required).
+If `wise-skill-hub` is not available on PATH, invoke the same commands as `npx -y github:canozturk88/wise-skill-hub <command>` (requires the repository to be public; no npm publication is required).
 
 > Turkish version: [SKILL.tr.md](SKILL.tr.md). User-facing language follows config `lang` (`en` default with a config, `tr` in legacy no-config mode; set `"lang": "tr"` for Turkish).
 

@@ -1,6 +1,6 @@
 ---
 name: wise-skill-hub
-description: Üç coding ajanın (Claude Code, opencode, pi) skill hub'ını senkronlar, güncelleme kontrolü yapar, setup'ları (skill + agent + MCP) listeler/kurar ve projeye göre setup önerir. Skill güncellemesi/senkronu, "skill'lerim güncel mi", "skill'leri eşitle", "setup kur", "bu projeye ne lazım" denildiğinde kullan.
+description: Kodlama ajanı harness'larının (Claude Code, opencode, pi, Codex, Cursor, Copilot) skill hub'ını senkronlar, güncellemeleri kontrol eder, setup'ları (skill + agent + MCP) listeler/kurar ve projeye göre setup önerir. Skill güncellemesi/senkronu, "skill'lerim güncel mi", "skill'leri eşitle", "setup kur", "bu projeye ne lazım" denildiğinde kullan.
 ---
 
 # wise-skill-hub
@@ -9,7 +9,7 @@ description: Üç coding ajanın (Claude Code, opencode, pi) skill hub'ını sen
 
 `wise-skill-hub` CLI'ı Bash üzerinden çalıştırılır. Hub = `~/.agents/skills` (kişisel/legacy) veya şirket hub'ı (`~/.wise-skill-hub/hub`, config'e göre).
 
-`wise-skill-hub` komutu PATH'te yoksa (clone + `npm link` yapılmadıysa): aynı komutları `npx -y github:canozturk88/wise-skill-hub <komut>` ile çalıştır (repo public ise; npm publish gerekmez).
+`wise-skill-hub` komutu PATH'te değilse aynı komutları `npx -y github:canozturk88/wise-skill-hub <komut>` ile çalıştır (depo public olmalıdır; npm yayını gerekmez).
 
 ## Komutlar
 
