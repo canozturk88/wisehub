@@ -7,7 +7,8 @@ const os = require('os');
 const readline = require('node:readline');
 const { resolveConfig, resolveConfigFromUser, configPaths, LEGACY_PROTECTED, LEGACY_UPDATES } = require('./config.js');
 const { BUILTIN_HARNESSES, resolveHarnesses } = require('./harnesses.js');
-const { scanDir, collectState, planSync, executePlan } = require('./sync.js');
+const { scanDir, collectState, planSync, executePlan, cmdSync } = require('./sync.js');
+const { loadSetupPlan, applyInstallPlan } = require('./setup-install.js');
 const { gitClone } = require('./git.js');
 const { t } = require('./messages.js');
 
@@ -207,7 +208,17 @@ async function cmdInit(opts = {}, deps = {}) {
   log(T('init.plan', { count: mutating.length }));
   for (const a of mutating) log(`  ${a.kind} ${a.agent}/${a.name}`);
   const defaultSetups = resolved.config.defaultSetups || [];
-  for (const name of defaultSetups) log(T('init.defaultSetups', { name }));
+  const defaultPlans = [];
+  for (const name of defaultSetups) {
+    const res = loadSetupPlan({ input: name, resolved });
+    if (!res.ok) {
+      log(T('init.defaultSetupMissing', { name }));
+      continue;
+    }
+    defaultPlans.push(res.plan);
+    log(T('init.defaultSetups', { name, actions: res.plan.actions.length }));
+    for (const a of res.plan.actions) log(`  ${a.kind} ${a.name || ''}`.trimEnd());
+  }
 
   // 10. Onay
   if (!yes) {
@@ -226,9 +237,21 @@ async function cmdInit(opts = {}, deps = {}) {
     backupDir: resolved.paths.backupDir,
     log,
   });
-  log(T('init.done', { failed: failed.length, count: mutating.length, harnesses: st.agents.length }));
+  let setupFailed = 0;
+  let hubSkillsChanged = false;
+  for (const plan of defaultPlans) {
+    const res = applyInstallPlan(plan, { resolved, log });
+    setupFailed += res.failed.length;
+    if (res.done.some(a => a.kind === 'hub-skill-copy' || a.kind === 'hub-skill-overwrite')) {
+      hubSkillsChanged = true;
+    }
+    log(T('init.setupSummary', { name: plan.setupName, done: res.done.length, failed: res.failed.length }));
+  }
+  let syncCode2 = 0;
+  if (hubSkillsChanged) syncCode2 = cmdSync({ resolved, log });
+  log(T('init.done', { failed: failed.length + setupFailed, count: mutating.length, harnesses: st.agents.length }));
   log(T('init.nextSteps'));
-  return failed.length ? 1 : 0;
+  return (failed.length || setupFailed || syncCode2) ? 1 : 0;
 }
 
 /**

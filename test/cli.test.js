@@ -77,6 +77,33 @@ test('CLI ECONFIG: custom harness skillsDir yok → çıkış 1, stack trace yok
   }
 });
 
+test('CLI --help: setup ve scan komutları listelenir', () => {
+  const r = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  for (const k of ['setup list', 'setup install', 'setup publish', 'scan']) assert.ok(r.stdout.includes(k), k);
+});
+
+test('CLI setup/scan: geçici HOME ile list + scan --json çalışır', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-m2-'));
+  const company = path.join(home, 'company');
+  const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: company } });
+  writeJson(path.join(company, 'setups', 'postgres.json'), { name: 'postgres', description: 'PG', recommendedBy: 'ali', tags: ['postgres'], skills: [], agents: [], mcp: [] });
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-proj-'));
+  writeJson(path.join(proj, 'package.json'), { dependencies: { pg: '^8' } });
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const list = spawnSync(process.execPath, [BIN, 'setup', 'list'], { encoding: 'utf8', env });
+  assert.equal(list.status, 0, list.stderr);
+  assert.ok(list.stdout.includes('postgres'));
+  const scan = spawnSync(process.execPath, [BIN, 'scan', proj, '--json'], { encoding: 'utf8', env });
+  assert.equal(scan.status, 0, scan.stderr);
+  const parsed = JSON.parse(scan.stdout);
+  assert.ok(parsed.detectedTags.includes('postgres'));
+  assert.equal(parsed.recommendations[0].name, 'postgres');
+  const bad = spawnSync(process.execPath, [BIN, 'setup', 'install'], { encoding: 'utf8', env });
+  assert.equal(bad.status, 1);
+});
+
 test('CLI init: stdin EOF → onay reddedildi sayılır (declined), takılmaz', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-eof-'));
   const env = { ...process.env, HOME: home, USERPROFILE: home };

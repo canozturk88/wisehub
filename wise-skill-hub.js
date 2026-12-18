@@ -35,7 +35,7 @@ const AGENTS = [
 const PROTECTED = new Set(config.LEGACY_PROTECTED);
 const BMAD_UPDATE_CMD = config.LEGACY_UPDATES.bmad.cmd;
 
-const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md']);
+const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md', 'source']);
 
 /**
  * Komut sonrası argümanları ayrıştırır.
@@ -86,12 +86,17 @@ Kullanım:
   wise-skill-hub harnesses               Harness tablosu (6 yerleşik + custom; etkin/tespit edildi)
   wise-skill-hub config                  Etkin config'i JSON olarak yaz
   wise-skill-hub hub pull [--no-sync]    Şirket hub'ını git pull ile güncelle (+ senkron)
+  wise-skill-hub setup list [--refresh] [--source <ad>]  Setup'ları listele (--refresh kaynakları git ile günceller)
+  wise-skill-hub setup show <ad>         Setup içeriği + kurulum planı (salt-önizleme)
+  wise-skill-hub setup install <ad> [--apply]  Setup kur (varsayılan önizleme; --apply yazar)
+  wise-skill-hub setup publish <dosya>   Setup dosyasını hub'a yayınla (setups/<ad>.json)
+  wise-skill-hub scan [dizin] [--json]   Projeyi tara, teknolojilere göre setup öner
 
-Not: setup ve scan komutları M2'de gelecek.`;
+Not: web kataloğu/site M2.5'te gelecek (registry M3).`;
 
 const RESOLVED_COMMANDS = new Set([
   'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
-  'harnesses', 'config', 'hub',
+  'harnesses', 'config', 'hub', 'setup', 'scan',
 ]);
 
 async function main(argv = []) {
@@ -157,6 +162,37 @@ async function main(argv = []) {
         }
         console.error('Kullanım: wise-skill-hub hub pull [--no-sync]');
         return 1;
+      case 'setup': {
+        const sub = rest[0];
+        if (sub === 'list') {
+          return await setups.cmdSetupList({ resolved, refresh: !!flags.refresh, source: flags.source || null });
+        }
+        if (sub === 'show') {
+          if (!rest[1]) {
+            console.error('Kullanım: wise-skill-hub setup show <ad>');
+            return 1;
+          }
+          return await setupInstall.cmdSetupShow({ name: rest[1], resolved });
+        }
+        if (sub === 'install') {
+          if (!rest[1]) {
+            console.error('Kullanım: wise-skill-hub setup install <ad> [--apply]');
+            return 1;
+          }
+          return await setupInstall.cmdSetupInstall({ name: rest[1], apply: !!flags.apply, resolved });
+        }
+        if (sub === 'publish') {
+          if (!rest[1]) {
+            console.error('Kullanım: wise-skill-hub setup publish <dosya>');
+            return 1;
+          }
+          return await setups.cmdSetupPublish({ file: rest[1], resolved });
+        }
+        console.error('Kullanım: wise-skill-hub setup <list|show|install|publish> ...');
+        return 1;
+      }
+      case 'scan':
+        return await scan.cmdScan({ projectDir: rest[0] || '.', json: !!flags.json, resolved });
       default:
         return 1;
     }
