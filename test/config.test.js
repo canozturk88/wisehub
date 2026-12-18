@@ -145,6 +145,38 @@ test('resolveConfig: ~/ ile başlayan boşluk/Unicode hub kökü genişletilir',
   assert.equal(r.paths.legacyRoot, path.join(home, '.agents'));
 });
 
+test('mergeConfig: dizi harnesses ve geçersiz protected/updates/setupSources/defaultSetups → güvenli boş', () => {
+  const home = tmpdir();
+  const merged = mergeConfig({
+    legacy: false,
+    homeDir: home,
+    hubConfig: { protected: 'abc', updates: 'xyz', setupSources: 'nope', defaultSetups: 'front' },
+    userConfig: {
+      version: 1,
+      harnesses: ['x', 'y'],
+      protected: 42,
+      updates: ['a', 'b'],
+      setupSources: { a: 1 },
+      defaultSetups: { a: 1 },
+    },
+  });
+  assert.deepEqual(merged.harnesses, {});
+  assert.deepEqual(merged.protected, []);
+  assert.deepEqual(merged.updates, {});
+  assert.deepEqual(merged.setupSources, []);
+  assert.deepEqual(merged.defaultSetups, []);
+});
+
+test('isLegacyHubRoot: win32 büyük/küçük harf duyarsız, diğer platformlarda duyarlı', () => {
+  const home = tmpdir();
+  if (process.platform === 'win32') {
+    assert.equal(isLegacyHubRoot(path.join(home, '.Agents'), home), true);
+    assert.equal(isLegacyHubRoot(path.join(home.toUpperCase(), '.AGENTS'), home), true);
+  } else {
+    assert.equal(isLegacyHubRoot(path.join(home, '.Agents'), home), false);
+  }
+});
+
 test('mergeConfig: setupSources url dedupe, harnesses non-object → {}, configPaths türetmeleri', () => {
   const home = tmpdir();
   const merged = mergeConfig({

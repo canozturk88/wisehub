@@ -49,8 +49,14 @@ function parseCliArgs(args = []) {
         continue;
       }
       const key = a.slice(2);
-      if (VALUE_FLAGS.has(key) && i + 1 < args.length) {
-        flags[key] = args[++i];
+      if (VALUE_FLAGS.has(key)) {
+        const next = args[i + 1];
+        if (i + 1 < args.length && typeof next === 'string' && !next.startsWith('--')) {
+          flags[key] = next;
+          i++;
+        } else {
+          flags[key] = false;
+        }
       } else {
         flags[key] = true;
       }
@@ -87,72 +93,74 @@ async function main(argv = []) {
   const cmd = argv[0];
   const { flags, rest } = parseCliArgs(argv.slice(1));
 
-  if (cmd === undefined || cmd === 'help' || cmd === '-h' || cmd === '--help') {
-    console.log(HELP);
-    return 0;
-  }
-
-  // init kendi config çözümlemesini/doğrulamasını yapar; resolveConfig önceden çağrılmaz.
-  if (cmd === 'init') {
-    return initMod.cmdInit({
-      hubUrl: rest[0] || null,
-      dir: flags.dir || null,
-      harnesses: flags.harnesses
-        ? String(flags.harnesses).split(',').map(s => s.trim()).filter(Boolean)
-        : null,
-      lang: flags.lang || null,
-      yes: !!flags.yes,
-    });
-  }
-
-  if (!RESOLVED_COMMANDS.has(cmd)) {
-    console.error(`Bilinmeyen komut: ${cmd}\n\n${HELP}`);
-    return 1;
-  }
-
-  let resolved;
   try {
-    resolved = config.resolveConfig();
-  } catch (e) {
-    console.error(e.message);
-    return 1;
-  }
+    if (cmd === undefined || cmd === 'help' || cmd === '-h' || cmd === '--help') {
+      console.log(HELP);
+      return 0;
+    }
 
-  switch (cmd) {
-    case 'report':
-      return sync.cmdReport({ mdPath: flags.md || rest[0] || null, resolved });
-    case 'sync':
-      return sync.cmdSync({ dryRun: !!flags['dry-run'], resolved });
-    case 'check':
-      return updates.cmdCheck({ resolved });
-    case 'apply':
-      return updates.cmdApply(rest, flags, { resolved });
-    case 'export-hub':
-      return transfer.cmdExportHub({
-        out: rest[0],
-        hubDir: resolved.paths.skillsDir,
-        lockFile: resolved.paths.lockFile,
+    // init kendi config çözümlemesini/doğrulamasını yapar; resolveConfig önceden çağrılmaz.
+    if (cmd === 'init') {
+      return await initMod.cmdInit({
+        hubUrl: rest[0] || null,
+        dir: flags.dir || null,
+        harnesses: flags.harnesses
+          ? String(flags.harnesses).split(',').map(s => s.trim()).filter(Boolean)
+          : null,
+        lang: flags.lang || null,
+        yes: !!flags.yes,
       });
-    case 'import-hub':
-      return transfer.cmdImportHub(rest[0], {
-        apply: !!flags.apply,
-        hubDir: resolved.paths.skillsDir,
-        lockFile: resolved.paths.lockFile,
-        protectedNames: new Set(resolved.config.protected),
-        syncImpl: () => sync.cmdSync({ resolved }),
-      });
-    case 'harnesses':
-      return initMod.cmdHarnesses({ resolved });
-    case 'config':
-      return initMod.cmdConfig({ resolved });
-    case 'hub':
-      if (rest[0] === 'pull') {
-        return git.cmdHubPull({ resolved, noSync: !!flags['no-sync'] });
-      }
-      console.error('Kullanım: wise-skill-hub hub pull [--no-sync]');
+    }
+
+    if (!RESOLVED_COMMANDS.has(cmd)) {
+      console.error(`Bilinmeyen komut: ${cmd}\n\n${HELP}`);
       return 1;
-    default:
+    }
+
+    const resolved = config.resolveConfig();
+
+    switch (cmd) {
+      case 'report':
+        return await sync.cmdReport({ mdPath: flags.md || rest[0] || null, resolved });
+      case 'sync':
+        return await sync.cmdSync({ dryRun: !!flags['dry-run'], resolved });
+      case 'check':
+        return await updates.cmdCheck({ resolved });
+      case 'apply':
+        return await updates.cmdApply(rest, flags, { resolved });
+      case 'export-hub':
+        return await transfer.cmdExportHub({
+          out: rest[0],
+          hubDir: resolved.paths.skillsDir,
+          lockFile: resolved.paths.lockFile,
+        });
+      case 'import-hub':
+        return await transfer.cmdImportHub(rest[0], {
+          apply: !!flags.apply,
+          hubDir: resolved.paths.skillsDir,
+          lockFile: resolved.paths.lockFile,
+          protectedNames: new Set(resolved.config.protected),
+          syncImpl: () => sync.cmdSync({ resolved }),
+        });
+      case 'harnesses':
+        return await initMod.cmdHarnesses({ resolved });
+      case 'config':
+        return await initMod.cmdConfig({ resolved });
+      case 'hub':
+        if (rest[0] === 'pull') {
+          return await git.cmdHubPull({ resolved, noSync: !!flags['no-sync'] });
+        }
+        console.error('Kullanım: wise-skill-hub hub pull [--no-sync]');
+        return 1;
+      default:
+        return 1;
+    }
+  } catch (e) {
+    if (e && (e.code === 'ECONFIG' || e.code === 'EINVALID')) {
+      console.error(e.message);
       return 1;
+    }
+    throw e;
   }
 }
 
@@ -194,5 +202,10 @@ module.exports = {
 };
 
 if (require.main === module) {
-  main(process.argv.slice(2)).then(code => { process.exitCode = code ?? 0; });
+  main(process.argv.slice(2))
+    .then(code => { process.exitCode = code ?? 0; })
+    .catch(e => {
+      console.error(e && e.message ? e.message : String(e));
+      process.exitCode = 1;
+    });
 }

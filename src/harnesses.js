@@ -169,7 +169,9 @@ function resolveCustom(id, override, homeDir) {
  * @returns {HarnessResolved[]}
  */
 function resolveHarnesses({ config, paths, homeDir, legacy = false } = {}) {
-  const userHarnesses = (config && config.harnesses && typeof config.harnesses === 'object') ? config.harnesses : {};
+  const userHarnesses = (config && config.harnesses && typeof config.harnesses === 'object' && !Array.isArray(config.harnesses))
+    ? config.harnesses
+    : {};
   const builtinIds = new Set(BUILTIN_HARNESSES.map(h => h.id));
 
   const builtins = BUILTIN_HARNESSES.map(def => {
@@ -192,7 +194,7 @@ function resolveHarnesses({ config, paths, homeDir, legacy = false } = {}) {
  */
 function harnessAgents(harnesses) {
   return (harnesses || [])
-    .filter(h => h && h.enabled)
+    .filter(h => h && h.enabled && typeof h.skillsDir === 'string' && h.skillsDir.length > 0)
     .map(h => ({ name: h.id, dir: h.skillsDir }));
 }
 

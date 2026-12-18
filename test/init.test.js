@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const {
-  cmdInit, cmdHarnesses, cmdConfig, buildInitConfig, t, MESSAGES,
+  cmdInit, cmdHarnesses, cmdConfig, buildInitConfig, buildHarnessOverrides, t, MESSAGES,
   resolveConfig, scanDir, planSync, cmdSync,
 } = require('../wise-skill-hub.js');
 
@@ -26,6 +26,134 @@ test('mesaj tablosu: en/tr aynı anahtar kümesi, {param} yerleştirme', () => {
   assert.ok(t('en', 'init.personalUntouched', { count: 5 }).includes('5'));
   assert.ok(t('tr', 'init.personalUntouched', { count: 5 }).includes('5'));
   assert.throws(() => t('en', 'yok.anahtar'));
+});
+
+test('mesaj içerikleri: kişisel hub ipucu, done sayıları, yeniden başlat notu', () => {
+  for (const lang of ['en', 'tr']) {
+    const personal = t(lang, 'init.personalUntouched', { count: 3 });
+    assert.ok(personal.includes('3'), personal);
+    assert.ok(personal.includes('export-hub') && personal.includes('import-hub'), personal);
+    const done = t(lang, 'init.done', { count: 4, harnesses: 2, failed: 1 });
+    assert.ok(done.includes('4') && done.includes('2') && done.includes('1'), done);
+  }
+  assert.ok(/restart/i.test(t('en', 'init.nextSteps')));
+  assert.ok(/yeniden başlat/i.test(t('tr', 'init.nextSteps')));
+});
+
+test('cmdInit: klonlanan hub.json bozuk → 1, config yok, hedef dizin silindi', async () => {
+  const home = tmpdir();
+  const errors = [];
+  const gitImpl = (args) => {
+    const dir = args[args.length - 1];
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'hub.json'), '{ bozuk');
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  const code = await cmdInit(
+    { hubUrl: 'https://x/y.git', yes: true },
+    { homeDir: home, gitImpl, log: () => {}, err: (...a) => errors.push(a.join(' ')) },
+  );
+  assert.equal(code, 1);
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub', 'config.json')));
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub', 'hub')), 'klonlanan hedef silindi');
+  assert.ok(errors.join('\n').includes('hub.json'), errors.join('\n'));
+
+  // Silindikten sonra düzgün klonla tekrar init başarılı olmalı
+  const retry = await cmdInit(
+    { hubUrl: 'https://x/y.git', yes: true },
+    { homeDir: home, gitImpl: fakeClone(), log: () => {}, err: () => {} },
+  );
+  assert.equal(retry, 0);
+  assert.ok(fs.existsSync(path.join(home, '.wise-skill-hub', 'config.json')));
+});
+
+test('cmdInit: klonlanan hub.json geçersiz lang → 1, config yok, hedef silindi', async () => {
+  const home = tmpdir();
+  const errors = [];
+  const code = await cmdInit(
+    { hubUrl: 'https://x/y.git', yes: true },
+    { homeDir: home, gitImpl: fakeClone({ s1: 'S1' }, { lang: 'de' }), log: () => {}, err: (...a) => errors.push(a.join(' ')) },
+  );
+  assert.equal(code, 1);
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub', 'config.json')));
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub', 'hub')));
+  assert.ok(errors.join('\n').includes('lang'), errors.join('\n'));
+});
+
+test('cmdInit: dolu --dir hedefi → 1, config yazılmaz, klon çağrılmaz', async () => {
+  const home = tmpdir();
+  const target = path.join(home, 'dolu');
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(path.join(target, 'x.txt'), 'x');
+  let cloneCalls = 0;
+  const errors = [];
+  const code = await cmdInit(
+    { hubUrl: 'https://x/y.git', dir: target, yes: true },
+    { homeDir: home, gitImpl: () => { cloneCalls++; return { status: 0 }; }, log: () => {}, err: (...a) => errors.push(a.join(' ')) },
+  );
+  assert.equal(code, 1);
+  assert.equal(cloneCalls, 0);
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub', 'config.json')));
+  assert.ok(errors.join('\n').includes(target), errors.join('\n'));
+});
+
+test('cmdInit: geçersiz --lang → 1, config yazılmaz, klon çağrılmaz', async () => {
+  const home = tmpdir();
+  let cloneCalls = 0;
+  const errors = [];
+  const code = await cmdInit(
+    { hubUrl: 'https://x/y.git', lang: 'xx', yes: true },
+    { homeDir: home, gitImpl: () => { cloneCalls++; return { status: 0 }; }, log: () => {}, err: (...a) => errors.push(a.join(' ')) },
+  );
+  assert.equal(code, 1);
+  assert.equal(cloneCalls, 0);
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub', 'config.json')));
+  assert.ok(errors.join('\n').includes('xx'), errors.join('\n'));
+});
+
+test('cmdInit: klon stderr boşsa çıkış koduyla fallback hata mesajı yazar', async () => {
+  const home = tmpdir();
+  const errors = [];
+  const code = await cmdInit(
+    { hubUrl: 'https://x/y.git', yes: true },
+    { homeDir: home, gitImpl: () => ({ status: 128, stdout: '', stderr: '' }), log: () => {}, err: (...a) => errors.push(a.join(' ')) },
+  );
+  assert.equal(code, 1);
+  assert.ok(errors.join('\n').includes('exit 128'), errors.join('\n'));
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub', 'config.json')));
+});
+
+test('cmdInit: lang en iken bilinmeyen harness mesajı İngilizce (Türkçe iç içe metin yok)', async () => {
+  const home = tmpdir();
+  const errors = [];
+  const code = await cmdInit(
+    { hubUrl: 'https://x/y.git', harnesses: 'claude,nope', lang: 'en', yes: true },
+    { homeDir: home, gitImpl: fakeClone(), log: () => {}, err: (...a) => errors.push(a.join(' ')) },
+  );
+  assert.equal(code, 1);
+  const msg = errors.join('\n');
+  assert.ok(msg.includes('Unknown harness'), msg);
+  assert.ok(!msg.includes('Bilinmeyen'), msg);
+  assert.throws(() => buildHarnessOverrides('nope', 'tr'), /Bilinmeyen harness/);
+  assert.throws(() => buildHarnessOverrides('nope'), /Unknown harness/);
+});
+
+test('cmdInit: done özeti aksiyon + harness sayısı içerir; kişisel not export/import ipucu verir', async () => {
+  const home = tmpdir();
+  mkSkill(path.join(home, '.agents', 'skills'), 'personal', 'P');
+  fs.mkdirSync(path.join(home, '.claude'));
+  const logs = [];
+  const code = await cmdInit(
+    { hubUrl: 'https://x/y.git', yes: true },
+    { homeDir: home, gitImpl: fakeClone({ a: 'A', b: 'B' }), log: (...a) => logs.push(a.join(' ')), err: () => {} },
+  );
+  assert.equal(code, 0);
+  const text = logs.join('\n');
+  assert.ok(text.includes('export-hub') && text.includes('import-hub'), text);
+  assert.ok(/restart/i.test(text), text);
+  const doneLine = logs.find(l => l.startsWith('Done:'));
+  assert.ok(doneLine, text);
+  assert.ok(doneLine.includes('2') && doneLine.includes('1') && doneLine.includes('0'), doneLine);
 });
 
 test('cmdInit: fresh makine + URL → klon, config, algılanan harness linkleri (--yes)', async () => {

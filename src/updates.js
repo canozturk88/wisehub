@@ -15,8 +15,6 @@ const P = {
   bmadV7Marker: path.join(HOME, '.agents', 'skills', 'bmod-core-tools', 'bmod.toml'),
 };
 
-// --- Task 3: check/apply komutları ---
-
 function repoFromUrl(url) {
   const m = /github\.com[/:]([^/]+)\/([^/.#]+)/.exec(url || '');
   return m ? { owner: m[1], repo: m[2] } : null;
@@ -24,7 +22,12 @@ function repoFromUrl(url) {
 
 async function checkUpstream(lockSkills, fetchImpl = fetch) {
   const out = [];
+  if (!lockSkills || typeof lockSkills !== 'object' || Array.isArray(lockSkills)) return out;
   for (const [name, e] of Object.entries(lockSkills)) {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) {
+      out.push({ name, source: null, error: 'geçersiz lock girdisi' });
+      continue;
+    }
     const rp = repoFromUrl(e.sourceUrl);
     if (!rp) { out.push({ name, source: e.source, error: 'sourceUrl yok/çözülemedi' }); continue; }
     const rel = (e.skillPath || '').split('/').slice(0, -1).join('/'); // ".../SKILL.md" → dizin
@@ -114,11 +117,13 @@ function checkUpdate(id, def, { homeDir = os.homedir(), runImpl } = {}) {
     } catch {}
   }
   let latest = null, npmError = null;
-  try {
-    const r = runImpl('npm', ['view', d.pkg, 'version']);
-    latest = ((r && r.stdout || '').trim() || null);
-    if (r && r.status !== 0) npmError = `npm view exit ${r.status}`;
-  } catch (e) { npmError = String((e && e.message) || e); }
+  if (typeof d.pkg === 'string' && d.pkg.trim().length > 0) {
+    try {
+      const r = runImpl('npm', ['view', d.pkg, 'version']);
+      latest = ((r && r.stdout || '').trim() || null);
+      if (r && r.status !== 0) npmError = `npm view exit ${r.status}`;
+    } catch (e) { npmError = String((e && e.message) || e); }
+  }
   return {
     id,
     local: local ? local.version : null,
@@ -132,9 +137,9 @@ async function cmdCheck({ resolved = resolveConfig(), fetchImpl = fetch, runImpl
   const lock = readLock(resolved.paths.lockFile);
   const hubScan = scanDir(resolved.paths.skillsDir);
   log('=== wise-skill-hub check (salt-rapor) ===\n');
-  const lockSkills = lock.skills || {};
+  const lockSkills = lock && lock.skills && typeof lock.skills === 'object' && !Array.isArray(lock.skills) ? lock.skills : {};
   const updatable = Object.fromEntries(
-    Object.entries(lockSkills).filter(([, e]) => !e || e.sourceType !== 'setup')
+    Object.entries(lockSkills).filter(([, e]) => e && typeof e === 'object' && !Array.isArray(e) && e.sourceType !== 'setup')
   );
   const results = await checkUpstream(updatable, fetchImpl);
   const outdated = results.filter(r => r.outdated);
@@ -157,8 +162,6 @@ async function cmdCheck({ resolved = resolveConfig(), fetchImpl = fetch, runImpl
   if (updateResults.some(u => u.id === 'bmad' && u.outdated)) log(`bmad güncellemesi için: wise-skill-hub apply --bmad`);
   return 0;
 }
-
-// --- Task 5: apply komutu (hub yedeği + skills update + bmad reinstall + otomatik senkron) ---
 
 function shellSplit(cmd) {
   // Basit split (tırnak içermeyen komutlar için): "npx bmad-method@latest install" → ['npx','bmad-method@latest','install']

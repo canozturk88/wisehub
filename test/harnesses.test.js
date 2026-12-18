@@ -70,3 +70,26 @@ test('harnessAgents: yalnız enabled olanlar {name, dir}; legacy 3 ajan yolları
     { name: 'pi', dir: path.join(home, '.pi', 'agent', 'skills') },
   ]);
 });
+
+test('harnessAgents: skillsDir null/boş olan enabled harness atlanır', () => {
+  const home = tmpdir();
+  const r = resolvedFor(home, {
+    version: 1,
+    hub: { root: path.join(home, 'hub') },
+    harnesses: { claude: { enabled: true, skillsDir: null }, cursor: { enabled: true, skillsDir: '' } },
+  });
+  const hs = resolveHarnesses({ config: r.config, paths: r.paths, homeDir: home, legacy: false });
+  assert.equal(hs.find(h => h.id === 'claude').enabled, true);
+  assert.equal(hs.find(h => h.id === 'claude').skillsDir, null);
+  assert.deepEqual(harnessAgents(hs), []);
+  assert.deepEqual(harnessAgents([{ id: 'x', enabled: true, skillsDir: null }, { id: 'z', enabled: false, skillsDir: '~/z' }]), []);
+  assert.deepEqual(harnessAgents([{ id: 'y', enabled: true, skillsDir: '~/y' }]), [{ name: 'y', dir: '~/y' }]);
+});
+
+test('resolveHarnesses: config.harnesses dizi olsa bile custom id olarak yorumlanmaz', () => {
+  const home = tmpdir();
+  const r = resolvedFor(home);
+  const bad = { ...r.config, harnesses: ['x', 'y'] };
+  const ids = resolveHarnesses({ config: bad, paths: r.paths, homeDir: home, legacy: false }).map(h => h.id);
+  assert.deepEqual(ids, BUILTIN_HARNESSES.map(h => h.id));
+});

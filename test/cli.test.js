@@ -13,6 +13,13 @@ test('parseCliArgs: değer bayrakları, = formu, boolean ve rest', () => {
   assert.deepEqual(parseCliArgs(['--md', 'rapor.md']), { flags: { md: 'rapor.md' }, rest: [] });
 });
 
+test('parseCliArgs: değer bayrağı sonraki argüman -- ile başlıyorsa veya yoksa tüketmez (false)', () => {
+  assert.deepEqual(parseCliArgs(['--dir', '--yes', 'pos']), { flags: { dir: false, yes: true }, rest: ['pos'] });
+  assert.deepEqual(parseCliArgs(['--harnesses', '--lang', 'tr']), { flags: { harnesses: false, lang: 'tr' }, rest: [] });
+  assert.deepEqual(parseCliArgs(['--md']), { flags: { md: false }, rest: [] });
+  assert.deepEqual(parseCliArgs(['--dir', '--md', '--lang']), { flags: { dir: false, md: false, lang: false }, rest: [] });
+});
+
 test('CLI --help: yeni komutlar listelenir, çıkış 0', () => {
   const r = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8' });
   assert.equal(r.status, 0);
@@ -50,4 +57,30 @@ test('CLI bozuk config: çıkış 1 + net hata (Review Focus 3)', () => {
   const r = spawnSync(process.execPath, [BIN, 'config'], { encoding: 'utf8', env });
   assert.equal(r.status, 1);
   assert.ok(r.stderr.includes('config.json'));
+});
+
+test('CLI ECONFIG: custom harness skillsDir yok → çıkış 1, stack trace yok', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-econfig-'));
+  fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({
+    version: 1,
+    hub: { root: path.join(home, 'hub') },
+    harnesses: { noDir: { enabled: true } },
+  }));
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  for (const args of [['harnesses'], ['sync', '--dry-run']]) {
+    const r = spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env });
+    assert.equal(r.status, 1, `${args.join(' ')}: ${r.stderr}`);
+    assert.ok(r.stderr.includes('noDir'), r.stderr);
+    assert.ok(!r.stderr.includes('Error:'), `stack dump olmamalı: ${r.stderr}`);
+    assert.ok(!/^\s+at /m.test(r.stderr), `stack satırı olmamalı: ${r.stderr}`);
+  }
+});
+
+test('CLI init: stdin EOF → onay reddedildi sayılır (declined), takılmaz', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-eof-'));
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const r = spawnSync(process.execPath, [BIN, 'init'], { encoding: 'utf8', env, input: '', timeout: 10000 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.includes('Declined'), r.stdout);
 });

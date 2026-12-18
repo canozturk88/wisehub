@@ -119,6 +119,10 @@ function configPaths({ homeDir = os.homedir(), hubRoot, userConfigPath, date = n
   };
 }
 
+function isPlainObject(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
 function uniqueStrings(values) {
   const seen = new Set();
   const out = [];
@@ -134,8 +138,12 @@ function mergeSetupSources(hubSources, userSources) {
   const out = [];
   const seenNames = new Set();
   const seenUrls = new Set();
-  for (const src of [...(hubSources || []), ...(userSources || [])]) {
-    if (!src || typeof src !== 'object') continue;
+  const incoming = [
+    ...(Array.isArray(hubSources) ? hubSources : []),
+    ...(Array.isArray(userSources) ? userSources : []),
+  ];
+  for (const src of incoming) {
+    if (!isPlainObject(src)) continue;
     if ((src.name && seenNames.has(src.name)) || (src.url && seenUrls.has(src.url))) continue;
     if (src.name) seenNames.add(src.name);
     if (src.url) seenUrls.add(src.url);
@@ -157,27 +165,55 @@ function mergeConfig({ legacy, hubConfig, userConfig, homeDir = os.homedir() }) 
       lang: 'tr',
     };
   }
-  const user = userConfig || {};
-  const hub = hubConfig || null;
+  const user = isPlainObject(userConfig) ? userConfig : {};
+  const hub = isPlainObject(hubConfig) ? hubConfig : null;
+  const userHub = isPlainObject(user.hub) ? user.hub : {};
   const lang = user.lang ?? hub?.lang ?? 'en';
   if (lang !== 'tr' && lang !== 'en') {
     throw configError(`Geçersiz config alanı "lang": ${JSON.stringify(lang)} (yalnız "tr" veya "en" olabilir)`);
   }
-  const hubRoot = expandHome((user.hub && user.hub.root) || '~/.agents', homeDir);
+  const hubRoot = expandHome(userHub.root || '~/.agents', homeDir);
+  const hubProtected = Array.isArray(hub?.protected) ? hub.protected : [];
+  const userProtected = Array.isArray(user.protected) ? user.protected : [];
+  const hubUpdates = isPlainObject(hub?.updates) ? hub.updates : {};
+  const userUpdates = isPlainObject(user.updates) ? user.updates : {};
   return {
     version: 1,
     hub: {
       root: hubRoot,
-      remote: (user.hub && user.hub.remote) || null,
-      branch: (user.hub && user.hub.branch) || null,
+      remote: userHub.remote || null,
+      branch: userHub.branch || null,
     },
-    harnesses: user.harnesses && typeof user.harnesses === 'object' ? user.harnesses : {},
-    protected: uniqueStrings([...(hub?.protected || []), ...(user.protected || [])]),
-    updates: { ...(hub?.updates || {}), ...(user.updates || {}) },
+    harnesses: isPlainObject(user.harnesses) ? user.harnesses : {},
+    protected: uniqueStrings([...hubProtected, ...userProtected]),
+    updates: { ...hubUpdates, ...userUpdates },
     setupSources: mergeSetupSources(hub?.setupSources, user.setupSources),
-    defaultSetups: hub?.defaultSetups ? [...hub.defaultSetups] : [],
+    defaultSetups: Array.isArray(hub?.defaultSetups) ? [...hub.defaultSetups] : [],
     lang,
   };
+}
+
+function resolveConfigFromUser({ homeDir = os.homedir(), userConfig, userConfigPath } = {}) {
+  const userPath = userConfigPath || path.join(homeDir, '.wise-skill-hub', 'config.json');
+  if (!isPlainObject(userConfig)) {
+    throw configError(`Geçersiz user config (JSON nesnesi bekleniyor): ${userPath}`);
+  }
+  const hubRoot = expandHome((userConfig.hub && userConfig.hub.root) || '~/.agents', homeDir);
+  const hubConfigFile = path.join(hubRoot, 'hub.json');
+  const hubRead = loadJsonFile(hubConfigFile);
+  if (hubRead.exists && hubRead.error) {
+    throw configError(`Hub config okunamadı (${hubConfigFile}): ${hubRead.error}`);
+  }
+  let hubConfig = null;
+  if (hubRead.exists) {
+    hubConfig = hubRead.value;
+    if (!isPlainObject(hubConfig)) {
+      throw configError(`Geçersiz hub config (JSON nesnesi bekleniyor): ${hubConfigFile}`);
+    }
+  }
+  const config = mergeConfig({ legacy: false, hubConfig, userConfig, homeDir });
+  const paths = configPaths({ homeDir, hubRoot, userConfigPath: userPath });
+  return { config, paths, legacy: false, warnings: [] };
 }
 
 function resolveConfig({ homeDir = os.homedir(), userConfigPath } = {}) {
@@ -191,26 +227,7 @@ function resolveConfig({ homeDir = os.homedir(), userConfigPath } = {}) {
     const paths = configPaths({ homeDir, hubRoot: config.hub.root, userConfigPath: userPath });
     return { config, paths, legacy: true, warnings: [] };
   }
-  const userConfig = userRead.value;
-  if (!userConfig || typeof userConfig !== 'object' || Array.isArray(userConfig)) {
-    throw configError(`Geçersiz user config (JSON nesnesi bekleniyor): ${userPath}`);
-  }
-  const hubRoot = expandHome((userConfig.hub && userConfig.hub.root) || '~/.agents', homeDir);
-  const hubConfigFile = path.join(hubRoot, 'hub.json');
-  const hubRead = loadJsonFile(hubConfigFile);
-  if (hubRead.exists && hubRead.error) {
-    throw configError(`Hub config okunamadı (${hubConfigFile}): ${hubRead.error}`);
-  }
-  let hubConfig = null;
-  if (hubRead.exists) {
-    hubConfig = hubRead.value;
-    if (!hubConfig || typeof hubConfig !== 'object' || Array.isArray(hubConfig)) {
-      throw configError(`Geçersiz hub config (JSON nesnesi bekleniyor): ${hubConfigFile}`);
-    }
-  }
-  const config = mergeConfig({ legacy: false, hubConfig, userConfig, homeDir });
-  const paths = configPaths({ homeDir, hubRoot, userConfigPath: userPath });
-  return { config, paths, legacy: false, warnings: [] };
+  return resolveConfigFromUser({ homeDir, userConfig: userRead.value, userConfigPath: userPath });
 }
 
 // Dosya okumaz; doğrudan legacy modu döndürür.
@@ -222,7 +239,10 @@ function legacyResolved(homeDir = os.homedir()) {
 }
 
 function isLegacyHubRoot(hubRoot, homeDir = os.homedir()) {
-  return path.resolve(hubRoot) === path.resolve(path.join(homeDir, '.agents'));
+  const a = path.resolve(hubRoot);
+  const b = path.resolve(path.join(homeDir, '.agents'));
+  if (process.platform === 'win32') return a.toLowerCase() === b.toLowerCase();
+  return a === b;
 }
 
 function legacyPaths(homeDir = os.homedir()) {
@@ -245,6 +265,7 @@ module.exports = {
   configPaths,
   mergeConfig,
   resolveConfig,
+  resolveConfigFromUser,
   legacyResolved,
   isLegacyHubRoot,
   legacyPaths,

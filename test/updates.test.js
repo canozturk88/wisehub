@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { checkUpdate, cmdCheck, cmdApply, scanDir, legacyResolved, resolveConfig } = require('../wise-skill-hub.js');
+const { checkUpdate, checkUpstream, cmdCheck, cmdApply, scanDir, legacyResolved, resolveConfig } = require('../wise-skill-hub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-upd-')); }
 function mkSkill(dir, name, content) { const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }
@@ -26,6 +26,57 @@ test('checkUpdate: versionFile (bmod.toml) ve manifestFile fallback + npm karş�
   const r3 = checkUpdate('bmad', { ...def, manifestFile: path.join(__dirname, '..', 'fixtures', 'manifest.yaml') }, { homeDir: tmpdir(), runImpl: () => ({ status: 1, stdout: '' }) });
   assert.equal(r3.local, '6.12.4');
   assert.ok(r3.npmError);
+});
+
+test('checkUpdate: pkg yok/boş/string değilse npm view çağrılmaz', () => {
+  const home = tmpdir();
+  const calls = [];
+  const runImpl = (cmd, args) => { calls.push([cmd, args]); return { status: 0, stdout: '1.0.0\n' }; };
+  for (const def of [{ kind: 'npm' }, { kind: 'npm', pkg: '' }, { kind: 'npm', pkg: '   ' }, { kind: 'npm', pkg: 123 }, null]) {
+    const r = checkUpdate('x', def, { homeDir: home, runImpl });
+    assert.equal(r.local, null);
+    assert.equal(r.latest, null);
+    assert.equal(r.npmError, null);
+    assert.equal(r.outdated, false);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('checkUpstream: null/geçersiz lock girdileri çökmeden hata satırı üretir', async () => {
+  const out = await checkUpstream({
+    bad: null,
+    arr: [],
+    text: 'x',
+    good: { source: 'o/r', sourceUrl: 'https://github.com/o/r.git', updatedAt: '2026-01-01T00:00:00Z' },
+  }, async () => ({ ok: true, status: 200, json: async () => [{ sha: 'a', commit: { committer: { date: '2026-01-02T00:00:00Z' } } }] }));
+  for (const n of ['bad', 'arr', 'text']) {
+    const entry = out.find(x => x.name === n);
+    assert.ok(entry && entry.error, `${n} hata satırı olmalı`);
+  }
+  assert.ok(out.find(x => x.name === 'good' && x.outdated === true));
+});
+
+test('cmdCheck: null lock girdisi çökmeden atlanır', async () => {
+  const home = tmpdir();
+  const company = path.join(home, 'company');
+  writeJson(path.join(company, '.skill-lock.json'), {
+    skills: {
+      'bad': null,
+      'up-skill': { source: 'o/r', skillPath: 'skills/up-skill/SKILL.md', sourceUrl: 'https://github.com/o/r.git', updatedAt: '2026-01-01T00:00:00Z' },
+    },
+  });
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: company } });
+  const r = resolveConfig({ homeDir: home });
+  const urls = [];
+  const lines = [];
+  const code = await cmdCheck({
+    resolved: r,
+    fetchImpl: async (url) => { urls.push(url); return { ok: true, status: 200, json: async () => [{ sha: 'x', commit: { committer: { date: '2026-01-02T00:00:00Z' } } }] }; },
+    log: (...a) => lines.push(a.join(' ')),
+  });
+  assert.equal(code, 0);
+  assert.equal(urls.length, 1);
+  assert.ok(!lines.join('\n').includes('bad'), lines.join('\n'));
 });
 
 test('cmdCheck: sourceType setup girdileri upstream kontrolüne girmez', async () => {
