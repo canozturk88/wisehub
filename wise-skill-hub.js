@@ -37,7 +37,7 @@ const AGENTS = [
 ];
 const PROTECTED = new Set(config.LEGACY_PROTECTED);
 
-const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md', 'source', 'out', 'port', 'update']);
+const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md', 'source', 'out', 'port', 'update', 'timeout']);
 
 /**
  * Komut sonrası argümanları ayrıştırır.
@@ -81,6 +81,9 @@ Usage:
                                          Setup: clone the company hub or adopt the personal hub
   wise-skill-hub report [--md <file>]    Inventory matrix + drift/orphan/broken findings
   wise-skill-hub doctor [--strict] [--json]   Static hub health report (skills, agents, MCP, setups; --strict fails on warnings)
+  wise-skill-hub mcp list [--json]       List hub MCP definitions (env names only; values never shown)
+  wise-skill-hub mcp doctor [--json]     Static MCP health report (hub definitions + harness configs)
+  wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]  Test one MCP server (--live: initialize + tools/list; secret-safe)
   wise-skill-hub check                   Upstream update report (read-only, GitHub API + npm)
   wise-skill-hub apply [--update <id>] [name...] Apply approved updates + sync
   wise-skill-hub sync [--dry-run]        Hub→agent sync (missing links, copy→link, moves into hub)
@@ -106,6 +109,9 @@ Kullanım:
                                          Kurulum: şirket hub'ı klonla veya kişisel hub'ı sahiplen
   wise-skill-hub report [--md <dosya>]   Envanter matrix'i + drift/öksüz/kırık bulguları
   wise-skill-hub doctor [--strict] [--json]   Hub sağlık raporu (statik; --strict uyarıları da hata sayar)
+  wise-skill-hub mcp list [--json]       Hub MCP tanımlarını listeler (yalnız env adları; değerler asla gösterilmez)
+  wise-skill-hub mcp doctor [--json]     Statik MCP sağlık raporu (hub tanımları + harness config'leri)
+  wise-skill-hub mcp test <ad> [--live] [--timeout <ms>] [--json]  Tek MCP sunucusunu test eder (--live: initialize + tools/list; secret-güvenli)
   wise-skill-hub check                   Upstream güncelleme raporu (salt-rapor, GitHub API + npm)
   wise-skill-hub apply [--update <id>] [isim...] Onaylanan güncellemeleri uygula + senkronla
   wise-skill-hub sync [--dry-run]        Hub→ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
@@ -138,7 +144,7 @@ function uiLang() {
 
 const RESOLVED_COMMANDS = new Set([
   'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
-  'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve',
+  'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp',
 ]);
 
 async function main(argv = []) {
@@ -251,6 +257,33 @@ async function main(argv = []) {
         const rawPort = flags.port === undefined || flags.port === false ? 4173 : flags.port;
         return await serveMod.cmdServe({ port: rawPort, resolved });
       }
+      case 'mcp': {
+        const sub = rest[0];
+        if (sub === 'list') {
+          return await mcpDoctor.cmdMcpList({ resolved, json: !!flags.json });
+        }
+        if (sub === 'doctor') {
+          return await mcpDoctor.cmdMcpDoctor({ resolved, json: !!flags.json });
+        }
+        if (sub === 'test') {
+          if (!rest[1]) {
+            usage('wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]');
+            return 1;
+          }
+          const timeoutMs = flags.timeout === undefined || flags.timeout === false
+            ? 10000
+            : Number(flags.timeout);
+          return await mcpDoctor.cmdMcpTest({
+            name: rest[1],
+            live: !!flags.live,
+            timeoutMs,
+            resolved,
+            json: !!flags.json,
+          });
+        }
+        usage('wise-skill-hub mcp <list|doctor|test> ...');
+        return 1;
+      }
       default:
         return 1;
     }
@@ -329,6 +362,7 @@ module.exports = {
   resolveExecutable: mcpDoctor.resolveExecutable, redactUrl: mcpDoctor.redactUrl,
   isValidHttpUrl: mcpDoctor.isValidHttpUrl, runMcpDoctor: mcpDoctor.runMcpDoctor,
   cmdMcpList: mcpDoctor.cmdMcpList, cmdMcpDoctor: mcpDoctor.cmdMcpDoctor,
+  cmdMcpTest: mcpDoctor.cmdMcpTest,
   probeMcpServer: mcpProbe.probeMcpServer,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,

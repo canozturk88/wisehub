@@ -13,6 +13,7 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 - **Recommendation layer (setups)** — bundle skills, agents, and MCP servers under a named, versionable recommendation with preview, backup, and rollback safety.
 - **Project scanning** — `scan` detects a project's technology stack and recommends matching setups from the hub.
 - **Hub health check** — `doctor` statically audits skills, agents, MCP definitions, and setups (score/grade, `--strict`, `--json`).
+- **MCP health** — `mcp list` / `mcp doctor` statically inspect hub MCP definitions and harness MCP configs; `mcp test <name> --live` probes one server (`initialize` + `tools/list`) without ever printing secrets.
 - **Web catalog** — `site` generates a self-contained static HTML catalog; `serve` hosts it locally on `127.0.0.1`.
 - **Safe by default** — preview before apply, timestamped backups, drift protection, protected names, local symlink protection, and deterministic offline behavior.
 
@@ -49,6 +50,9 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub init [hub-url] [--dir dir] [--harnesses a,b] [--lang tr\|en] [--yes]` | Onboarding: clones the company hub or adopts the personal hub; writes config and syncs after approval |
 | `wise-skill-hub report [--md file]` | Inventory matrix plus drift, orphan, and broken-link findings |
 | `wise-skill-hub doctor [--strict] [--json]` | Static, read-only hub health report (skills, agents, MCP, setups; score/grade) |
+| `wise-skill-hub mcp list [--json]` | List hub MCP definitions (env variable names only; values never shown; URLs redacted) |
+| `wise-skill-hub mcp doctor [--json]` | Static MCP health report (hub definitions + enabled harness configs; offline, no processes) |
+| `wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]` | Test one hub MCP server (default static; `--live` runs `initialize` + `tools/list`; secret-safe) |
 | `wise-skill-hub check` | Read-only update report (GitHub API date/SHA + npm version) |
 | `wise-skill-hub sync [--dry-run]` | Hub → enabled harness synchronization (links, copy→link conversion, moves, dead-link cleanup) |
 | `wise-skill-hub apply [--update <id>] [name...]` | Applies approved updates (hub backup, skills CLI update on legacy root, configured update command with `--update <id>`, automatic sync) |
@@ -93,7 +97,7 @@ Two layers are merged; CLI flags always take precedence:
 
 Precedence: CLI flag > user config > `<hubRoot>/hub.json` > built-in defaults. `protected` is merged as a union; `updates` merge per key (user wins); `harnesses` are defined in user config and merge per field against built-in adapter defaults. `wise-skill-hub config` prints the effective result. Invalid JSON or an unsupported `lang` fails with a clear error and exit code 1 — never silently.
 
-**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, and `doctor`, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
+**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, and `mcp` commands, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
 
 **Legacy compatibility:** when `~/.wise-skill-hub/config.json` does not exist, the CLI runs in legacy mode: hub root `~/.agents`, `claude`/`opencode`/`pi` enabled, `protected = {aso, ego-browser}`, `lang = tr`, skill updates via the skills CLI; no custom `updates` are configured by default.
 
@@ -308,6 +312,20 @@ Issue severity is `error`, `warn`, or `info`; codes are stable English identifie
 
 `harnesses --json` prints the harness list as a JSON array (`id`, `label`, `enabled`, `detected`, `custom`, `skillsDir`, `agentsDir`, `mcp`); the text table is unchanged without `--json`.
 
+## MCP health (`mcp ...`)
+
+```bash
+wise-skill-hub mcp list                          # hub MCP catalog (env names only)
+wise-skill-hub mcp doctor                        # static report: hub definitions + harness configs
+wise-skill-hub mcp test pgbot                    # static check of one hub server
+wise-skill-hub mcp test pgbot --live --timeout 5000  # live initialize + tools/list probe
+```
+
+- **`mcp list [--json]`** lists hub `mcp/<name>.json` definitions: transport, command or redacted URL, referenced setups, and env variable **names** only. Invalid definitions are omitted (reported by `mcp doctor`). JSON contract: `{ "servers": [{ name, transport, command, url, envVars, description, referencedBy }] }`.
+- **`mcp doctor [--json]`** is static, offline, and spawns nothing. It audits hub definitions and enabled harness JSON MCP configs (`claude`, `cursor`, custom) with stable issue codes: `mcp.invalid`, `mcp.env-missing`, `mcp.command-not-found`, `mcp.invalid-url`, `mcp.insecure-url` (warn), `mcp.no-description` (warn), `harness.mcp-config-invalid`, `harness.mcp-server-invalid`. Per-server status is `failed` (any error), `warning` (any warn), or `healthy`; records sort by status, source, name and issues by severity. Exit `1` when any server is `failed`, otherwise `0`. JSON contract: `{ summary: { healthy, warning, failed, servers }, servers: [{ name, source, transport, status, issues }] }` with issues shaped `{ severity, code, message }`.
+- **`mcp test <name> [--live] [--timeout <ms>] [--json]`** checks one hub definition with the same rules. Without `--live` it is purely static (`live: null`). With `--live`, and only when the static check has no errors, it expands `${VAR}` placeholders and probes the server: stdio runs `initialize` → `notifications/initialized` → `tools/list` over newline-delimited JSON-RPC; HTTP uses Streamable HTTP (JSON or SSE response, `Mcp-Session-Id`). A failed probe adds the error issue `mcp.live-failed`, sets `live: { ok: false, tools: [] }`, and yields status `failed`; success yields `live: { ok: true, tools: [...] }`. `--timeout` is a positive integer in milliseconds (default `10000`); anything else prints an error and exits `1`. Missing names, invalid names, and unknown subcommands also exit `1`. JSON contract: `{ name, source: "hub", transport, status, issues, live: { ok, tools } | null }`.
+- **Secret safety:** env values, header values, and server stderr are never printed; env appears by name only, URLs are shown without userinfo/query/fragment, and known sensitive values (length ≥ 3) in probe error messages are masked as `***`. Static commands never open sockets or start processes; only `mcp test --live` starts the configured server or makes HTTP requests.
+
 ## Web catalog (`site` / `serve`)
 
 ```bash
@@ -411,7 +429,7 @@ npm test   # node --test — root wise-skill-hub.test.js + test/*.test.js
 - **M1** complete: config layers, multi-harness adapters, Git hub root, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
 - **M2** complete: setup schema/sources, `setup list/show/install/publish`, agent (Markdown + Codex TOML) and MCP (JSON merge) installation, `scan`, `init` default setups.
 - **M2.5** complete: static/local web catalog (`site` / `serve`).
-- **Quality layer** started: static hub health check (`doctor`) and `harnesses --json`.
+- **Quality layer** started: static hub health check (`doctor`), MCP health (`mcp list|doctor|test`), and `harnesses --json`.
 - **M3** planned: central registry/portal (catalog API, authentication/roles, web-based publishing).
 - MCP writes are supported on JSON-config harnesses (`claude`, `cursor`); other harnesses report `harness-mcp-unsupported`. No Codex TOML MCP writer yet.
 - In a company hub, skill updates are performed with `hub pull`; `apply` skips the skills CLI step.

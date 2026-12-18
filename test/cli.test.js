@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { spawnSync } = require('node:child_process');
-const { parseCliArgs, resolveConfig, cmdDoctor, t } = require('../wise-skill-hub.js');
+const { parseCliArgs, resolveConfig, cmdDoctor, cmdMcpTest, t } = require('../wise-skill-hub.js');
 
 const BIN = path.join(__dirname, '..', 'wise-skill-hub.js');
 
@@ -11,6 +11,7 @@ test('parseCliArgs: değer bayrakları, = formu, boolean ve rest', () => {
   assert.deepEqual(parseCliArgs(['--dir', 'My Hub', '--yes', 'pos']), { flags: { dir: 'My Hub', yes: true }, rest: ['pos'] });
   assert.deepEqual(parseCliArgs(['--lang=tr', '--harnesses', 'claude,cursor', '--dry-run']), { flags: { lang: 'tr', harnesses: 'claude,cursor', 'dry-run': true }, rest: [] });
   assert.deepEqual(parseCliArgs(['--md', 'rapor.md']), { flags: { md: 'rapor.md' }, rest: [] });
+  assert.deepEqual(parseCliArgs(['--live', '--timeout', '2500']), { flags: { live: true, timeout: '2500' }, rest: [] });
 });
 
 test('parseCliArgs: değer bayrağı sonraki argüman -- ile başlıyorsa veya yoksa tüketmez (false)', () => {
@@ -267,4 +268,188 @@ test('cmdDoctor insan çıktısı: en başlık/sağlık/[code]; tr yerelleştiri
   assert.ok(trOut.includes('[skill.missing-skill-md]'), trOut);
   assert.ok(trOut.includes(t('tr', 'doctor.health', { score: 90, grade: 'A', errors: 1, warnings: 0, infos: 0 })), trOut);
   assert.ok(!trOut.includes('Health:'), trOut);
+});
+
+test('CLI mcp: list/doctor/test (statik + canlı stdio) JSON sözleşmesi, exit kodları, secret yok', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-mcp-'));
+  const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: path.join(home, 'company') }, lang: 'en' });
+  const fakeMcp = path.join(home, 'fake-mcp.js');
+  fs.writeFileSync(fakeMcp, `const rl = require('readline').createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  let m; try { m = JSON.parse(line); } catch { return; }
+  if (m.method === 'initialize') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: 'fake', version: '1' } } }) + '\\n');
+  else if (m.method === 'tools/list') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'echo' }] } }) + '\\n');
+});
+`);
+  writeJson(path.join(home, 'company', 'mcp', 'good.json'), { command: process.execPath, args: [fakeMcp], description: 'Good fake MCP' });
+  writeJson(path.join(home, 'company', 'mcp', 'bad.json'), { command: 'node', env: { TOKEN: '${MISSING_VAR_XYZ}' }, description: 'Missing env' });
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const list = spawnSync(process.execPath, [BIN, 'mcp', 'list', '--json'], { encoding: 'utf8', env });
+  assert.equal(list.status, 0, list.stderr);
+  const listJson = JSON.parse(list.stdout);
+  assert.deepEqual(listJson.servers.map(s => s.name), ['bad', 'good']);
+  assert.deepEqual(listJson.servers[0].envVars, ['MISSING_VAR_XYZ']);
+  const doc = spawnSync(process.execPath, [BIN, 'mcp', 'doctor', '--json'], { encoding: 'utf8', env });
+  assert.equal(doc.status, 1);
+  const docJson = JSON.parse(doc.stdout);
+  assert.ok(docJson.summary.failed >= 1);
+  assert.ok(docJson.servers.find(s => s.name === 'good').status === 'healthy');
+  const testStatic = spawnSync(process.execPath, [BIN, 'mcp', 'test', 'good', '--json'], { encoding: 'utf8', env });
+  assert.equal(testStatic.status, 0, testStatic.stderr);
+  const ts = JSON.parse(testStatic.stdout);
+  assert.equal(ts.status, 'healthy'); assert.equal(ts.live, null);
+  const testLive = spawnSync(process.execPath, [BIN, 'mcp', 'test', 'good', '--live', '--timeout', '5000', '--json'], { encoding: 'utf8', env });
+  assert.equal(testLive.status, 0, testLive.stderr);
+  const tl = JSON.parse(testLive.stdout);
+  assert.equal(tl.live.ok, true); assert.deepEqual(tl.live.tools, ['echo']);
+  const testBadLive = spawnSync(process.execPath, [BIN, 'mcp', 'test', 'bad', '--live', '--json'], { encoding: 'utf8', env });
+  assert.equal(testBadLive.status, 1);
+  const tbv = JSON.parse(testBadLive.stdout);
+  assert.equal(tbv.live, null);
+  assert.ok(tbv.issues.some(i => i.code === 'mcp.env-missing'));
+  const badTimeout = spawnSync(process.execPath, [BIN, 'mcp', 'test', 'good', '--timeout', 'abc'], { encoding: 'utf8', env });
+  assert.equal(badTimeout.status, 1);
+  const missing = spawnSync(process.execPath, [BIN, 'mcp', 'test', 'yok'], { encoding: 'utf8', env });
+  assert.equal(missing.status, 1);
+  const usage = spawnSync(process.execPath, [BIN, 'mcp', 'nope'], { encoding: 'utf8', env });
+  assert.equal(usage.status, 1);
+  const help = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env });
+  assert.ok(help.stdout.includes('mcp list') && help.stdout.includes('mcp doctor') && help.stdout.includes('mcp test'));
+});
+
+test('cmdMcpTest: statik mod probe çağırmaz; --live genişletilmiş server + env/timeout ile çağırır', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-mcptest-'));
+  const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: path.join(home, 'company') }, lang: 'en' });
+  writeJson(path.join(home, 'company', 'mcp', 'good.json'), {
+    command: 'node', args: ['server.js'], env: { TOKEN: '${MCP_TEST_TOKEN}' }, description: 'Good server',
+  });
+  const resolved = resolveConfig({ homeDir: home });
+  const env = { ...process.env, MCP_TEST_TOKEN: 'token-value-long' };
+  const calls = [];
+  const probeImpl = async (server, opts) => {
+    calls.push({ server, opts });
+    return { ok: true, tools: ['alpha', 'beta'] };
+  };
+  const logTo = (arr) => (...x) => arr.push(x.join(' '));
+
+  const staticLogs = [];
+  assert.equal(await cmdMcpTest({ name: 'good', resolved, env, log: logTo(staticLogs), probeImpl }), 0);
+  assert.equal(calls.length, 0, 'statik mod probe çağırmamalı');
+  const staticOut = staticLogs.join('\n');
+  assert.ok(staticOut.includes('good [hub]  HEALTHY'), staticOut);
+  assert.ok(!staticOut.includes('token-value-long'), staticOut);
+
+  const staticJsonLogs = [];
+  assert.equal(await cmdMcpTest({ name: 'good', resolved, env, json: true, log: logTo(staticJsonLogs), probeImpl }), 0);
+  assert.equal(calls.length, 0);
+  const sj = JSON.parse(staticJsonLogs.join('\n'));
+  assert.deepEqual(Object.keys(sj).sort(), ['issues', 'live', 'name', 'source', 'status', 'transport']);
+  assert.equal(sj.name, 'good'); assert.equal(sj.source, 'hub'); assert.equal(sj.transport, 'stdio');
+  assert.equal(sj.status, 'healthy'); assert.equal(sj.live, null); assert.deepEqual(sj.issues, []);
+
+  const liveLogs = [];
+  assert.equal(await cmdMcpTest({ name: 'good', live: true, timeoutMs: 2500, resolved, env, log: logTo(liveLogs), probeImpl }), 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].opts.env, env);
+  assert.equal(calls[0].opts.timeoutMs, 2500);
+  assert.equal(calls[0].server.command, 'node');
+  assert.deepEqual(calls[0].server.env, { TOKEN: 'token-value-long' });
+  const liveOut = liveLogs.join('\n');
+  assert.ok(liveOut.includes('Live tools: alpha, beta'), liveOut);
+  assert.ok(!liveOut.includes('token-value-long'), liveOut);
+
+  const liveJsonLogs = [];
+  assert.equal(await cmdMcpTest({ name: 'good', live: true, resolved, env, json: true, log: logTo(liveJsonLogs), probeImpl }), 0);
+  const lj = JSON.parse(liveJsonLogs.join('\n'));
+  assert.deepEqual(lj.live, { ok: true, tools: ['alpha', 'beta'] });
+  assert.ok(!JSON.stringify(lj).includes('token-value-long'));
+});
+
+test('cmdMcpTest: statik hata varken --live atlanır; invalid timeout/not-found mesajları; boş tools', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-mcptest-err-'));
+  const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: path.join(home, 'company') }, lang: 'en' });
+  writeJson(path.join(home, 'company', 'mcp', 'bad.json'), { command: 'desteklenmeyen-komut-xyz', description: 'Bad command' });
+  writeJson(path.join(home, 'company', 'mcp', 'good.json'), { command: 'node', description: 'Good' });
+  const resolved = resolveConfig({ homeDir: home });
+  const env = { ...process.env };
+  let calls = 0;
+  const probeImpl = async () => { calls++; return { ok: true, tools: [] }; };
+
+  const logs = [];
+  assert.equal(await cmdMcpTest({ name: 'bad', live: true, resolved, env, json: true, log: (...x) => logs.push(x.join(' ')), probeImpl }), 1);
+  assert.equal(calls, 0, 'statik failed ise prob çağrılmamalı');
+  const parsed = JSON.parse(logs.join('\n'));
+  assert.equal(parsed.status, 'failed');
+  assert.equal(parsed.live, null);
+  assert.ok(parsed.issues.some((i) => i.code === 'mcp.command-not-found'));
+
+  const emptyLogs = [];
+  assert.equal(await cmdMcpTest({ name: 'good', live: true, resolved, env, log: (...x) => emptyLogs.push(x.join(' ')), probeImpl }), 0);
+  assert.equal(calls, 1);
+  assert.ok(emptyLogs.join('\n').includes(t('en', 'mcp.liveToolsNone')), emptyLogs.join('\n'));
+  assert.ok(!emptyLogs.join('\n').includes('Live tools:'), emptyLogs.join('\n'));
+
+  const errs = [];
+  const err = (...x) => errs.push(x.join(' '));
+  assert.equal(await cmdMcpTest({ name: 'good', timeoutMs: 0, resolved, env, log: () => {}, err, probeImpl }), 1);
+  assert.equal(await cmdMcpTest({ name: 'good', timeoutMs: 1.5, resolved, env, log: () => {}, err, probeImpl }), 1);
+  assert.equal(await cmdMcpTest({ name: 'good', timeoutMs: Number.NaN, resolved, env, log: () => {}, err, probeImpl }), 1);
+  assert.ok(errs.join('\n').includes(t('en', 'mcp.invalidTimeout', { value: 0 })));
+  assert.ok(errs.join('\n').includes(t('en', 'mcp.invalidTimeout', { value: 1.5 })));
+
+  const missingErrs = [];
+  assert.equal(await cmdMcpTest({ name: 'yok', resolved, env, log: () => {}, err: (...x) => missingErrs.push(x.join(' ')), probeImpl }), 1);
+  assert.equal(await cmdMcpTest({ name: '../evil', resolved, env, log: () => {}, err: (...x) => missingErrs.push(x.join(' ')), probeImpl }), 1);
+  const missingOut = missingErrs.join('\n');
+  assert.ok(missingOut.includes(t('en', 'mcp.notFound', { name: 'yok' })), missingOut);
+  assert.ok(missingOut.includes(t('en', 'mcp.notFound', { name: '../evil' })), missingOut);
+});
+
+test('cmdMcpTest --live: başarısız prob secret sızdırmaz (***), stderr yazılmaz, status failed exit 1', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-mcptest-live-'));
+  const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: path.join(home, 'company') }, lang: 'en' });
+  const fakeMcp = path.join(home, 'secret-mcp.js');
+  fs.writeFileSync(fakeMcp, `const readline = require('readline');
+process.stderr.write('stderr-leak-' + (process.env.API_KEY || '') + '\\n');
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  let m; try { m = JSON.parse(line); } catch { return; }
+  if (m.method === 'initialize') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, error: { message: 'boom ' + (process.env.API_KEY || '') } }) + '\\n');
+});
+`);
+  writeJson(path.join(home, 'company', 'mcp', 'secret.json'), {
+    command: process.execPath, args: [fakeMcp], env: { API_KEY: '${MCP_TEST_SECRET}' }, description: 'Secret fail',
+  });
+  const resolved = resolveConfig({ homeDir: home });
+  const env = { ...process.env, MCP_TEST_SECRET: 'ultra-secret-value' };
+
+  const jsonLogs = [];
+  const code = await cmdMcpTest({ name: 'secret', live: true, timeoutMs: 5000, resolved, env, json: true, log: (...x) => jsonLogs.push(x.join(' ')) });
+  assert.equal(code, 1);
+  const out = jsonLogs.join('\n');
+  assert.ok(!out.includes('ultra-secret-value'), out);
+  assert.ok(!out.includes('stderr-leak'), out);
+  const parsed = JSON.parse(out);
+  assert.equal(parsed.status, 'failed');
+  assert.deepEqual(parsed.live, { ok: false, tools: [] });
+  const liveIssue = parsed.issues.find((i) => i.code === 'mcp.live-failed');
+  assert.ok(liveIssue && liveIssue.severity === 'error', out);
+  assert.ok(liveIssue.message.includes('***'), liveIssue.message);
+
+  const humanLogs = [];
+  const humanCode = await cmdMcpTest({ name: 'secret', live: true, timeoutMs: 5000, resolved, env, log: (...x) => humanLogs.push(x.join(' ')) });
+  assert.equal(humanCode, 1);
+  const humanOut = humanLogs.join('\n');
+  assert.ok(humanOut.includes('[mcp.live-failed]'), humanOut);
+  assert.ok(humanOut.includes('***'), humanOut);
+  assert.ok(!humanOut.includes('ultra-secret-value'), humanOut);
+  assert.ok(!humanOut.includes('stderr-leak'), humanOut);
 });

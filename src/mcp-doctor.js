@@ -6,7 +6,8 @@ const path = require('path');
 const { resolveConfig, loadJsonFile } = require('./config.js');
 const { resolveHarnesses } = require('./harnesses.js');
 const { stripMcpDef, expandMcpEnv, readMcpConfig } = require('./mcp.js');
-const { readSetupFile } = require('./setups.js');
+const { probeMcpServer } = require('./mcp-probe.js');
+const { readSetupFile, isValidName } = require('./setups.js');
 const { t } = require('./messages.js');
 
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
@@ -298,6 +299,27 @@ function inspectHarnessEntry(name, entry, { lang, env }) {
   return { transport, issues };
 }
 
+function buildHubRecord(name, file, { lang, env }) {
+  const read = loadJsonFile(file);
+  if (!read.exists) return null;
+  if (read.error) {
+    return {
+      record: makeRecord({
+        name, source: 'hub', transport: 'unknown',
+        issues: [issue(lang, 'error', 'mcp.invalid', { detail: read.error })],
+      }),
+      value: null,
+    };
+  }
+  const inspected = inspectHubDefinition(read.value, { lang, env });
+  return {
+    record: makeRecord({
+      name, source: 'hub', transport: inspected.transport, issues: inspected.issues,
+    }),
+    value: read.value,
+  };
+}
+
 function sortServers(servers) {
   return servers
     .slice()
@@ -327,19 +349,8 @@ function runMcpDoctor({ resolved = resolveConfig(), env = process.env } = {}) {
   for (const fileName of listJsonFiles(paths.mcpDir)) {
     const name = fileName.slice(0, -'.json'.length);
     const file = path.join(paths.mcpDir, fileName);
-    const read = loadJsonFile(file);
-    if (!read.exists) continue;
-    if (read.error) {
-      records.push(makeRecord({
-        name, source: 'hub', transport: 'unknown',
-        issues: [issue(lang, 'error', 'mcp.invalid', { detail: read.error })],
-      }));
-      continue;
-    }
-    const inspected = inspectHubDefinition(read.value, { lang, env: safeEnv });
-    records.push(makeRecord({
-      name, source: 'hub', transport: inspected.transport, issues: inspected.issues,
-    }));
+    const loaded = buildHubRecord(name, file, { lang, env: safeEnv });
+    if (loaded) records.push(loaded.record);
   }
 
   // --- Harness MCP yapılandırmaları ---
@@ -523,6 +534,118 @@ function cmdMcpDoctor({ resolved = resolveConfig(), json = false, log = console.
   return res.summary.failed > 0 ? 1 : 0;
 }
 
+function redactServerSecrets(text, server) {
+  let out = text == null ? '' : String(text);
+  const secrets = [];
+  for (const obj of [server && server.env, server && server.headers]) {
+    if (!isPlainObject(obj)) continue;
+    for (const value of Object.values(obj)) {
+      if (typeof value === 'string' && value.length >= 3) secrets.push(value);
+    }
+  }
+  secrets.sort((a, b) => b.length - a.length);
+  for (const secret of secrets) {
+    if (secret) out = out.split(secret).join('***');
+  }
+  return out;
+}
+
+function severityIcon(severity) {
+  return severity === 'error' ? '✗' : severity === 'warn' ? '⚠' : 'ℹ';
+}
+
+async function cmdMcpTest({
+  name,
+  live = false,
+  timeoutMs = 10000,
+  resolved = resolveConfig(),
+  env = process.env,
+  json = false,
+  log = console.log,
+  err = console.error,
+  probeImpl = probeMcpServer,
+} = {}) {
+  const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
+  if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
+    err(t(lang, 'mcp.invalidTimeout', { value: timeoutMs }));
+    return 1;
+  }
+  const paths = (resolved && resolved.paths) || {};
+  const file = isValidName(name) && typeof paths.mcpDir === 'string'
+    ? path.join(paths.mcpDir, `${name}.json`)
+    : null;
+  if (!file || !fs.existsSync(file)) {
+    err(t(lang, 'mcp.notFound', { name }));
+    return 1;
+  }
+  const safeEnv = env && typeof env === 'object' ? env : {};
+  const loaded = buildHubRecord(name, file, { lang, env: safeEnv });
+  if (!loaded) {
+    err(t(lang, 'mcp.notFound', { name }));
+    return 1;
+  }
+  const { record } = loaded;
+  let issues = record.issues;
+  let status = record.status;
+  let liveResult = null;
+
+  if (live && status !== 'failed') {
+    const server = stripMcpDef(loaded.value).server;
+    const ex = expandMcpEnv(server, safeEnv);
+    const probe = await probeImpl(
+      { ...ex.server, env: ex.server.env || {} },
+      { env: safeEnv, timeoutMs }
+    );
+    if (probe && probe.ok === true) {
+      liveResult = { ok: true, tools: Array.isArray(probe.tools) ? probe.tools : [] };
+    } else {
+      liveResult = { ok: false, tools: [] };
+      const rawDetail = probe && probe.error ? probe.error : 'unknown';
+      const detail = redactServerSecrets(rawDetail, ex.server);
+      issues = sortIssues([
+        ...issues,
+        {
+          severity: 'error',
+          code: 'mcp.live-failed',
+          message: t(lang, 'mcp.issue.mcp.live-failed', { detail }),
+        },
+      ]);
+      status = deriveStatus(issues);
+    }
+  }
+
+  const result = {
+    name,
+    source: 'hub',
+    transport: record.transport,
+    status,
+    issues,
+    live: liveResult,
+  };
+
+  if (json === true) {
+    log(JSON.stringify(result, null, 2));
+    return status === 'failed' ? 1 : 0;
+  }
+
+  log(t(lang, 'mcp.testHeader', { name, source: 'hub', status: status.toUpperCase() }));
+  for (const item of issues) {
+    log(t(lang, 'mcp.issueLine', {
+      icon: severityIcon(item.severity),
+      code: item.code,
+      message: item.message,
+    }));
+  }
+  if (liveResult && liveResult.ok) {
+    if (liveResult.tools.length > 0) {
+      log(t(lang, 'mcp.liveTools', { tools: liveResult.tools.join(', ') }));
+    } else {
+      log(t(lang, 'mcp.liveToolsNone'));
+    }
+  }
+  return status === 'failed' ? 1 : 0;
+}
+
 module.exports = {
   resolveExecutable,
   redactUrl,
@@ -530,4 +653,5 @@ module.exports = {
   runMcpDoctor,
   cmdMcpList,
   cmdMcpDoctor,
+  cmdMcpTest,
 };

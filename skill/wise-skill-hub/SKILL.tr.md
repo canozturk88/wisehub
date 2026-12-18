@@ -17,6 +17,9 @@ description: Kodlama ajanı harness'larının (Claude Code, opencode, pi, Codex,
 |---|---|---|
 | `wise-skill-hub report` | Envanter matrix'i + drift/öksüz/kırık bulguları | Durum görmek için |
 | `wise-skill-hub doctor [--strict] [--json]` | Statik, salt-okunur hub sağlık raporu (skill, agent, MCP, setup; skor/grad + issue'lar) | "Hub'ım sağlıklı mı?" sorusunda veya hub düzenlemeleri öncesi/sonrası |
+| `wise-skill-hub mcp list [--json]` | Hub MCP tanımlarını listeler (transport, komut/redakte URL, yalnız ortam değişkeni adları — değerler asla gösterilmez) | Tanımlı MCP sunucularını görmek için |
+| `wise-skill-hub mcp doctor [--json]` | Statik MCP sağlık raporu (hub tanımları + etkin harness config'leri; çevrimdışı, süreç başlatmaz) | Hub düzenlemeleri öncesi/sonrası MCP kurulumunu doğrulamak için |
+| `wise-skill-hub mcp test <ad> [--live] [--timeout <ms>] [--json]` | Tek hub MCP sunucusunu test eder: varsayılan statik kontrol; `--live` `initialize` + `tools/list` çalıştırır (secret-güvenli) | Tek MCP sunucusunu doğrulamak için; **`--live` yalnız kullanıcı isteği/onayıyla** |
 | `wise-skill-hub check` | Salt-rapor güncelleme kontrolü (GitHub API + npm) | "Güncel mi?" sorusunda |
 | `wise-skill-hub sync` | Hub→ajan senkronu (eksik link, kopya→link) | Senkron bozulduğunda |
 | `wise-skill-hub apply [--update <id>] [isim...]` | Güncellemeleri UYGULAR (skill güncellemesi ve `--update <id>` ile yapılandırılmış güncelleyici) | **Yalnız kullanıcı onayıyla** |
@@ -40,3 +43,4 @@ description: Kodlama ajanı harness'larının (Claude Code, opencode, pi, Codex,
 8. `site` statik çıktıyı yalnız `--out` dizinine yazar; çıktıyı paylaşmak için (GitHub Pages/intranet) kullanılır. `serve` salt-okunur ve yalnız `127.0.0.1` üzerinde dinler; hiçbir dosyaya yazmaz.
 9. Tarayıcıdan katalogda metin araması + tag filtresi çalışır; setup kartındaki `wise-skill-hub setup install <ad>` komutu kopyalanabilir.
 10. `doctor` salt-okunur ve çevrimdışıdır (dosya yazmaz, `.env*` okumaz); makine-okunur özet için `wise-skill-hub doctor --json` (ve `harnesses --json`) çalıştır (skor, grad, issue'lar; hata varsa veya `--strict` ile uyarı varsa çıkış 1).
+11. `mcp list`, `mcp doctor` ve `mcp test` (`--live` olmadan) statik ve çevrimdışıdır (süreç başlatmaz, ağa çıkmaz). `mcp test --live` yapılandırılmış MCP komutunu başlatır veya HTTP ile bağlanır — yalnız kullanıcı istediğinde/onayladığında çalıştır. Env/header değerlerini ve sunucu stderr'ini asla yazdırma (env yalnız adıyla görünür); prob hataları secret'ları `***` yapar ve URL'ler redakte edilir. `--timeout <ms>` pozitif tam sayı olmalıdır (varsayılan 10000).

@@ -13,6 +13,7 @@ _[English](README.md) · Türkçe_
 - **Tavsiye katmanı (setup'lar)** — skill, agent ve MCP sunucularını adlandırılmış, sürümlenebilir bir öneri altında toplar; önizleme, yedek ve geri alma güvenliği sağlar.
 - **Proje tarama** — `scan` projenin teknoloji yığınını tespit eder ve hub'dan eşleşen setup'ları önerir.
 - **Hub sağlık kontrolü** — `doctor` skill, agent, MCP tanımları ve setup'ları statik olarak denetler (skor/grad, `--strict`, `--json`).
+- **MCP sağlığı** — `mcp list` / `mcp doctor` hub MCP tanımlarını ve harness MCP config'lerini statik olarak inceler; `mcp test <ad> --live` tek sunucuyu (`initialize` + `tools/list`) secret yazdırmadan problar.
 - **Web kataloğu** — `site` kendi kendine yeterli statik HTML kataloğu üretir; `serve` aynı kataloğu yalnız `127.0.0.1` üzerinde sunar.
 - **Varsayılan olarak güvenli** — uygulamadan önce önizleme, tarihli yedekler, drift koruması, korunan isimler, yerel symlink koruması ve deterministik çevrimdışı davranış.
 
@@ -49,6 +50,9 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 | `wise-skill-hub init [hub-url] [--dir dizin] [--harnesses a,b] [--lang tr\|en] [--yes]` | Kurulum: şirket hub'ını klonlar veya kişisel hub'ı sahiplenir; config yazar, onay sonrası senkronlar |
 | `wise-skill-hub report [--md dosya]` | Envanter matrisi ve drift, öksüz, kırık link bulguları |
 | `wise-skill-hub doctor [--strict] [--json]` | Statik, salt-okunur hub sağlık raporu (skill, agent, MCP, setup; skor/grad) |
+| `wise-skill-hub mcp list [--json]` | Hub MCP tanımlarını listeler (yalnız ortam değişkeni adları; değerler asla gösterilmez; URL'ler redakte) |
+| `wise-skill-hub mcp doctor [--json]` | Statik MCP sağlık raporu (hub tanımları + etkin harness config'leri; çevrimdışı, süreç başlatmaz) |
+| `wise-skill-hub mcp test <ad> [--live] [--timeout <ms>] [--json]` | Tek hub MCP sunucusunu test eder (varsayılan statik; `--live` `initialize` + `tools/list`; secret-güvenli) |
 | `wise-skill-hub check` | Salt-okunur güncelleme raporu (GitHub API tarih/SHA + npm sürümü) |
 | `wise-skill-hub sync [--dry-run]` | Hub → etkin harness senkronu (link, kopya→link dönüşümü, taşıma, ölü link temizliği) |
 | `wise-skill-hub apply [--update <id>] [isim...]` | Onaylanan güncellemeleri uygular (hub yedeği, legacy kökte skills CLI güncellemesi, `--update <id>` ile yapılandırılmış komut, otomatik senkron) |
@@ -93,7 +97,7 @@ Herhangi bir harici araç, kullanıcı config'i veya `hub.json` içindeki generi
 
 Öncelik: CLI bayrağı > kullanıcı config'i > `<hubRoot>/hub.json` > yerleşik varsayılanlar. `protected` birleşim (union) olarak; `updates` anahtar bazında (kullanıcı kazanır); `harnesses` kullanıcı config'inde tanımlanır ve yerleşik adaptör varsayılanlarıyla alan bazında birleştirilir. `wise-skill-hub config` etkin sonucu yazdırır. Geçersiz JSON veya desteklenmeyen `lang` sessizce yok sayılmaz — net hata ve çıkış kodu 1.
 
-**Dil:** kullanıcı config'i varken varsayılan İngilizce'dir (`lang: "en"`); Türkçe için `"lang": "tr"` ayarlanır. `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve` ve `doctor` mesajları ile `--help` ve kullanım hataları tamamen yerelleştirilmiştir. Eski komut çıktıları (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) Türkçe kalır.
+**Dil:** kullanıcı config'i varken varsayılan İngilizce'dir (`lang: "en"`); Türkçe için `"lang": "tr"` ayarlanır. `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor` ve `mcp` komutlarının mesajları ile `--help` ve kullanım hataları tamamen yerelleştirilmiştir. Eski komut çıktıları (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) Türkçe kalır.
 
 **Legacy uyumluluk:** `~/.wise-skill-hub/config.json` yoksa CLI legacy modda çalışır: hub kökü `~/.agents`, `claude`/`opencode`/`pi` etkin, `protected = {aso, ego-browser}`, `lang = tr`, skill güncellemeleri skills CLI üzerinden; varsayılan olarak özel `updates` tanımlı değildir.
 
@@ -308,6 +312,20 @@ Issue önem düzeyi `error`, `warn` veya `info`'dur; kodlar kararlı İngilizce 
 
 `harnesses --json` harness listesini JSON dizisi olarak yazar (`id`, `label`, `enabled`, `detected`, `custom`, `skillsDir`, `agentsDir`, `mcp`); `--json` olmadan metin tablosu değişmez.
 
+## MCP sağlığı (`mcp ...`)
+
+```bash
+wise-skill-hub mcp list                          # hub MCP kataloğu (yalnız env adları)
+wise-skill-hub mcp doctor                        # statik rapor: hub tanımları + harness config'leri
+wise-skill-hub mcp test pgbot                    # tek hub sunucusunun statik kontrolü
+wise-skill-hub mcp test pgbot --live --timeout 5000  # canlı initialize + tools/list probu
+```
+
+- **`mcp list [--json]`** hub `mcp/<ad>.json` tanımlarını listeler: transport, komut veya redakte edilmiş URL, başvuran setup'lar ve yalnız ortam değişkeni **adları**. Geçersiz tanımlar listeye girmez (`mcp doctor` raporlar). JSON sözleşmesi: `{ "servers": [{ name, transport, command, url, envVars, description, referencedBy }] }`.
+- **`mcp doctor [--json]`** statiktir, çevrimdışıdır, süreç başlatmaz. Hub tanımlarını ve etkin harness'ların JSON MCP config'lerini (`claude`, `cursor`, özel) kararlı issue kodlarıyla denetler: `mcp.invalid`, `mcp.env-missing`, `mcp.command-not-found`, `mcp.invalid-url`, `mcp.insecure-url` (uyarı), `mcp.no-description` (uyarı), `harness.mcp-config-invalid`, `harness.mcp-server-invalid`. Sunucu durumu `failed` (en az bir hata), `warning` (en az bir uyarı) veya `healthy`'dir; kayıtlar durum, kaynak, ada göre; issue'lar önem düzeyine göre sıralanır. Herhangi bir sunucu `failed` ise çıkış `1`, aksi halde `0`'dır. JSON sözleşmesi: `{ summary: { healthy, warning, failed, servers }, servers: [{ name, source, transport, status, issues }] }`; issue şekli `{ severity, code, message }`.
+- **`mcp test <ad> [--live] [--timeout <ms>] [--json]`** tek hub tanımını aynı kurallarla kontrol eder. `--live` yoksa tamamen statiktir (`live: null`). `--live` varsa ve statik kontrolde hata yoksa `${VAR}` yer tutucularını genişletip sunucuyu problar: stdio `initialize` → `notifications/initialized` → `tools/list` (satır bazlı JSON-RPC); HTTP Streamable HTTP kullanır (JSON veya SSE yanıtı, `Mcp-Session-Id`). Başarısız prob `mcp.live-failed` hata issue'ı ekler, `live: { ok: false, tools: [] }` yapar ve durumu `failed` yapar; başarılıysa `live: { ok: true, tools: [...] }` olur. `--timeout` pozitif tam sayı milisaniyedir (varsayılan `10000`); geçersizse hata yazdırır ve çıkış `1` olur. Eksik ad, geçersiz ad ve bilinmeyen alt komutlar da `1` döner. JSON sözleşmesi: `{ name, source: "hub", transport, status, issues, live: { ok, tools } | null }`.
+- **Secret güvenliği:** ortam değişkeni değerleri, header değerleri ve sunucu stderr'i asla yazdırılmaz; env yalnız adıyla görünür, URL'ler userinfo/query/fragment olmadan gösterilir ve prob hata mesajlarındaki bilinen hassas değerler (uzunluk ≥ 3) `***` olarak maskelenir. Statik komutlar hiçbir soket açmaz veya süreç başlatmaz; yalnız `mcp test --live` yapılandırılmış sunucuyu başlatır ya da HTTP isteği yapar.
+
 ## Web kataloğu (`site` / `serve`)
 
 ```bash
@@ -411,7 +429,7 @@ npm test   # node --test — kök wise-skill-hub.test.js + test/*.test.js
 - **M1** tamamlandı: config katmanları, çoklu harness adaptörleri, Git hub kökü, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
 - **M2** tamamlandı: setup şeması/kaynaklar, `setup list/show/install/publish`, agent (Markdown + Codex TOML) ve MCP (JSON merge) kurulumu, `scan`, `init` varsayılan setup'ları.
 - **M2.5** tamamlandı: statik/yerel web kataloğu (`site` / `serve`).
-- **Kalite katmanı** başladı: statik hub sağlık kontrolü (`doctor`) ve `harnesses --json`.
+- **Kalite katmanı** başladı: statik hub sağlık kontrolü (`doctor`), MCP sağlığı (`mcp list|doctor|test`) ve `harnesses --json`.
 - **M3** planlandı: merkezi registry/portal (katalog API'si, kimlik doğrulama/roller, web'den yayınlama).
 - MCP yazımı JSON yapılandırmalı harness'larda (`claude`, `cursor`) desteklenir; diğer harness'lar `harness-mcp-unsupported` raporlar. Codex TOML MCP yazıcısı henüz yok.
 - Şirket hub'ında skill güncellemeleri `hub pull` ile yapılır; `apply` skills CLI adımını atlar.

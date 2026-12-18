@@ -124,6 +124,11 @@ const MESSAGES = {
     'mcp.issue.harness.mcp-config-invalid': 'Invalid harness MCP config: {detail}',
     'mcp.issue.harness.mcp-server-invalid': 'Invalid MCP server entry "{name}": command or url is required.',
     'mcp.issue.mcp.live-failed': 'Live probe failed: {detail}',
+    'mcp.testHeader': '{name} [{source}]  {status}',
+    'mcp.liveTools': 'Live tools: {tools}',
+    'mcp.liveToolsNone': 'Live probe OK (no tools reported).',
+    'mcp.invalidTimeout': 'Invalid timeout: {value} (must be a positive integer in milliseconds).',
+    'mcp.notFound': 'MCP server not found: {name}',
   },
   tr: {
     'init.configExists': 'Config zaten mevcut: {path}; üzerine yazılmadı.',
@@ -246,6 +251,11 @@ const MESSAGES = {
     'mcp.issue.harness.mcp-config-invalid': 'Geçersiz harness MCP yapılandırması: {detail}',
     'mcp.issue.harness.mcp-server-invalid': 'Geçersiz MCP sunucu girdisi "{name}": command veya url gerekli.',
     'mcp.issue.mcp.live-failed': 'Canlı prob başarısız: {detail}',
+    'mcp.testHeader': '{name} [{source}]  {status}',
+    'mcp.liveTools': 'Canlı araçlar: {tools}',
+    'mcp.liveToolsNone': 'Canlı prob başarılı (araç bildirilmedi).',
+    'mcp.invalidTimeout': 'Geçersiz timeout: {value} (pozitif tam sayı milisaniye olmalı).',
+    'mcp.notFound': 'MCP sunucusu bulunamadı: {name}',
   },
 };
 

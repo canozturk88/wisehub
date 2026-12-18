@@ -106,6 +106,13 @@ Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - Deterministic score `max(0, 100 - 10×errors - 3×warnings - 1×infos)` and grade (A≥90, B≥80, C≥70, D≥60, else F); exit 1 on errors or (`--strict`) warnings; `--json` exposes the stable `{ score, grade, summary, issues }` contract.
 - `harnesses --json` exposes the harness compatibility matrix as a JSON array.
 
+### 10. MCP health (`mcp list` / `mcp doctor` / `mcp test`)
+
+- `mcp list [--json]` catalogs hub `mcp/<name>.json` definitions: transport, command or redacted URL, env variable **names** only, description, and referencing setups. JSON contract: `{ servers: [{ name, transport, command, url, envVars, description, referencedBy }] }`.
+- `mcp doctor [--json]` is a static, offline audit of hub MCP definitions and enabled harness JSON MCP configs (`claude`, `cursor`, custom) using stable issue codes (`mcp.invalid`, `mcp.env-missing`, `mcp.command-not-found`, `mcp.invalid-url`, `mcp.insecure-url`, `mcp.no-description`, `harness.mcp-config-invalid`, `harness.mcp-server-invalid`); statuses are `failed`/`warning`/`healthy`, exit 1 when any server failed. JSON contract: `{ summary: { healthy, warning, failed, servers }, servers: [{ name, source, transport, status, issues }] }`.
+- `mcp test <name> [--live] [--timeout <ms>] [--json]` runs the same static rules for one server; `--live` (only when static checks have no errors) expands `${VAR}` placeholders and probes the server with `initialize` + `tools/list` over stdio NDJSON or Streamable HTTP (JSON/SSE, `Mcp-Session-Id`), adding `mcp.live-failed` on failure. `--timeout` must be a positive integer in ms (default 10000). JSON contract: `{ name, source: "hub", transport, status, issues, live: { ok, tools } | null }`.
+- **Secret-safe:** env/header values and server stderr are never printed; env appears by name only, URLs are redacted (no userinfo/query/fragment), and known sensitive values (length ≥ 3) in probe errors are masked as `***`. Static commands never open sockets or spawn processes; only `mcp test --live` executes the configured server or makes HTTP requests.
+
 ## Supported harnesses
 
 | Harness | Skills | Agents | MCP |
@@ -139,6 +146,8 @@ wise-skill-hub/
 │   ├── setup-install.js     # install plan/apply, backups, lockfile, show/install
 │   ├── scan.js              # deterministic project detectors + recommendations
 │   ├── doctor.js            # static hub health engine, tolerant frontmatter, scoring
+│   ├── mcp-doctor.js        # static MCP health engine, mcp list/doctor/test commands
+│   ├── mcp-probe.js         # live MCP probe (stdio NDJSON + HTTP/SSE), secret redaction
 │   ├── site.js              # catalog data + static HTML generation
 │   └── serve.js             # read-only local HTTP server (127.0.0.1)
 ├── skill/wise-skill-hub/    # agent skill wrapper (SKILL.md + SKILL.tr.md)
@@ -157,8 +166,8 @@ wise-skill-hub/
 
 ## Quality and current state
 
-- **176 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, static hub doctor checks, site generation, HTTP serving, and CLI subprocess behavior.
-- **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog). Quality layer started: static `doctor` health check and `harnesses --json`.
+- **206 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, site generation, HTTP serving, and CLI subprocess behavior.
+- **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog). Quality layer started: static `doctor` health check, MCP health (`mcp list|doctor|test`), and `harnesses --json`.
 - **Next milestone (M3):** central registry/portal — catalog API, authentication and roles, web-based publishing and approval.
 
 ## Known limitations

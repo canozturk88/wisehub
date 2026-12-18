@@ -17,6 +17,9 @@ If `wise-skill-hub` is not available on PATH, invoke the same commands as `npx -
 |---|---|---|
 | `wise-skill-hub report` | Inventory matrix + drift/orphan/broken findings | To see current state |
 | `wise-skill-hub doctor [--strict] [--json]` | Static, read-only hub health report (skills, agents, MCP, setups; score/grade + issues) | When asked "is my hub healthy?" or before/after hub edits |
+| `wise-skill-hub mcp list [--json]` | Lists hub MCP definitions (transport, command/redacted URL, env variable names only — values never shown) | To discover configured MCP servers |
+| `wise-skill-hub mcp doctor [--json]` | Static MCP health report (hub definitions + enabled harness configs; offline, no processes) | To validate MCP setup before/after hub edits |
+| `wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]` | Tests one hub MCP server: static check by default; `--live` runs `initialize` + `tools/list` (secret-safe) | To verify one MCP server; **`--live` only on user request/approval** |
 | `wise-skill-hub check` | Read-only update report (GitHub API + npm) | When asked "is it up to date?" |
 | `wise-skill-hub sync` | Hub→agent sync (missing links, copy→link) | When sync is out of date |
 | `wise-skill-hub apply [--update <id>] [name...]` | APPLIES updates (skills update, and the configured updater with `--update <id>`) | **Only with user approval** |
@@ -40,3 +43,4 @@ If `wise-skill-hub` is not available on PATH, invoke the same commands as `npx -
 8. `site` writes static output only to the `--out` directory; use it to share the catalog (GitHub Pages/intranet). `serve` is read-only and listens only on `127.0.0.1`; it never writes files.
 9. In the browser, the catalog supports text search + tag filter; the `wise-skill-hub setup install <name>` command on each setup card can be copied.
 10. `doctor` is read-only and offline (never writes files, never reads `.env*`); run `wise-skill-hub doctor --json` (and `harnesses --json`) for a machine-readable summary (score, grade, issues; exit 1 on errors or, with `--strict`, warnings).
+11. `mcp list`, `mcp doctor`, and `mcp test` (without `--live`) are static and offline (no processes, no network). `mcp test --live` spawns the configured MCP command or connects over HTTP — run it only when the user asks/approves. Never print env/header values or server stderr (env appears by name only); probe errors mask secrets as `***` and URLs are redacted. `--timeout <ms>` must be a positive integer (default 10000).
