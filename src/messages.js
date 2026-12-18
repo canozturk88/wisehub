@@ -233,6 +233,12 @@ const MESSAGES = {
     'profile.createNoTags': 'No project technologies detected; cannot create a profile.',
     'profile.createTargetSymlink': 'Refusing to write through symlink path: {path}',
     'profile.writeFailed': 'Could not write profile: {message}',
+    'eval.header': 'Evaluated {count} skill(s):',
+    'eval.row': '  {name}: {score}/100 ({grade}) — metadata {metadata}/25, structure {structure}/25, documentation {documentation}/20, safety {safety}/20, clarity {clarity}/10',
+    'eval.summary': 'Average: {average}/100 · grades: A:{A} B:{B} C:{C} D:{D} F:{F}',
+    'eval.noSkills': 'No skills found in hub.',
+    'eval.notFound': 'Skill not found in hub: {name}',
+    'eval.invalidMinScore': 'Invalid --min-score value: {value} (expected an integer between 0 and 100).',
   },
   tr: {
     'init.configExists': 'Config zaten mevcut: {path}; üzerine yazılmadı.',
@@ -464,6 +470,12 @@ const MESSAGES = {
     'profile.createNoTags': 'Proje teknolojisi algılanamadı; profil oluşturulamaz.',
     'profile.createTargetSymlink': 'Symlink yolundan yazma reddedildi: {path}',
     'profile.writeFailed': 'Profil yazılamadı: {message}',
+    'eval.header': '{count} skill değerlendirildi:',
+    'eval.row': '  {name}: {score}/100 ({grade}) — metadata {metadata}/25, yapı {structure}/25, dokümantasyon {documentation}/20, güvenlik {safety}/20, netlik {clarity}/10',
+    'eval.summary': 'Ortalama: {average}/100 · notlar: A:{A} B:{B} C:{C} D:{D} F:{F}',
+    'eval.noSkills': 'Hub\'da skill bulunamadı.',
+    'eval.notFound': 'Skill hub\'da bulunamadı: {name}',
+    'eval.invalidMinScore': 'Geçersiz --min-score değeri: {value} (0-100 arası tam sayı bekleniyor).',
   },
 };
 

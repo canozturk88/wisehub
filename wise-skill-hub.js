@@ -26,6 +26,7 @@ const snapshotMod = require('./src/snapshot.js');
 const depsMod = require('./src/deps.js');
 const versionMod = require('./src/version.js');
 const profilesMod = require('./src/profiles.js');
+const evalMod = require('./src/eval.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -42,7 +43,7 @@ const AGENTS = [
 ];
 const PROTECTED = new Set(config.LEGACY_PROTECTED);
 
-const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md', 'source', 'out', 'port', 'update', 'timeout']);
+const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md', 'source', 'out', 'port', 'update', 'timeout', 'min-score']);
 
 /**
  * Komut sonrası argümanları ayrıştırır.
@@ -119,6 +120,7 @@ Usage:
   wise-skill-hub profile show <name> [--json]  Show a project profile and missing hub references
   wise-skill-hub profile match [dir] [--json]  Match a project's detected tags against profiles
   wise-skill-hub profile create <name> [dir] [--apply] [--json]  Capture a project profile (preview; --apply writes)
+  wise-skill-hub eval [skill...] [--min-score <n>] [--json]  Static skill quality evaluation (rubric score/grade)
 
 Note: registry/portal is coming in M3.`;
 
@@ -162,6 +164,7 @@ Kullanım:
   wise-skill-hub profile show <ad> [--json]  Proje profilini ve eksik hub referanslarını gösterir
   wise-skill-hub profile match [dizin] [--json]  Projenin algılanan etiketlerini profillerle eşleştirir
   wise-skill-hub profile create <ad> [dizin] [--apply] [--json]  Projeden profil yakalar (önizleme; --apply yazar)
+  wise-skill-hub eval [skill...] [--min-score <n>] [--json]  Statik skill kalite değerlendirmesi (rubrik skor/not)
 
 Not: registry/portal M3'te gelecek.`;
 
@@ -180,7 +183,7 @@ function uiLang() {
 const RESOLVED_COMMANDS = new Set([
   'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
   'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp', 'security', 'snapshot',
-  'version', 'deps', 'profile',
+  'version', 'deps', 'profile', 'eval',
 ]);
 
 async function main(argv = []) {
@@ -412,6 +415,10 @@ async function main(argv = []) {
         usage('wise-skill-hub profile <list|show|match|create> ...');
         return 1;
       }
+      case 'eval': {
+        const minScore = flags['min-score'] === undefined || flags['min-score'] === false ? null : flags['min-score'];
+        return await evalMod.cmdEval({ skillNames: rest, resolved, json: !!flags.json, minScore });
+      }
       default:
         return 1;
     }
@@ -539,6 +546,13 @@ module.exports = {
   cmdProfileShow: profilesMod.cmdProfileShow,
   cmdProfileMatch: profilesMod.cmdProfileMatch,
   cmdProfileCreate: profilesMod.cmdProfileCreate,
+  // Eval modülü
+  MAX_EVAL_BYTES: evalMod.MAX_EVAL_BYTES,
+  EVAL_CHECKS: evalMod.CHECKS,
+  evaluateSkills: evalMod.evaluateSkills,
+  gradeFor: evalMod.gradeFor,
+  parseMinScore: evalMod.parseMinScore,
+  cmdEval: evalMod.cmdEval,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI

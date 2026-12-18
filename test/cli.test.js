@@ -644,3 +644,53 @@ test('CLI profile: create --apply, list/show/match --json, usage/help', () => {
   const help = run('--help');
   assert.ok(help.stdout.includes('profile match'));
 });
+
+test('CLI eval: --json, --min-score exit kodları, bilinmeyen skill, help', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-eval-'));
+  const hub = path.join(home, 'hub');
+  const writeFile = (rel, c) => { const f = path.join(hub, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
+  fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: hub }, lang: 'en' }));
+  writeFile('skills/good/SKILL.md', `---
+name: good
+description: Comprehensive example skill used for evaluation tests with clear triggers and usage guidance.
+---
+
+# Good Skill
+
+Use this skill when you need a reliably structured example.
+
+## Usage
+
+Run the example command or use \`wise-skill-hub eval --json\` for machine-readable output:
+
+\`\`\`bash
+node wise-skill-hub.js --help
+\`\`\`
+
+- First step of the workflow
+- Second step of the workflow
+
+More detail to ensure the body is comfortably longer than three hundred characters so that the structure check passes without relying on any hidden padding. Additional guidance line for clarity checks and reliable evaluation scoring across environments and both languages, keeping the skill focused and easy to follow for every reader.
+`);
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env });
+
+  const json = run('eval', '--json');
+  assert.equal(json.status, 0, json.stderr);
+  const parsed = JSON.parse(json.stdout);
+  assert.equal(parsed.skills[0].name, 'good');
+  assert.equal(parsed.skills[0].score, 100);
+  assert.equal(parsed.skills[0].grade, 'A');
+  assert.equal(parsed.minScore, null);
+
+  const threshold = run('eval', 'good', '--min-score', '90', '--json');
+  assert.equal(threshold.status, 0, threshold.stderr);
+  assert.equal(JSON.parse(threshold.stdout).minScore, 90);
+
+  assert.equal(run('eval', 'good', '--min-score', '101').status, 1);
+  assert.equal(run('eval', 'good', '--min-score', 'abc').status, 1);
+  assert.equal(run('eval', 'nope').status, 1);
+  const help = run('--help');
+  assert.ok(help.stdout.includes('eval [skill...]'));
+});
