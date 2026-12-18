@@ -127,9 +127,13 @@ function listHubFiles(dir, ext) {
 
 function collectDeps({ resolved = resolveConfig() } = {}) {
   const out = [];
-  const skillsDir = resolved.paths.skillsDir;
+  const skillsDir = resolved && resolved.paths ? resolved.paths.skillsDir : null;
+  if (typeof skillsDir !== 'string') return [];
   for (const skill of listSkillDirs(resolved)) {
     const full = path.join(skillsDir, skill, DEPS_FILE);
+    // Symlink/junction veya düzenli dosya olmayan deps.json asla açılmaz/okunmaz.
+    const st = lstatOrNull(full);
+    if (!st || st.isSymbolicLink() || !st.isFile()) continue;
     const read = loadJsonFile(full);
     if (!read.exists) continue;
     const file = `skills/${skill}/${DEPS_FILE}`;

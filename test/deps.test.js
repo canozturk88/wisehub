@@ -192,3 +192,63 @@ test('deps tree: geçişli kapanış, sıralama, eksik/döngü/bozuk, not-found'
   assert.equal(cmdDepsTree({ skill: 'alpha', resolved: bad.resolved, json: true, log: (...a) => badLogs.push(a.join(' ')) }), 1);
   assert.equal(JSON.parse(badLogs.join('\n')).ok, false);
 });
+
+test('deps: symlink/junction veya düzenli dosya olmayan deps.json atlanır ve hiç okunmaz', () => {
+  const { resolved, home, hub } = mkHub();
+  const marker = 'TOP_SECRET_MARKER';
+  const outsideDir = path.join(home, 'outside-dir');
+  fs.mkdirSync(outsideDir, { recursive: true });
+  const outsideFile = path.join(home, 'outside-secret.json');
+  fs.writeFileSync(outsideFile, `{ "version": 1, "env": ["${marker}" `);
+
+  const leakDirSkill = path.join(hub, 'skills', 'leakdir');
+  fs.mkdirSync(leakDirSkill, { recursive: true });
+  fs.symlinkSync(outsideDir, path.join(leakDirSkill, 'deps.json'), process.platform === 'win32' ? 'junction' : 'dir');
+
+  const dirFileSkill = path.join(hub, 'skills', 'dirfile');
+  fs.mkdirSync(path.join(dirFileSkill, 'deps.json'), { recursive: true });
+
+  const leakFileSkill = path.join(hub, 'skills', 'leakfile');
+  fs.mkdirSync(leakFileSkill, { recursive: true });
+  let leakFileLinked = false;
+  try {
+    fs.symlinkSync(outsideFile, path.join(leakFileSkill, 'deps.json'), 'file');
+    leakFileLinked = true;
+  } catch {
+    // Windows may lack file-symlink privilege; junction and directory cases still cover non-regular entries.
+  }
+
+  assert.equal(fs.lstatSync(path.join(leakDirSkill, 'deps.json')).isSymbolicLink(), true);
+  if (leakFileLinked) {
+    assert.equal(fs.lstatSync(path.join(leakFileSkill, 'deps.json')).isSymbolicLink(), true);
+  }
+
+  const collected = collectDeps({ resolved });
+  assert.deepEqual(collected, []);
+
+  const check = checkDeps({ resolved, env: {}, commandExists: () => true });
+  assert.equal(check.summary.declarations, 0);
+  assert.deepEqual(check.issues, []);
+  assert.equal(check.ok, true);
+  assert.ok(check.summary.skillsChecked >= 4);
+
+  const listJsonLogs = [];
+  assert.equal(cmdDepsList({ resolved, json: true, log: (...a) => listJsonLogs.push(a.join(' ')) }), 0);
+  const listed = JSON.parse(listJsonLogs.join('\n'));
+  assert.deepEqual(listed.declarations, []);
+
+  const humanLogs = [];
+  assert.equal(cmdDepsList({ resolved, log: (...a) => humanLogs.push(a.join(' ')) }), 0);
+  assert.equal(cmdDepsCheck({ resolved, env: {}, commandExists: () => true, log: (...a) => humanLogs.push(a.join(' ')) }), 0);
+  assert.equal(cmdDepsCheck({ resolved, json: true, env: {}, commandExists: () => true, log: (...a) => humanLogs.push(a.join(' ')) }), 0);
+
+  const output = [
+    JSON.stringify(collected),
+    JSON.stringify(check),
+    listJsonLogs.join('\n'),
+    humanLogs.join('\n'),
+  ].join('\n');
+  for (const forbidden of [marker, outsideDir, outsideFile, 'leakdir', 'dirfile', 'leakfile']) {
+    assert.ok(!output.includes(forbidden), `output must not include ${forbidden}`);
+  }
+});
