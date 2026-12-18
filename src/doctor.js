@@ -1,0 +1,458 @@
+'use strict';
+// wise-skill-hub — doctor motoru: statik hub sağlık denetimi (frontmatter + kontroller + skor).
+// Salt-okunur, çevrimdışı; sıfır bağımlılık, Node >= 18. Hiçbir dosya yazmaz, ağa çıkmaz.
+
+const fs = require('fs');
+const path = require('path');
+const { resolveConfig, loadJsonFile } = require('./config.js');
+const { resolveHarnesses } = require('./harnesses.js');
+const { dirHash } = require('./sync.js');
+const { parseAgentMarkdown } = require('./agents.js');
+const { stripMcpDef } = require('./mcp.js');
+const { readSetupFile } = require('./setups.js');
+const { t } = require('./messages.js');
+
+const KEY_RE = /^([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/;
+const BLOCK_SCALAR_RE = /^[>|][+-]?$/;
+const CODE_PREFIXES = ['./', 'references/', 'scripts/', 'assets/', 'templates/'];
+const SKIP_TARGET_CHARS = /[*?{}$<>]/;
+const SEVERITY_RANK = { error: 0, warn: 1, info: 2 };
+
+function failFrontmatter(error) {
+  return { ok: false, fields: {}, body: '', error };
+}
+
+function stripQuotes(value) {
+  if (value.length >= 2) {
+    const first = value[0];
+    if ((first === '"' || first === "'") && value[value.length - 1] === first) {
+      return value.slice(1, -1);
+    }
+  }
+  return value;
+}
+
+function leadingIndent(line) {
+  const m = /^[ \t]*/.exec(line);
+  return m ? m[0].length : 0;
+}
+
+// Blok skalar (>/|, isteğe bağlı -/+) gövdesini ortak girintiyi soyup birleştirir.
+function renderBlockScalar(indicator, rawLines) {
+  const lines = rawLines.slice();
+  while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+  let minIndent = Infinity;
+  for (const line of lines) {
+    if (line.trim() === '') continue;
+    const indent = leadingIndent(line);
+    if (indent < minIndent) minIndent = indent;
+  }
+  if (!Number.isFinite(minIndent)) minIndent = 0;
+  const stripped = lines.map((line) => (line.trim() === '' ? '' : line.slice(minIndent).replace(/[ \t]+$/, '')));
+  if (indicator === '|') return stripped.join('\n').trim();
+  // Folded: ardışık dolu satırlar boşlukla, boş satır paragraf sonu (\n) ile birleşir.
+  let out = '';
+  let pendingBreak = false;
+  for (const line of stripped) {
+    const part = line.trim();
+    if (part === '') { pendingBreak = true; continue; }
+    if (out === '') out = part;
+    else if (pendingBreak) out += `\n${part}`;
+    else out += ` ${part}`;
+    pendingBreak = false;
+  }
+  return out.trim();
+}
+
+/**
+ * Toleranslı SKILL.md frontmatter ayrıştırıcısı.
+ * Sadece name ve description alanlarını döndürür; diğer anahtarlar yok sayılır.
+ * @param {string} text
+ * @returns {{ ok: boolean, fields: { name?: string, description?: string }, body: string, error?: string }}
+ */
+function parseSkillFrontmatter(text) {
+  if (typeof text !== 'string') return failFrontmatter('SKILL.md content must be text');
+  const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  if (lines.length === 0 || lines[0].replace(/[ \t]+$/, '') !== '---') {
+    return failFrontmatter('Frontmatter must start with ---');
+  }
+  let end = -1;
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i].replace(/[ \t]+$/, '') === '---') { end = i; break; }
+  }
+  if (end === -1) return failFrontmatter('Frontmatter closing --- not found');
+
+  const fields = {};
+  let i = 1;
+  while (i < end) {
+    const line = lines[i];
+    if (line.trim() === '' || line.startsWith('#')) { i++; continue; }
+    const match = KEY_RE.exec(line);
+    if (!match) return failFrontmatter(`Invalid frontmatter line: ${JSON.stringify(line)}`);
+    const key = match[1];
+    const inline = match[2] === undefined ? '' : match[2];
+    const follow = [];
+    let j = i + 1;
+    while (j < end) {
+      const next = lines[j];
+      if (next.trim() === '' || /^[ \t]/.test(next)) { follow.push(next); j++; continue; }
+      break;
+    }
+    i = j;
+    while (follow.length > 0 && follow[follow.length - 1].trim() === '') follow.pop();
+
+    const inlineTrim = inline.trim();
+    let value;
+    if (BLOCK_SCALAR_RE.test(inlineTrim)) {
+      value = renderBlockScalar(inlineTrim[0], follow);
+    } else {
+      const inlineValue = stripQuotes(inlineTrim).trim();
+      const nonBlank = follow.filter((l) => l.trim() !== '');
+      const isList = nonBlank.length > 0 && /^-(?:[ \t]|$)/.test(nonBlank[0].trim());
+      const parts = [];
+      if (inlineValue !== '') parts.push(inlineValue);
+      if (!isList) {
+        for (const l of nonBlank) parts.push(l.trim());
+      }
+      value = parts.join(' ').trim();
+    }
+    if (key === 'name' || key === 'description') fields[key] = value;
+  }
+
+  const body = lines.slice(end + 1).join('\n');
+  return { ok: true, fields, body };
+}
+
+function listEntries(dir) {
+  if (typeof dir !== 'string' || !dir) return [];
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+
+function byName(a, b) {
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+}
+
+function compareStrings(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// Yalnız gerçek dizinler (Dirent symlink'te isDirectory() false → atlanır).
+function listDirs(dir) {
+  return listEntries(dir).filter((e) => e.isDirectory()).sort(byName);
+}
+
+// Yalnız uzantısı eşleşen regular dosyalar (symlink'ler atlanır).
+function listFiles(dir, ext) {
+  return listEntries(dir).filter((e) => e.isFile() && e.name.endsWith(ext)).sort(byName);
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Üst klasör yolu metinde bağımsız bir klasör referansı olarak geçiyor mu?
+// ("references/ok.md" içindeki "references" eşleşmez; "references/" ya da "`references`" eşleşir.)
+function bodyReferencesFolder(body, folder) {
+  const escaped = escapeRegExp(folder);
+  const re = new RegExp(`(^|[^A-Za-z0-9._-])${escaped}(?:/(?![A-Za-z0-9._-])|(?![A-Za-z0-9._/-]))`);
+  return re.test(body);
+}
+
+function isFileUsed(rel, body) {
+  if (body.includes(rel)) return true;
+  const parts = rel.split('/');
+  for (let i = parts.length - 1; i >= 1; i--) {
+    if (bodyReferencesFolder(body, parts.slice(0, i).join('/'))) return true;
+  }
+  return false;
+}
+
+// Skill dizinini recursive tarar: gizli ('.') öğeler ve symlink'ler atlanır; relative POSIX yollar döner.
+function collectSkillFiles(dir, base = '', out = []) {
+  for (const entry of listEntries(dir).slice().sort(byName)) {
+    if (entry.name.startsWith('.')) continue;
+    if (entry.isSymbolicLink()) continue;
+    const rel = base ? `${base}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) collectSkillFiles(path.join(dir, entry.name), rel, out);
+    else if (entry.isFile()) out.push(rel);
+  }
+  return out;
+}
+
+// SKILL.md gövdesindeki kırık relative link/görsel ve kod-yolu referanslarını döndürür.
+function collectBrokenReferences(skillDir, body) {
+  const broken = [];
+  const seen = new Set();
+  const consider = (rawTarget) => {
+    let target = String(rawTarget || '').trim();
+    if (target.length >= 2 && target.startsWith('<') && target.endsWith('>')) {
+      target = target.slice(1, -1).trim();
+    }
+    target = target.replace(/\\/g, '/').trim();
+    if (target === '') return;
+    if (/^(?:https?:\/\/|mailto:|#)/i.test(target)) return;
+    if (target.startsWith('/') || /^[A-Za-z]:\//.test(target)) return;
+    if (SKIP_TARGET_CHARS.test(target)) return;
+    if (seen.has(target)) return;
+    seen.add(target);
+    const resolved = path.resolve(skillDir, target);
+    const rel = path.relative(skillDir, resolved);
+    if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return;
+    if (!fs.existsSync(resolved)) broken.push(target);
+  };
+
+  const mdRe = /!?\[[^\]]*\]\(([^)]+)\)/g;
+  let match;
+  while ((match = mdRe.exec(body)) !== null) {
+    const inside = match[1].trim();
+    const ws = inside.search(/\s/);
+    consider(ws === -1 ? inside : inside.slice(0, ws));
+  }
+  const codeRe = /`([^`\n]+)`/g;
+  while ((match = codeRe.exec(body)) !== null) {
+    const token = match[1].trim();
+    if (CODE_PREFIXES.some((prefix) => token.startsWith(prefix))) consider(token);
+  }
+  return broken;
+}
+
+function gradeFor(score) {
+  if (score >= 90) return 'A';
+  if (score >= 80) return 'B';
+  if (score >= 70) return 'C';
+  if (score >= 60) return 'D';
+  return 'F';
+}
+
+/**
+ * Hub sağlığını statik olarak denetler.
+ * @param {{ resolved?: object }} [opts]
+ * @returns {{ score: number, grade: string, summary: object, issues: object[] }}
+ */
+function runDoctor({ resolved = resolveConfig() } = {}) {
+  const config = (resolved && resolved.config) || {};
+  const paths = (resolved && resolved.paths) || {};
+  const lang = config.lang || 'en';
+  const issues = [];
+  const push = (severity, code, scope, name, params) => {
+    issues.push({
+      severity,
+      code,
+      scope,
+      name: name === undefined ? null : name,
+      message: t(lang, `doctor.issue.${code}`, params || {}),
+    });
+  };
+
+  // --- Skills ---
+  const skillDirs = listDirs(paths.skillsDir);
+  const skillNames = new Set(skillDirs.map((e) => e.name));
+
+  for (const entry of skillDirs) {
+    const dirName = entry.name;
+    const skillDir = path.join(paths.skillsDir, dirName);
+    const skillMdPath = path.join(skillDir, 'SKILL.md');
+    let stat = null;
+    try { stat = fs.lstatSync(skillMdPath); } catch { stat = null; }
+    if (!stat) {
+      push('error', 'skill.missing-skill-md', 'skill', dirName, { name: dirName });
+      continue;
+    }
+    if (stat.isSymbolicLink()) continue;
+    if (!stat.isFile()) {
+      push('error', 'skill.missing-skill-md', 'skill', dirName, { name: dirName });
+      continue;
+    }
+
+    let text = '';
+    try {
+      text = fs.readFileSync(skillMdPath, 'utf8');
+    } catch (e) {
+      push('error', 'skill.invalid-frontmatter', 'skill', dirName, {
+        detail: e && e.message ? e.message : String(e),
+      });
+      continue;
+    }
+
+    const parsed = parseSkillFrontmatter(text);
+    if (!parsed.ok) {
+      push('error', 'skill.invalid-frontmatter', 'skill', dirName, {
+        detail: parsed.error || 'invalid frontmatter',
+      });
+      continue;
+    }
+
+    const fields = parsed.fields || {};
+    const body = parsed.body || '';
+    const fmName = typeof fields.name === 'string' ? fields.name.trim() : '';
+    if (!fmName) {
+      push('error', 'skill.missing-name', 'skill', dirName, { name: dirName });
+    } else if (fmName !== dirName) {
+      push('warn', 'skill.name-mismatch', 'skill', dirName, { actual: fmName, expected: dirName });
+    }
+    const fmDescription = typeof fields.description === 'string' ? fields.description.trim() : '';
+    if (!fmDescription) {
+      push('error', 'skill.missing-description', 'skill', dirName, { name: dirName });
+    }
+    if (body.trim() === '') {
+      push('warn', 'skill.empty-body', 'skill', dirName, { name: dirName });
+    }
+
+    for (const target of collectBrokenReferences(skillDir, body)) {
+      push('warn', 'skill.broken-reference', 'skill', dirName, { target });
+    }
+
+    const files = collectSkillFiles(skillDir).filter((rel) => rel !== 'SKILL.md');
+    for (const rel of files) {
+      if (isFileUsed(rel, body)) continue;
+      push('info', 'skill.unused-file', 'skill', dirName, { item: rel });
+    }
+  }
+
+  // --- Duplicate skills (dirHash) ---
+  const hashGroups = new Map();
+  for (const entry of skillDirs) {
+    const skillDir = path.join(paths.skillsDir, entry.name);
+    let hash = null;
+    try { hash = dirHash(skillDir); } catch { hash = null; }
+    if (!hash) continue;
+    if (!hashGroups.has(hash)) hashGroups.set(hash, []);
+    hashGroups.get(hash).push(entry.name);
+  }
+  for (const names of hashGroups.values()) {
+    if (names.length < 2) continue;
+    for (const name of names) {
+      const others = names.filter((n) => n !== name);
+      push('warn', 'skill.duplicate', 'skill', name, { other: others.join(', ') });
+    }
+  }
+
+  // --- Agents ---
+  const agentFiles = listFiles(paths.agentsDir, '.md');
+  const agentNames = new Set();
+  for (const entry of agentFiles) {
+    const base = entry.name.slice(0, -'.md'.length);
+    agentNames.add(base);
+    let text = '';
+    try {
+      text = fs.readFileSync(path.join(paths.agentsDir, entry.name), 'utf8');
+    } catch (e) {
+      push('error', 'agent.invalid', 'agent', base, { detail: e && e.message ? e.message : String(e) });
+      continue;
+    }
+    let parsed = null;
+    try {
+      parsed = parseAgentMarkdown(text);
+    } catch (e) {
+      push('error', 'agent.invalid', 'agent', base, { detail: e && e.message ? e.message : String(e) });
+      continue;
+    }
+    if (parsed.name !== base) {
+      push('warn', 'agent.name-mismatch', 'agent', base, { actual: parsed.name, expected: base });
+    }
+  }
+
+  // --- MCP definitions ---
+  const mcpFiles = listFiles(paths.mcpDir, '.json');
+  const mcpNames = new Set();
+  for (const entry of mcpFiles) {
+    const base = entry.name.slice(0, -'.json'.length);
+    mcpNames.add(base);
+    const read = loadJsonFile(path.join(paths.mcpDir, entry.name));
+    if (read.error) {
+      push('error', 'mcp.invalid', 'mcp', base, { detail: read.error });
+      continue;
+    }
+    if (!read.exists) {
+      push('error', 'mcp.invalid', 'mcp', base, { detail: 'file not found' });
+      continue;
+    }
+    try {
+      stripMcpDef(read.value);
+    } catch (e) {
+      push('error', 'mcp.invalid', 'mcp', base, { detail: e && e.message ? e.message : String(e) });
+    }
+  }
+
+  // --- Setups ---
+  const setupFiles = listFiles(paths.setupsDir, '.json');
+  for (const entry of setupFiles) {
+    const base = entry.name.slice(0, -'.json'.length);
+    const file = path.join(paths.setupsDir, entry.name);
+    let setup = null;
+    try {
+      setup = readSetupFile(file, { expectedName: base });
+    } catch (e) {
+      push('error', 'setup.invalid', 'setup', base, { detail: e && e.message ? e.message : String(e) });
+      continue;
+    }
+    const setupName = setup.name || base;
+    for (const skill of setup.skills || []) {
+      if (!skillNames.has(skill)) push('error', 'setup.missing-skill', 'setup', setupName, { item: skill });
+    }
+    for (const agent of setup.agents || []) {
+      if (!agentNames.has(agent)) push('error', 'setup.missing-agent', 'setup', setupName, { item: agent });
+    }
+    for (const mcpServer of setup.mcp || []) {
+      if (!mcpNames.has(mcpServer)) push('error', 'setup.missing-mcp', 'setup', setupName, { item: mcpServer });
+    }
+    if (!setup.description || setup.description.trim() === '') {
+      push('warn', 'setup.missing-description', 'setup', setupName, {});
+    }
+    if (!setup.recommendedBy || String(setup.recommendedBy).trim() === '') {
+      push('warn', 'setup.missing-recommended-by', 'setup', setupName, {});
+    }
+    if (!Array.isArray(setup.tags) || setup.tags.length === 0) {
+      push('warn', 'setup.untagged', 'setup', setupName, {});
+    }
+  }
+
+  // --- Hub / harness uyumu ---
+  const harnessList = resolveHarnesses({
+    config: resolved && resolved.config,
+    paths: resolved && resolved.paths,
+    homeDir: paths.home,
+    legacy: !!(resolved && resolved.legacy),
+  });
+  const enabledHarnesses = (harnessList || []).filter((h) => h && h.enabled);
+  if (enabledHarnesses.length === 0) {
+    push('warn', 'hub.no-harness-enabled', 'hub', null, {});
+  }
+  if (agentFiles.length > 0 && !enabledHarnesses.some((h) => typeof h.agentsDir === 'string' && h.agentsDir.length > 0)) {
+    push('warn', 'harness.agent-unsupported', 'harness', null, {});
+  }
+  if (mcpFiles.length > 0 && !enabledHarnesses.some((h) => h.mcp && h.mcp.format === 'json')) {
+    push('warn', 'harness.mcp-unsupported', 'harness', null, {});
+  }
+
+  issues.sort((a, b) =>
+    (SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])
+    || compareStrings(a.scope, b.scope)
+    || compareStrings(a.name || '', b.name || '')
+    || compareStrings(a.code, b.code));
+
+  const errors = issues.filter((i) => i.severity === 'error').length;
+  const warnings = issues.filter((i) => i.severity === 'warn').length;
+  const infos = issues.filter((i) => i.severity === 'info').length;
+  const summary = {
+    errors,
+    warnings,
+    infos,
+    skills: skillDirs.length,
+    agents: agentFiles.length,
+    mcp: mcpFiles.length,
+    setups: setupFiles.length,
+  };
+  const score = Math.max(0, 100 - 10 * errors - 3 * warnings - infos);
+  return { score, grade: gradeFor(score), summary, issues };
+}
+
+module.exports = {
+  parseSkillFrontmatter,
+  runDoctor,
+};

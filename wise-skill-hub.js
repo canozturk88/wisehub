@@ -18,6 +18,7 @@ const setupInstall = require('./src/setup-install.js');
 const scan = require('./src/scan.js');
 const siteMod = require('./src/site.js');
 const serveMod = require('./src/serve.js');
+const doctorMod = require('./src/doctor.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -315,6 +316,8 @@ module.exports = {
   // Serve modülü
   createCatalogServer: serveMod.createCatalogServer, parsePort: serveMod.parsePort,
   cmdServe: serveMod.cmdServe,
+  // Doctor modülü
+  parseSkillFrontmatter: doctorMod.parseSkillFrontmatter, runDoctor: doctorMod.runDoctor,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI
