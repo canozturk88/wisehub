@@ -12,6 +12,8 @@ const updates = require('./src/updates.js');
 const git = require('./src/git.js');
 const initMod = require('./src/init.js');
 const setups = require('./src/setups.js');
+const agents = require('./src/agents.js');
+const mcp = require('./src/mcp.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -203,6 +205,14 @@ module.exports = {
   refreshSources: setups.refreshSources, loadCatalog: setups.loadCatalog,
   findCatalogEntry: setups.findCatalogEntry, cmdSetupList: setups.cmdSetupList,
   cmdSetupPublish: setups.cmdSetupPublish,
+  // Agent modülü
+  parseAgentMarkdown: agents.parseAgentMarkdown, validateAgentFile: agents.validateAgentFile,
+  normalizeNewlines: agents.normalizeNewlines, sameText: agents.sameText,
+  renderCodexAgent: agents.renderCodexAgent, agentFileForHarness: agents.agentFileForHarness,
+  // MCP modülü
+  SERVER_FIELDS: mcp.SERVER_FIELDS, stripMcpDef: mcp.stripMcpDef,
+  expandMcpEnv: mcp.expandMcpEnv, mergeMcpServer: mcp.mergeMcpServer,
+  readMcpConfig: mcp.readMcpConfig,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI
