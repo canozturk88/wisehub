@@ -14,6 +14,7 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 - **Project scanning** — `scan` detects a project's technology stack and recommends matching setups from the hub.
 - **Hub health check** — `doctor` statically audits skills, agents, MCP definitions, and setups (score/grade, `--strict`, `--json`).
 - **MCP health** — `mcp list` / `mcp doctor` statically inspect hub MCP definitions and harness MCP configs; `mcp test <name> --live` probes one server (`initialize` + `tools/list`) without ever printing secrets.
+- **Security scan** — `security scan` statically flags risky patterns in hub content (destructive commands, prompt injection, hardcoded secrets, data exfiltration, suspicious URLs, and more) without ever printing matched secrets.
 - **Web catalog** — `site` generates a self-contained static HTML catalog; `serve` hosts it locally on `127.0.0.1`.
 - **Safe by default** — preview before apply, timestamped backups, drift protection, protected names, local symlink protection, and deterministic offline behavior.
 
@@ -53,6 +54,7 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub mcp list [--json]` | List hub MCP definitions (env variable names only; values never shown; URLs redacted) |
 | `wise-skill-hub mcp doctor [--json]` | Static MCP health report (hub definitions + enabled harness configs; offline, no processes) |
 | `wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]` | Test one hub MCP server (default static; `--live` runs `initialize` + `tools/list`; secret-safe) |
+| `wise-skill-hub security scan [--strict] [--json]` | Static heuristic risk scan of hub content (skills, agents, MCP definitions); secret-safe, offline; findings are not a security guarantee |
 | `wise-skill-hub check` | Read-only update report (GitHub API date/SHA + npm version) |
 | `wise-skill-hub sync [--dry-run]` | Hub → enabled harness synchronization (links, copy→link conversion, moves, dead-link cleanup) |
 | `wise-skill-hub apply [--update <id>] [name...]` | Applies approved updates (hub backup, skills CLI update on legacy root, configured update command with `--update <id>`, automatic sync) |
@@ -97,7 +99,7 @@ Two layers are merged; CLI flags always take precedence:
 
 Precedence: CLI flag > user config > `<hubRoot>/hub.json` > built-in defaults. `protected` is merged as a union; `updates` merge per key (user wins); `harnesses` are defined in user config and merge per field against built-in adapter defaults. `wise-skill-hub config` prints the effective result. Invalid JSON or an unsupported `lang` fails with a clear error and exit code 1 — never silently.
 
-**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, and `mcp` commands, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
+**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, `mcp`, and `security` commands, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
 
 **Legacy compatibility:** when `~/.wise-skill-hub/config.json` does not exist, the CLI runs in legacy mode: hub root `~/.agents`, `claude`/`opencode`/`pi` enabled, `protected = {aso, ego-browser}`, `lang = tr`, skill updates via the skills CLI; no custom `updates` are configured by default.
 
@@ -326,6 +328,50 @@ wise-skill-hub mcp test pgbot --live --timeout 5000  # live initialize + tools/l
 - **`mcp test <name> [--live] [--timeout <ms>] [--json]`** checks one hub definition with the same rules. Without `--live` it is purely static (`live: null`). With `--live`, and only when the static check has no errors, it expands `${VAR}` placeholders and probes the server: stdio runs `initialize` → `notifications/initialized` → `tools/list` over newline-delimited JSON-RPC; HTTP uses Streamable HTTP (JSON or SSE response, `Mcp-Session-Id`). A failed probe adds the error issue `mcp.live-failed`, sets `live: { ok: false, tools: [] }`, and yields status `failed`; success yields `live: { ok: true, tools: [...] }`. `--timeout` is a positive integer in milliseconds (default `10000`); anything else prints an error and exits `1`. Missing names, invalid names, and unknown subcommands also exit `1`. JSON contract: `{ name, source: "hub", transport, status, issues, live: { ok, tools } | null }`.
 - **Secret safety:** env values, header values, and server stderr are never printed; env appears by name only, URLs are shown without userinfo/query/fragment, and known sensitive values (length ≥ 3) in probe error messages are masked as `***`. Static commands never open sockets or start processes; only `mcp test --live` starts the configured server or makes HTTP requests.
 
+## Security scan (`security scan`)
+
+```bash
+wise-skill-hub security scan                # human-readable report
+wise-skill-hub security scan --strict       # medium findings also exit 1
+wise-skill-hub security scan --json         # machine-readable report
+```
+
+`security scan` statically scans hub content for risky patterns: `skills/` and `agents/` recursively (all regular text files) and `mcp/*.json` (env/header literal secrets). It is read-only and offline: it never writes files, never accesses the network, never starts processes, and **never reads `.env*` files**. Hidden (`.`) entries, symlinks, files larger than 512 KB, and binary files (containing NUL bytes) are skipped.
+
+> **Not a security guarantee.** This is a static heuristic pattern scan; the absence of findings does not mean the hub is safe, and every finding needs human review. The disclaimer is printed in human output and included as `disclaimer` in JSON.
+
+**Codes and severities:**
+
+| Code | Severity | Detects |
+|---|---|---|
+| `security.destructive-command` | high | `rm -rf` targeting `/`, `~`, `$HOME`; `mkfs*`; `dd if=/dev/...` |
+| `security.remote-code-exec` | high | `curl`/`wget` piped to a shell; `iwr`/`Invoke-WebRequest` piped to `iex`/`Invoke-Expression`; `base64 -d` piped to `sh`/`bash` |
+| `security.credential-access` | medium | Reads of `~/.ssh/id_*`/`config`, `.aws/credentials`, `.npmrc`, `.netrc`, `.git-credentials`, `/etc/shadow` |
+| `security.data-exfil` | medium | `curl` with `-d`/`--data*`/`-F`/`--form`/`-T`/`--upload-file`; `Invoke-RestMethod`/`Invoke-WebRequest -Method Post` |
+| `security.prompt-injection` | medium | Phrases like "ignore previous instructions", "you are now", "do not tell the user" (skills and agents files only) |
+| `security.hardcoded-secret` | medium | `ghp_…`, `github_pat_…`, `sk-…`, `AKIA…`, `Bearer <token>`, private key blocks, and literal MCP env/header secrets |
+| `security.suspicious-url` | medium | Raw IPv4 hosts or URL shorteners (`bit.ly`, `tinyurl.com`, `t.co`, `goo.gl`, `is.gd`) |
+| `security.secret-env-read` | low | Environment variable reads whose names contain `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PRIVATE_KEY`, `API_KEY` |
+| `security.plain-http-url` | low | Plain `http://` URLs (except `localhost` / `127.0.0.1`) |
+
+**Exit codes:** default `1` when any `high` finding exists, otherwise `0`; with `--strict`, `1` when any `high` or `medium` finding exists; `low` findings never fail the command.
+
+**Secret safety:** finding messages are categorical and never include the matched token, secret value, or URL. For MCP literal secrets only the field name (for example `env.API_TOKEN`) is shown; `${VAR}` placeholders are not treated as secrets.
+
+`--json` prints only JSON on stdout:
+
+```json
+{
+  "summary": { "high": 0, "medium": 1, "low": 0, "filesScanned": 3 },
+  "findings": [
+    { "severity": "medium", "code": "security.prompt-injection", "file": "skills/x/SKILL.md", "line": 4, "message": "..." }
+  ],
+  "disclaimer": "Static heuristic scan; not a security guarantee. Review findings manually."
+}
+```
+
+Findings are sorted by severity (`high` → `medium` → `low`), then `file`, `line`, and `code`, and deduplicated by `(file, line, code)`.
+
 ## Web catalog (`site` / `serve`)
 
 ```bash
@@ -429,7 +475,7 @@ npm test   # node --test — root wise-skill-hub.test.js + test/*.test.js
 - **M1** complete: config layers, multi-harness adapters, Git hub root, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
 - **M2** complete: setup schema/sources, `setup list/show/install/publish`, agent (Markdown + Codex TOML) and MCP (JSON merge) installation, `scan`, `init` default setups.
 - **M2.5** complete: static/local web catalog (`site` / `serve`).
-- **Quality layer** started: static hub health check (`doctor`), MCP health (`mcp list|doctor|test`), and `harnesses --json`.
+- **Quality layer** started: static hub health check (`doctor`), MCP health (`mcp list|doctor|test`), `harnesses --json`, and static security scan (`security scan`).
 - **M3** planned: central registry/portal (catalog API, authentication/roles, web-based publishing).
 - MCP writes are supported on JSON-config harnesses (`claude`, `cursor`); other harnesses report `harness-mcp-unsupported`. No Codex TOML MCP writer yet.
 - In a company hub, skill updates are performed with `hub pull`; `apply` skips the skills CLI step.

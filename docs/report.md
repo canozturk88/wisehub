@@ -113,6 +113,14 @@ Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - `mcp test <name> [--live] [--timeout <ms>] [--json]` runs the same static rules for one server; `--live` (only when static checks have no errors) expands `${VAR}` placeholders and probes the server with `initialize` + `tools/list` over stdio NDJSON or Streamable HTTP (JSON/SSE, `Mcp-Session-Id`), adding `mcp.live-failed` on failure. `--timeout` must be a positive integer in ms (default 10000). JSON contract: `{ name, source: "hub", transport, status, issues, live: { ok, tools } | null }`.
 - **Secret-safe:** env/header values and server stderr are never printed; env appears by name only, URLs are redacted (no userinfo/query/fragment), and known sensitive values (length ≥ 3) in probe errors are masked as `***`. Static commands never open sockets or spawn processes; only `mcp test --live` executes the configured server or makes HTTP requests.
 
+### 11. Security scan (`security scan`)
+
+- `security scan [--strict] [--json]` statically scans hub content (`skills/` and `agents/` recursively plus `mcp/*.json`) for risky patterns: destructive commands, remote code execution, credential access, data exfiltration, prompt injection (skills/agents only), hardcoded secrets, suspicious URLs, secret env reads, and plain HTTP URLs.
+- Read-only, offline, and heuristic: never writes files, never reads `.env*`, and skips hidden entries, symlinks, binary files, and files over 512 KB; prints a disclaimer in human output and as the JSON `disclaimer` field because findings are not a security guarantee.
+- Finding shape `{ severity, code, file, line, message }`, sorted high→medium→low, file, line, code; `--json` contract `{ summary: { high, medium, low, filesScanned }, findings, disclaimer }`.
+- Exit code 1 on any high finding; with `--strict`, also on any medium finding; low never fails.
+- Secret-safe: messages never include matched tokens, secret values, or URLs; MCP literal secrets show only the field name, and `${VAR}` placeholders are not treated as secrets.
+
 ## Supported harnesses
 
 | Harness | Skills | Agents | MCP |
@@ -148,6 +156,7 @@ wise-skill-hub/
 │   ├── doctor.js            # static hub health engine, tolerant frontmatter, scoring
 │   ├── mcp-doctor.js        # static MCP health engine, mcp list/doctor/test commands
 │   ├── mcp-probe.js         # live MCP probe (stdio NDJSON + HTTP/SSE), secret redaction
+│   ├── security.js          # static security scan engine, secret-safe findings, cmdSecurityScan
 │   ├── site.js              # catalog data + static HTML generation
 │   └── serve.js             # read-only local HTTP server (127.0.0.1)
 ├── skill/wise-skill-hub/    # agent skill wrapper (SKILL.md + SKILL.tr.md)
@@ -166,8 +175,8 @@ wise-skill-hub/
 
 ## Quality and current state
 
-- **206 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, site generation, HTTP serving, and CLI subprocess behavior.
-- **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog). Quality layer started: static `doctor` health check, MCP health (`mcp list|doctor|test`), and `harnesses --json`.
+- **212 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), site generation, HTTP serving, and CLI subprocess behavior.
+- **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog). Quality layer started: static `doctor` health check, MCP health (`mcp list|doctor|test`), `harnesses --json`, and static security scan (`security scan`).
 - **Next milestone (M3):** central registry/portal — catalog API, authentication and roles, web-based publishing and approval.
 
 ## Known limitations

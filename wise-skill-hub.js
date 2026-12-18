@@ -85,6 +85,7 @@ Usage:
   wise-skill-hub mcp list [--json]       List hub MCP definitions (env names only; values never shown)
   wise-skill-hub mcp doctor [--json]     Static MCP health report (hub definitions + harness configs)
   wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]  Test one MCP server (--live: initialize + tools/list; secret-safe)
+  wise-skill-hub security scan [--strict] [--json]  Scan hub content for risky patterns (static heuristics; not a guarantee)
   wise-skill-hub check                   Upstream update report (read-only, GitHub API + npm)
   wise-skill-hub apply [--update <id>] [name...] Apply approved updates + sync
   wise-skill-hub sync [--dry-run]        Hub→agent sync (missing links, copy→link, moves into hub)
@@ -113,6 +114,7 @@ Kullanım:
   wise-skill-hub mcp list [--json]       Hub MCP tanımlarını listeler (yalnız env adları; değerler asla gösterilmez)
   wise-skill-hub mcp doctor [--json]     Statik MCP sağlık raporu (hub tanımları + harness config'leri)
   wise-skill-hub mcp test <ad> [--live] [--timeout <ms>] [--json]  Tek MCP sunucusunu test eder (--live: initialize + tools/list; secret-güvenli)
+  wise-skill-hub security scan [--strict] [--json]  Hub içeriğini risk desenlerine göre tara (statik sezgisel; garanti değil)
   wise-skill-hub check                   Upstream güncelleme raporu (salt-rapor, GitHub API + npm)
   wise-skill-hub apply [--update <id>] [isim...] Onaylanan güncellemeleri uygula + senkronla
   wise-skill-hub sync [--dry-run]        Hub→ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
@@ -145,7 +147,7 @@ function uiLang() {
 
 const RESOLVED_COMMANDS = new Set([
   'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
-  'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp',
+  'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp', 'security',
 ]);
 
 async function main(argv = []) {
@@ -285,6 +287,12 @@ async function main(argv = []) {
         usage('wise-skill-hub mcp <list|doctor|test> ...');
         return 1;
       }
+      case 'security':
+        if (rest[0] === 'scan') {
+          return await security.cmdSecurityScan({ resolved, strict: !!flags.strict, json: !!flags.json });
+        }
+        usage('wise-skill-hub security scan [--strict] [--json]');
+        return 1;
       default:
         return 1;
     }

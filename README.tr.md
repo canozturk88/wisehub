@@ -14,6 +14,7 @@ _[English](README.md) · Türkçe_
 - **Proje tarama** — `scan` projenin teknoloji yığınını tespit eder ve hub'dan eşleşen setup'ları önerir.
 - **Hub sağlık kontrolü** — `doctor` skill, agent, MCP tanımları ve setup'ları statik olarak denetler (skor/grad, `--strict`, `--json`).
 - **MCP sağlığı** — `mcp list` / `mcp doctor` hub MCP tanımlarını ve harness MCP config'lerini statik olarak inceler; `mcp test <ad> --live` tek sunucuyu (`initialize` + `tools/list`) secret yazdırmadan problar.
+- **Güvenlik taraması** — `security scan` hub içeriğindeki riskli desenleri statik olarak işaretler (yıkıcı komutlar, prompt enjeksiyonu, sabit kodlanmış secret'lar, veri sızdırma, şüpheli URL'ler ve daha fazlası); eşleşen secret değerlerini asla yazdırmaz.
 - **Web kataloğu** — `site` kendi kendine yeterli statik HTML kataloğu üretir; `serve` aynı kataloğu yalnız `127.0.0.1` üzerinde sunar.
 - **Varsayılan olarak güvenli** — uygulamadan önce önizleme, tarihli yedekler, drift koruması, korunan isimler, yerel symlink koruması ve deterministik çevrimdışı davranış.
 
@@ -53,6 +54,7 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 | `wise-skill-hub mcp list [--json]` | Hub MCP tanımlarını listeler (yalnız ortam değişkeni adları; değerler asla gösterilmez; URL'ler redakte) |
 | `wise-skill-hub mcp doctor [--json]` | Statik MCP sağlık raporu (hub tanımları + etkin harness config'leri; çevrimdışı, süreç başlatmaz) |
 | `wise-skill-hub mcp test <ad> [--live] [--timeout <ms>] [--json]` | Tek hub MCP sunucusunu test eder (varsayılan statik; `--live` `initialize` + `tools/list`; secret-güvenli) |
+| `wise-skill-hub security scan [--strict] [--json]` | Hub içeriğinde statik sezgisel risk taraması (skill, agent, MCP tanımları); secret-güvenli, çevrimdışı; bulgular güvenlik garantisi değil |
 | `wise-skill-hub check` | Salt-okunur güncelleme raporu (GitHub API tarih/SHA + npm sürümü) |
 | `wise-skill-hub sync [--dry-run]` | Hub → etkin harness senkronu (link, kopya→link dönüşümü, taşıma, ölü link temizliği) |
 | `wise-skill-hub apply [--update <id>] [isim...]` | Onaylanan güncellemeleri uygular (hub yedeği, legacy kökte skills CLI güncellemesi, `--update <id>` ile yapılandırılmış komut, otomatik senkron) |
@@ -97,7 +99,7 @@ Herhangi bir harici araç, kullanıcı config'i veya `hub.json` içindeki generi
 
 Öncelik: CLI bayrağı > kullanıcı config'i > `<hubRoot>/hub.json` > yerleşik varsayılanlar. `protected` birleşim (union) olarak; `updates` anahtar bazında (kullanıcı kazanır); `harnesses` kullanıcı config'inde tanımlanır ve yerleşik adaptör varsayılanlarıyla alan bazında birleştirilir. `wise-skill-hub config` etkin sonucu yazdırır. Geçersiz JSON veya desteklenmeyen `lang` sessizce yok sayılmaz — net hata ve çıkış kodu 1.
 
-**Dil:** kullanıcı config'i varken varsayılan İngilizce'dir (`lang: "en"`); Türkçe için `"lang": "tr"` ayarlanır. `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor` ve `mcp` komutlarının mesajları ile `--help` ve kullanım hataları tamamen yerelleştirilmiştir. Eski komut çıktıları (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) Türkçe kalır.
+**Dil:** kullanıcı config'i varken varsayılan İngilizce'dir (`lang: "en"`); Türkçe için `"lang": "tr"` ayarlanır. `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, `mcp` ve `security` komutlarının mesajları ile `--help` ve kullanım hataları tamamen yerelleştirilmiştir. Eski komut çıktıları (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) Türkçe kalır.
 
 **Legacy uyumluluk:** `~/.wise-skill-hub/config.json` yoksa CLI legacy modda çalışır: hub kökü `~/.agents`, `claude`/`opencode`/`pi` etkin, `protected = {aso, ego-browser}`, `lang = tr`, skill güncellemeleri skills CLI üzerinden; varsayılan olarak özel `updates` tanımlı değildir.
 
@@ -326,6 +328,50 @@ wise-skill-hub mcp test pgbot --live --timeout 5000  # canlı initialize + tools
 - **`mcp test <ad> [--live] [--timeout <ms>] [--json]`** tek hub tanımını aynı kurallarla kontrol eder. `--live` yoksa tamamen statiktir (`live: null`). `--live` varsa ve statik kontrolde hata yoksa `${VAR}` yer tutucularını genişletip sunucuyu problar: stdio `initialize` → `notifications/initialized` → `tools/list` (satır bazlı JSON-RPC); HTTP Streamable HTTP kullanır (JSON veya SSE yanıtı, `Mcp-Session-Id`). Başarısız prob `mcp.live-failed` hata issue'ı ekler, `live: { ok: false, tools: [] }` yapar ve durumu `failed` yapar; başarılıysa `live: { ok: true, tools: [...] }` olur. `--timeout` pozitif tam sayı milisaniyedir (varsayılan `10000`); geçersizse hata yazdırır ve çıkış `1` olur. Eksik ad, geçersiz ad ve bilinmeyen alt komutlar da `1` döner. JSON sözleşmesi: `{ name, source: "hub", transport, status, issues, live: { ok, tools } | null }`.
 - **Secret güvenliği:** ortam değişkeni değerleri, header değerleri ve sunucu stderr'i asla yazdırılmaz; env yalnız adıyla görünür, URL'ler userinfo/query/fragment olmadan gösterilir ve prob hata mesajlarındaki bilinen hassas değerler (uzunluk ≥ 3) `***` olarak maskelenir. Statik komutlar hiçbir soket açmaz veya süreç başlatmaz; yalnız `mcp test --live` yapılandırılmış sunucuyu başlatır ya da HTTP isteği yapar.
 
+## Güvenlik taraması (`security scan`)
+
+```bash
+wise-skill-hub security scan                # insan-okur rapor
+wise-skill-hub security scan --strict       # orta bulgular da çıkış 1 yapar
+wise-skill-hub security scan --json         # makine-okunur rapor
+```
+
+`security scan`, hub içeriğini riskli desenlere karşı statik olarak tarar: `skills/` ve `agents/` özyinelemeli (tüm düzenli metin dosyaları) ve `mcp/*.json` (env/header literal secret'lar). Salt-okunurdur ve çevrimdışıdır: hiçbir dosya yazmaz, ağa çıkmaz, süreç başlatmaz ve **`.env*` dosyalarını asla okumaz**. Gizli (`.`) öğeler, symlink'ler, 512 KB'tan büyük dosyalar ve binary dosyalar (NUL baytı içeren) atlanır.
+
+> **Güvenlik garantisi değildir.** Bu, statik sezgisel bir desen taramasıdır; bulgu olmaması hub'ın güvenli olduğu anlamına gelmez ve her bulgu insan incelemesi gerektirir. Uyarı insan çıktısında basılır ve JSON'da `disclaimer` alanı olarak yer alır.
+
+**Kodlar ve önemler:**
+
+| Kod | Önem | Tespit |
+|---|---|---|
+| `security.destructive-command` | high | `/`, `~`, `$HOME` hedefleyen `rm -rf`; `mkfs*`; `dd if=/dev/...` |
+| `security.remote-code-exec` | high | Kabuğa aktarılan `curl`/`wget`; `iex`/`Invoke-Expression`'a aktarılan `iwr`/`Invoke-WebRequest`; `sh`/`bash`'e aktarılan `base64 -d` |
+| `security.credential-access` | medium | `~/.ssh/id_*`/`config`, `.aws/credentials`, `.npmrc`, `.netrc`, `.git-credentials`, `/etc/shadow` okuma |
+| `security.data-exfil` | medium | `-d`/`--data*`/`-F`/`--form`/`-T`/`--upload-file` ile `curl`; `Invoke-RestMethod`/`Invoke-WebRequest -Method Post` |
+| `security.prompt-injection` | medium | "ignore previous instructions", "you are now", "do not tell the user" gibi ifadeler (yalnız skill ve agent dosyaları) |
+| `security.hardcoded-secret` | medium | `ghp_…`, `github_pat_…`, `sk-…`, `AKIA…`, `Bearer <token>`, private key blokları ve MCP env/header literal secret'ları |
+| `security.suspicious-url` | medium | Ham IPv4 host'ları veya kısa link servisleri (`bit.ly`, `tinyurl.com`, `t.co`, `goo.gl`, `is.gd`) |
+| `security.secret-env-read` | low | Adında `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PRIVATE_KEY`, `API_KEY` geçen ortam değişkeni okumaları |
+| `security.plain-http-url` | low | Düz `http://` URL'leri (`localhost` / `127.0.0.1` hariç) |
+
+**Çıkış kodları:** varsayılan olarak herhangi bir `high` bulgu varsa `1`, aksi halde `0`; `--strict` ile herhangi bir `high` veya `medium` bulgu varsa `1`; `low` bulgular komutu asla başarısız etmez.
+
+**Secret güvenliği:** bulgu mesajları kategoriktir; eşleşen token, secret değeri veya URL asla yazılmaz. MCP literal secret'larında yalnız alan adı (ör. `env.API_TOKEN`) gösterilir; `${VAR}` yer tutucuları secret sayılmaz.
+
+`--json` stdout'a yalnız JSON yazar:
+
+```json
+{
+  "summary": { "high": 0, "medium": 1, "low": 0, "filesScanned": 3 },
+  "findings": [
+    { "severity": "medium", "code": "security.prompt-injection", "file": "skills/x/SKILL.md", "line": 4, "message": "..." }
+  ],
+  "disclaimer": "Static heuristic scan; not a security guarantee. Review findings manually."
+}
+```
+
+Bulgular önem düzeyine (`high` → `medium` → `low`), ardından `file`, `line`, `code` sırasına göre sıralanır ve `(file, line, code)` ile tekilleştirilir.
+
 ## Web kataloğu (`site` / `serve`)
 
 ```bash
@@ -429,7 +475,7 @@ npm test   # node --test — kök wise-skill-hub.test.js + test/*.test.js
 - **M1** tamamlandı: config katmanları, çoklu harness adaptörleri, Git hub kökü, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
 - **M2** tamamlandı: setup şeması/kaynaklar, `setup list/show/install/publish`, agent (Markdown + Codex TOML) ve MCP (JSON merge) kurulumu, `scan`, `init` varsayılan setup'ları.
 - **M2.5** tamamlandı: statik/yerel web kataloğu (`site` / `serve`).
-- **Kalite katmanı** başladı: statik hub sağlık kontrolü (`doctor`), MCP sağlığı (`mcp list|doctor|test`) ve `harnesses --json`.
+- **Kalite katmanı** başladı: statik hub sağlık kontrolü (`doctor`), MCP sağlığı (`mcp list|doctor|test`), `harnesses --json` ve statik güvenlik taraması (`security scan`).
 - **M3** planlandı: merkezi registry/portal (katalog API'si, kimlik doğrulama/roller, web'den yayınlama).
 - MCP yazımı JSON yapılandırmalı harness'larda (`claude`, `cursor`) desteklenir; diğer harness'lar `harness-mcp-unsupported` raporlar. Codex TOML MCP yazıcısı henüz yok.
 - Şirket hub'ında skill güncellemeleri `hub pull` ile yapılır; `apply` skills CLI adımını atlar.

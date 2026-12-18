@@ -113,6 +113,14 @@ Komutlar: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - `mcp test <ad> [--live] [--timeout <ms>] [--json]` aynı statik kuralları tek sunucu için uygular; `--live` (yalnız statik kontrolde hata yoksa) `${VAR}` yer tutucularını genişletip sunucuyu stdio NDJSON veya Streamable HTTP (JSON/SSE, `Mcp-Session-Id`) üzerinden `initialize` + `tools/list` ile problar; başarısızlıkta `mcp.live-failed` ekler. `--timeout` pozitif tam sayı milisaniye olmalıdır (varsayılan 10000). JSON sözleşmesi: `{ name, source: "hub", transport, status, issues, live: { ok, tools } | null }`.
 - **Secret-güvenli:** env/header değerleri ve sunucu stderr'i asla yazdırılmaz; env yalnız adıyla görünür, URL'ler redakte edilir (userinfo/query/fragment yok) ve prob hatalarındaki bilinen hassas değerler (uzunluk ≥ 3) `***` olarak maskelenir. Statik komutlar hiçbir soket açmaz veya süreç başlatmaz; yalnız `mcp test --live` yapılandırılmış sunucuyu çalıştırır ya da HTTP isteği yapar.
 
+### 11. Güvenlik taraması (`security scan`)
+
+- `security scan [--strict] [--json]`, hub içeriğini (`skills/` ve `agents/` özyinelemeli + `mcp/*.json`) riskli desenlere karşı statik olarak tarar: yıkıcı komutlar, uzaktan kod çalıştırma, kimlik bilgisi erişimi, veri sızdırma, prompt enjeksiyonu (yalnız skill/agent), sabit kodlanmış secret'lar, şüpheli URL'ler, gizli ortam değişkeni okumaları ve düz HTTP URL'leri.
+- Salt-okunur, çevrimdışı ve sezgiseldir: dosya yazmaz, `.env*` okumaz; gizli öğeleri, symlink'leri, binary dosyaları ve 512 KB üstü dosyaları atlar; bulgular güvenlik garantisi olmadığı için insan çıktısında ve JSON `disclaimer` alanında uyarı basar.
+- Bulgu şekli `{ severity, code, file, line, message }`; sıralama high→medium→low, file, line, code; `--json` sözleşmesi `{ summary: { high, medium, low, filesScanned }, findings, disclaimer }`.
+- Çıkış kodu herhangi bir high bulguda 1; `--strict` ile herhangi bir medium bulguda da 1; low asla başarısız etmez.
+- Secret-güvenli: mesajlar eşleşen token, secret değeri veya URL içermez; MCP literal secret'larında yalnız alan adı görünür ve `${VAR}` yer tutucuları secret sayılmaz.
+
 ## Desteklenen harness'lar
 
 | Harness | Skill'ler | Agent'lar | MCP |
@@ -148,6 +156,7 @@ wise-skill-hub/
 │   ├── doctor.js            # statik hub sağlık motoru, toleranslı frontmatter, skorlama
 │   ├── mcp-doctor.js        # statik MCP sağlık motoru, mcp list/doctor/test komutları
 │   ├── mcp-probe.js         # canlı MCP probu (stdio NDJSON + HTTP/SSE), secret redaksiyonu
+│   ├── security.js          # statik güvenlik tarama motoru, secret-güvenli bulgular, cmdSecurityScan
 │   ├── site.js              # katalog verisi + statik HTML üretimi
 │   └── serve.js             # salt-okunur yerel HTTP sunucusu (127.0.0.1)
 ├── skill/wise-skill-hub/    # ajan skill sarmalayıcısı (SKILL.md + SKILL.tr.md)
@@ -166,8 +175,8 @@ wise-skill-hub/
 
 ## Kalite ve mevcut durum
 
-- **206 test geçiyor** (`node --test`): config çözümleme, harness tespiti, senkron planlama, setup kurulumu, MCP birleştirme, tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
-- **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu). Kalite katmanı başladı: statik `doctor` sağlık kontrolü, MCP sağlığı (`mcp list|doctor|test`) ve `harnesses --json`.
+- **212 test geçiyor** (`node --test`): config çözümleme, harness tespiti, senkron planlama, setup kurulumu, MCP birleştirme, tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular ve CLI sözleşmesi), site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
+- **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu). Kalite katmanı başladı: statik `doctor` sağlık kontrolü, MCP sağlığı (`mcp list|doctor|test`), `harnesses --json` ve statik güvenlik taraması (`security scan`).
 - **Sıradaki milestone (M3):** merkezi registry/portal — katalog API'si, kimlik doğrulama ve roller, web'den yayınlama ve onay.
 
 ## Bilinen sınırlar
