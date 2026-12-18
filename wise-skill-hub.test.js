@@ -342,7 +342,7 @@ test('checkBmad: v7 marker (bmod.toml) v6 manifestine öncelikli', () => {
 
 // --- Task 5: apply komutu ---
 
-const { cmdApply } = require('./wise-skill-hub.js');
+const { cmdApply, legacyResolved } = require('./wise-skill-hub.js');
 
 test('cmdApply: isimleri skills update\'e geçirir, hub\'ı yedekler, kod 0 döner', async () => {
   const root = tmpdir();
@@ -353,7 +353,7 @@ test('cmdApply: isimleri skills update\'e geçirir, hub\'ı yedekler, kod 0 dön
   // Çakışma çözümü: ctx() hubScan döner değil; fake, hub'ı ÇAĞRI ANINDA tarasın
   // (skill-a içeriği bu çağrıdan önce oluşturuldu → hubScan'de görünür).
   const fakeCollect = () => ({ ...ctx(root), hubScan: scanDir(path.join(root, 'hub')) });
-  const deps = { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: path.join(root, 'backup') };
+  const deps = { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: path.join(root, 'backup'), resolved: legacyResolved(root) };
   const code = await cmdApply(['skill-a'], {}, deps);
   assert.equal(code, 0);
   const upd = calls.find(x => x.cmd === 'npx' && Array.isArray(x.args) && x.args.includes('update'));
@@ -369,7 +369,7 @@ test('cmdApply --bmad: BMAD_UPDATE_CMD çalıştırılır', async () => {
   const fakeSpawn = (cmd, args, opts) => { calls.push({ cmd, args }); return { status: 0 }; };
   const c = ctx(root);
   const fakeCollect = () => ({ ...ctx(root), hubScan: scanDir(path.join(root, 'hub')) });
-  const code = await cmdApply([], { bmad: true }, { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: null });
+  const code = await cmdApply([], { bmad: true }, { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: null, resolved: legacyResolved(root) });
   assert.equal(code, 0);
   const bmad = calls.find(x => x.cmd === 'npx' && Array.isArray(x.args) && x.args.some(a => String(a).includes('bmad-method')));
   assert.ok(bmad, 'bmad update komutu parçalanıp çalıştırıldı');
@@ -385,7 +385,7 @@ test('cmdApply: skills update BAŞARISIZ + senkron temiz — senkron yine çalı
   const c = ctx(root);
   fs.mkdirSync(path.join(c.hub, 'skill-a')); fs.writeFileSync(path.join(c.hub, 'skill-a', 'SKILL.md'), 'A');
   const fakeCollect = () => ({ ...ctx(root), hubScan: scanDir(path.join(root, 'hub')) });
-  const code = await cmdApply(['skill-a'], {}, { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: null });
+  const code = await cmdApply(['skill-a'], {}, { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: null, resolved: legacyResolved(root) });
   assert.equal(code, 1, 'başarısız update → dönüş kodu 1 (temiz senkron bunu gizlememeli)');
   const upd = calls.find(x => x.cmd === 'npx' && Array.isArray(x.args) && x.args.includes('update'));
   assert.ok(upd, 'update çağrısı oldu');
@@ -403,7 +403,7 @@ test('cmdApply: isimsiz apply (full update) — tüm hub dir skill\'leri yedekle
   fs.mkdirSync(path.join(c.hub, 'skill-x')); fs.writeFileSync(path.join(c.hub, 'skill-x', 'SKILL.md'), 'X');
   fs.mkdirSync(path.join(c.hub, 'skill-y')); fs.writeFileSync(path.join(c.hub, 'skill-y', 'SKILL.md'), 'Y');
   const fakeCollect = () => ({ ...ctx(root), hubScan: scanDir(path.join(root, 'hub')) });
-  const deps = { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: path.join(root, 'backup') };
+  const deps = { spawnImpl: fakeSpawn, collectStateImpl: fakeCollect, backupDir: path.join(root, 'backup'), resolved: legacyResolved(root) };
   const code = await cmdApply([], {}, deps);
   assert.equal(code, 0);
   assert.equal(fs.readFileSync(path.join(deps.backupDir, 'hub', 'skill-x', 'SKILL.md'), 'utf8'), 'X', 'skill-x içeriğiyle yedeklendi');
