@@ -16,6 +16,7 @@ If `wise-skill-hub` is not available on PATH, invoke the same commands as `npx -
 | Command | What it does | When |
 |---|---|---|
 | `wise-skill-hub report` | Inventory matrix + drift/orphan/broken findings | To see current state |
+| `wise-skill-hub doctor [--strict] [--json]` | Static, read-only hub health report (skills, agents, MCP, setups; score/grade + issues) | When asked "is my hub healthy?" or before/after hub edits |
 | `wise-skill-hub check` | Read-only update report (GitHub API + npm) | When asked "is it up to date?" |
 | `wise-skill-hub sync` | Hub→agent sync (missing links, copy→link) | When sync is out of date |
 | `wise-skill-hub apply [--update <id>] [name...]` | APPLIES updates (skills update, and the configured updater with `--update <id>`) | **Only with user approval** |
@@ -38,3 +39,4 @@ If `wise-skill-hub` is not available on PATH, invoke the same commands as `npx -
 7. Exit code 0 = ok; 1 = at least one failed action (show the ✗ lines from the output). Preview commands return 0.
 8. `site` writes static output only to the `--out` directory; use it to share the catalog (GitHub Pages/intranet). `serve` is read-only and listens only on `127.0.0.1`; it never writes files.
 9. In the browser, the catalog supports text search + tag filter; the `wise-skill-hub setup install <name>` command on each setup card can be copied.
+10. `doctor` is read-only and offline (never writes files, never reads `.env*`); run `wise-skill-hub doctor --json` (and `harnesses --json`) for a machine-readable summary (score, grade, issues; exit 1 on errors or, with `--strict`, warnings).

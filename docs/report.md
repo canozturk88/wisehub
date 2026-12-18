@@ -98,6 +98,14 @@ Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - `export-hub` / `import-hub` package a hub and lockfile into a portable archive with a diff preview and backup-on-apply.
 - Backup and rollback paths are deterministic: `~/wise-skill-hub-backup-<YYYY-MM-DD>/` with per-type subdirectories.
 
+### 9. Static hub health check (`doctor`)
+
+- `doctor [--strict] [--json]` audits hub skills, agents, MCP definitions, setups, and harness compatibility statically, read-only, and offline (never writes files, never reads `.env*`; symlinked entries are skipped).
+- Tolerant SKILL.md frontmatter parsing handles multi-line YAML, quoted values, folded/literal blocks, continuation lines, and CRLF/BOM.
+- Detects missing/invalid metadata, broken relative references, duplicate skills, unused files (`info`), invalid agents/MCP/setups, dangling setup references, and unsupported harness capabilities.
+- Deterministic score `max(0, 100 - 10×errors - 3×warnings - 1×infos)` and grade (A≥90, B≥80, C≥70, D≥60, else F); exit 1 on errors or (`--strict`) warnings; `--json` exposes the stable `{ score, grade, summary, issues }` contract.
+- `harnesses --json` exposes the harness compatibility matrix as a JSON array.
+
 ## Supported harnesses
 
 | Harness | Skills | Agents | MCP |
@@ -130,6 +138,7 @@ wise-skill-hub/
 │   ├── mcp.js               # MCP definitions, ${VAR} expansion, JSON merge
 │   ├── setup-install.js     # install plan/apply, backups, lockfile, show/install
 │   ├── scan.js              # deterministic project detectors + recommendations
+│   ├── doctor.js            # static hub health engine, tolerant frontmatter, scoring
 │   ├── site.js              # catalog data + static HTML generation
 │   └── serve.js             # read-only local HTTP server (127.0.0.1)
 ├── skill/wise-skill-hub/    # agent skill wrapper (SKILL.md + SKILL.tr.md)
@@ -148,8 +157,8 @@ wise-skill-hub/
 
 ## Quality and current state
 
-- **170 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, site generation, HTTP serving, and CLI subprocess behavior.
-- **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog).
+- **176 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, static hub doctor checks, site generation, HTTP serving, and CLI subprocess behavior.
+- **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog). Quality layer started: static `doctor` health check and `harnesses --json`.
 - **Next milestone (M3):** central registry/portal — catalog API, authentication and roles, web-based publishing and approval.
 
 ## Known limitations

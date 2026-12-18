@@ -180,3 +180,37 @@ test('CLI site --out= (boş değer): çıkış 1, kullanım hatası, hiçbir dos
   assert.ok(!fs.existsSync(path.join(cwd, 'index.html')));
   assert.ok(!fs.existsSync(path.join(cwd, 'wise-skill-hub-site')));
 });
+
+test('CLI doctor: temiz hub --json sözleşmesi; --strict warning exit kodu; harnesses --json', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-doctor-'));
+  const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
+  const writeTxt = (f, c) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: path.join(home, 'company') }, lang: 'en' });
+  writeTxt(path.join(home, 'company', 'skills', 'good', 'SKILL.md'), '---\nname: good\ndescription: Good skill\n---\n\n# Body\n');
+  writeJson(path.join(home, 'company', 'setups', 's.json'), { name: 's', description: 'S', recommendedBy: 'ali', tags: ['node'], skills: ['good'], agents: [], mcp: [] });
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const ok = spawnSync(process.execPath, [BIN, 'doctor', '--json'], { encoding: 'utf8', env });
+  assert.equal(ok.status, 0, ok.stderr);
+  const parsed = JSON.parse(ok.stdout);
+  assert.equal(parsed.score, 100); assert.equal(parsed.grade, 'A');
+  assert.deepEqual(parsed.issues, []);
+  assert.deepEqual(Object.keys(parsed).sort(), ['grade', 'issues', 'score', 'summary']);
+  assert.deepEqual(Object.keys(parsed.summary).sort(), ['agents', 'errors', 'infos', 'mcp', 'setups', 'skills', 'warnings']);
+  // warning'li hub: strict yoksa 0, strict ile 1
+  writeJson(path.join(home, 'company', 'setups', 'w.json'), { name: 'w', description: '', recommendedBy: null, tags: [], skills: [], agents: [], mcp: [] });
+  const warn = spawnSync(process.execPath, [BIN, 'doctor', '--json'], { encoding: 'utf8', env });
+  assert.equal(warn.status, 0);
+  const strict = spawnSync(process.execPath, [BIN, 'doctor', '--strict'], { encoding: 'utf8', env });
+  assert.equal(strict.status, 1);
+  const h = spawnSync(process.execPath, [BIN, 'harnesses', '--json'], { encoding: 'utf8', env });
+  assert.equal(h.status, 0, h.stderr);
+  const arr = JSON.parse(h.stdout);
+  assert.ok(Array.isArray(arr));
+  assert.ok(arr.some(x => x.id === 'claude' && x.enabled === true && typeof x.skillsDir === 'string'));
+  const help = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env });
+  assert.ok(help.stdout.includes('doctor'));
+  const homeTr = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-doctor-tr-'));
+  const helpTr = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env: { ...process.env, HOME: homeTr, USERPROFILE: homeTr } });
+  assert.ok(helpTr.stdout.includes('doctor'));
+});

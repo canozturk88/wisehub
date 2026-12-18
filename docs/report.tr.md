@@ -98,6 +98,14 @@ Komutlar: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - `export-hub` / `import-hub`, hub ve lockfile'ı taşınabilir bir arşive paketler; fark önizlemesi ve uygulamada yedekleme sunar.
 - Yedekleme ve geri alma yolları deterministiktir: `~/wise-skill-hub-backup-<YYYY-MM-DD>/` ve tür bazlı alt dizinler.
 
+### 9. Statik hub sağlık kontrolü (`doctor`)
+
+- `doctor [--strict] [--json]` hub'daki skill, agent, MCP tanımı, setup ve harness uyumunu statik, salt-okunur ve çevrimdışı denetler (dosya yazmaz, `.env*` okumaz; symlink'li öğeler atlanır).
+- Toleranslı SKILL.md frontmatter ayrıştırması çok satırlı YAML, tırnaklı değerler, folded/literal bloklar, devam satırları ve CRLF/BOM'u destekler.
+- Eksik/geçersiz metadata, kırık relative başvurular, yinelenen skill'ler, kullanılmayan dosyalar (`info`), geçersiz agent/MCP/setup'lar, var olmayan setup başvuruları ve desteklenmeyen harness yetenekleri tespit edilir.
+- Deterministik skor `max(0, 100 - 10×hata - 3×uyarı - 1×bilgi)` ve grad (A≥90, B≥80, C≥70, D≥60, aksi F); hata veya (`--strict`) uyarıda çıkış 1; `--json` kararlı `{ score, grade, summary, issues }` sözleşmesini sunar.
+- `harnesses --json` harness uyumluluk matrisini JSON dizisi olarak sunar.
+
 ## Desteklenen harness'lar
 
 | Harness | Skill'ler | Agent'lar | MCP |
@@ -130,6 +138,7 @@ wise-skill-hub/
 │   ├── mcp.js               # MCP tanımları, ${VAR} genişletme, JSON merge
 │   ├── setup-install.js     # kurulum planı/uygulama, yedekler, lockfile, show/install
 │   ├── scan.js              # deterministik proje dedektörleri + öneriler
+│   ├── doctor.js            # statik hub sağlık motoru, toleranslı frontmatter, skorlama
 │   ├── site.js              # katalog verisi + statik HTML üretimi
 │   └── serve.js             # salt-okunur yerel HTTP sunucusu (127.0.0.1)
 ├── skill/wise-skill-hub/    # ajan skill sarmalayıcısı (SKILL.md + SKILL.tr.md)
@@ -148,8 +157,8 @@ wise-skill-hub/
 
 ## Kalite ve mevcut durum
 
-- **170 test geçiyor** (`node --test`): config çözümleme, harness tespiti, senkron planlama, setup kurulumu, MCP birleştirme, tarama, site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
-- **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu).
+- **176 test geçiyor** (`node --test`): config çözümleme, harness tespiti, senkron planlama, setup kurulumu, MCP birleştirme, tarama, statik hub doctor kontrolleri, site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
+- **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu). Kalite katmanı başladı: statik `doctor` sağlık kontrolü ve `harnesses --json`.
 - **Sıradaki milestone (M3):** merkezi registry/portal — katalog API'si, kimlik doğrulama ve roller, web'den yayınlama ve onay.
 
 ## Bilinen sınırlar

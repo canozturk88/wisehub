@@ -298,15 +298,19 @@ async function cmdInit(opts = {}, deps = {}) {
 }
 
 /**
- * Harness tablosunu satır satır yazar.
+ * Harness tablosunu satır satır (veya --json ile dizi olarak) yazar.
  */
-function cmdHarnesses({ resolved = resolveConfig(), log = console.log } = {}) {
+function cmdHarnesses({ resolved = resolveConfig(), json = false, log = console.log } = {}) {
   const list = resolveHarnesses({
     config: resolved.config,
     paths: resolved.paths,
     homeDir: resolved.paths.home,
     legacy: resolved.legacy,
   });
+  if (json === true) {
+    log(JSON.stringify(list, null, 2));
+    return;
+  }
   const lang = resolved.config.lang || 'en';
   log(t(lang, 'harnesses.header'));
   for (const h of list) {

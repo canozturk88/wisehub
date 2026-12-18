@@ -12,6 +12,7 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 - **One-command onboarding** — `init` clones a company hub, writes the user config, links detected harnesses, and installs the company's default setups after approval.
 - **Recommendation layer (setups)** — bundle skills, agents, and MCP servers under a named, versionable recommendation with preview, backup, and rollback safety.
 - **Project scanning** — `scan` detects a project's technology stack and recommends matching setups from the hub.
+- **Hub health check** — `doctor` statically audits skills, agents, MCP definitions, and setups (score/grade, `--strict`, `--json`).
 - **Web catalog** — `site` generates a self-contained static HTML catalog; `serve` hosts it locally on `127.0.0.1`.
 - **Safe by default** — preview before apply, timestamped backups, drift protection, protected names, local symlink protection, and deterministic offline behavior.
 
@@ -47,12 +48,13 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 |---|---|
 | `wise-skill-hub init [hub-url] [--dir dir] [--harnesses a,b] [--lang tr\|en] [--yes]` | Onboarding: clones the company hub or adopts the personal hub; writes config and syncs after approval |
 | `wise-skill-hub report [--md file]` | Inventory matrix plus drift, orphan, and broken-link findings |
+| `wise-skill-hub doctor [--strict] [--json]` | Static, read-only hub health report (skills, agents, MCP, setups; score/grade) |
 | `wise-skill-hub check` | Read-only update report (GitHub API date/SHA + npm version) |
 | `wise-skill-hub sync [--dry-run]` | Hub → enabled harness synchronization (links, copy→link conversion, moves, dead-link cleanup) |
 | `wise-skill-hub apply [--update <id>] [name...]` | Applies approved updates (hub backup, skills CLI update on legacy root, configured update command with `--update <id>`, automatic sync) |
 | `wise-skill-hub export-hub [file]` | Export hub + lockfile as `tar.gz` |
 | `wise-skill-hub import-hub <file> [--apply]` | Compare an archive against the hub (default read-only report; `--apply` backs up and writes) |
-| `wise-skill-hub harnesses` | Harness table: built-ins and custom, enabled/detected state, capabilities |
+| `wise-skill-hub harnesses [--json]` | Harness table: built-ins and custom, enabled/detected state, capabilities (`--json` for machine-readable output) |
 | `wise-skill-hub config` | Print the effective (merged) configuration as JSON |
 | `wise-skill-hub hub pull [--no-sync]` | `git pull --ff-only` in the company hub followed by sync |
 | `wise-skill-hub setup list [--refresh] [--source name]` | List setups in the hub and configured sources (`--refresh` updates sources via git) |
@@ -91,7 +93,7 @@ Two layers are merged; CLI flags always take precedence:
 
 Precedence: CLI flag > user config > `<hubRoot>/hub.json` > built-in defaults. `protected` is merged as a union; `updates` merge per key (user wins); `harnesses` are defined in user config and merge per field against built-in adapter defaults. `wise-skill-hub config` prints the effective result. Invalid JSON or an unsupported `lang` fails with a clear error and exit code 1 — never silently.
 
-**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, and `serve`, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
+**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, and `doctor`, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
 
 **Legacy compatibility:** when `~/.wise-skill-hub/config.json` does not exist, the CLI runs in legacy mode: hub root `~/.agents`, `claude`/`opencode`/`pi` enabled, `protected = {aso, ego-browser}`, `lang = tr`, skill updates via the skills CLI; no custom `updates` are configured by default.
 
@@ -266,6 +268,46 @@ Recommended setups:
 }
 ```
 
+## Health check (`doctor`)
+
+```bash
+wise-skill-hub doctor              # human-readable report
+wise-skill-hub doctor --strict     # warnings also exit 1
+wise-skill-hub doctor --json       # machine-readable report
+wise-skill-hub harnesses --json    # machine-readable harness matrix
+```
+
+`doctor` is a static, read-only, offline audit of the hub (`skills/`, `agents/`, `mcp/`, `setups/`) and config–harness compatibility. It never writes files, never accesses the network, and never reads `.env*` files; symlinked hub entries are skipped.
+
+Checks:
+
+- **Skills:** missing `SKILL.md`, invalid frontmatter (multi-line YAML, quoted, folded/literal blocks are parsed tolerantly), missing/empty `name` or `description`, name ≠ folder, broken relative references, duplicate skill content, empty body, and unreferenced files (`info`).
+- **Agents:** invalid agent file, name ≠ file name.
+- **MCP:** invalid MCP definition.
+- **Setups:** invalid setup file, missing referenced skill/agent/MCP, empty `description` or `recommendedBy`, no tags.
+- **Hub/harness:** no enabled harness, agents defined without an enabled harness supporting agents, MCP defined without an enabled harness supporting JSON MCP config.
+
+Scoring is deterministic: `score = max(0, 100 - 10×errors - 3×warnings - 1×infos)`; grade `A ≥ 90`, `B ≥ 80`, `C ≥ 70`, `D ≥ 60`, otherwise `F`.
+
+Exit codes: `1` when there is at least one error, or with `--strict` at least one warning; otherwise `0`. Info issues never fail.
+
+`doctor --json` prints only JSON on stdout with a stable contract:
+
+```json
+{
+  "score": 82,
+  "grade": "B",
+  "summary": { "errors": 1, "warnings": 4, "infos": 2, "skills": 12, "agents": 3, "mcp": 2, "setups": 2 },
+  "issues": [
+    { "severity": "warn", "code": "skill.broken-reference", "scope": "skill", "name": "postgres", "message": "..." }
+  ]
+}
+```
+
+Issue severity is `error`, `warn`, or `info`; codes are stable English identifiers and `message` follows config `lang`. Issues are sorted by severity, scope, name, then code.
+
+`harnesses --json` prints the harness list as a JSON array (`id`, `label`, `enabled`, `detected`, `custom`, `skillsDir`, `agentsDir`, `mcp`); the text table is unchanged without `--json`.
+
 ## Web catalog (`site` / `serve`)
 
 ```bash
@@ -369,6 +411,7 @@ npm test   # node --test — root wise-skill-hub.test.js + test/*.test.js
 - **M1** complete: config layers, multi-harness adapters, Git hub root, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
 - **M2** complete: setup schema/sources, `setup list/show/install/publish`, agent (Markdown + Codex TOML) and MCP (JSON merge) installation, `scan`, `init` default setups.
 - **M2.5** complete: static/local web catalog (`site` / `serve`).
+- **Quality layer** started: static hub health check (`doctor`) and `harnesses --json`.
 - **M3** planned: central registry/portal (catalog API, authentication/roles, web-based publishing).
 - MCP writes are supported on JSON-config harnesses (`claude`, `cursor`); other harnesses report `harness-mcp-unsupported`. No Codex TOML MCP writer yet.
 - In a company hub, skill updates are performed with `hub pull`; `apply` skips the skills CLI step.

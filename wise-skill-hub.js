@@ -78,12 +78,13 @@ Usage:
   wise-skill-hub init [<hub-url>] [--dir <dir>] [--harnesses a,b] [--lang tr|en] [--yes]
                                          Setup: clone the company hub or adopt the personal hub
   wise-skill-hub report [--md <file>]    Inventory matrix + drift/orphan/broken findings
+  wise-skill-hub doctor [--strict] [--json]   Static hub health report (skills, agents, MCP, setups; --strict fails on warnings)
   wise-skill-hub check                   Upstream update report (read-only, GitHub API + npm)
   wise-skill-hub apply [--update <id>] [name...] Apply approved updates + sync
   wise-skill-hub sync [--dry-run]        Hub→agent sync (missing links, copy→link, moves into hub)
   wise-skill-hub export-hub [file]       Export hub + lock as tar.gz (default: ~/wise-skill-hub-export-<date>.tar.gz)
   wise-skill-hub import-hub <file> [--apply]  Compare archive against hub (default report; --apply backs up and writes)
-  wise-skill-hub harnesses               Harness table (6 built-ins + custom; enabled/detected)
+  wise-skill-hub harnesses [--json]      Harness table (6 built-ins + custom; enabled/detected)
   wise-skill-hub config                  Print the effective config as JSON
   wise-skill-hub hub pull [--no-sync]    Update the company hub with git pull (+ sync)
   wise-skill-hub setup list [--refresh] [--source <name>]  List setups (--refresh updates sources via git)
@@ -102,12 +103,13 @@ Kullanım:
   wise-skill-hub init [<hub-url>] [--dir <dizin>] [--harnesses a,b] [--lang tr|en] [--yes]
                                          Kurulum: şirket hub'ı klonla veya kişisel hub'ı sahiplen
   wise-skill-hub report [--md <dosya>]   Envanter matrix'i + drift/öksüz/kırık bulguları
+  wise-skill-hub doctor [--strict] [--json]   Hub sağlık raporu (statik; --strict uyarıları da hata sayar)
   wise-skill-hub check                   Upstream güncelleme raporu (salt-rapor, GitHub API + npm)
   wise-skill-hub apply [--update <id>] [isim...] Onaylanan güncellemeleri uygula + senkronla
   wise-skill-hub sync [--dry-run]        Hub→ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
   wise-skill-hub export-hub [dosya]      Hub + lock'u tar.gz olarak dışa aktar (default: ~/wise-skill-hub-export-<tarih>.tar.gz)
   wise-skill-hub import-hub <dosya> [--apply]  Archive'dan hub'ı karşılaştırmalı kur (default salt-rapor; --apply yedekleyip yazar)
-  wise-skill-hub harnesses               Harness tablosu (6 yerleşik + custom; etkin/tespit edildi)
+  wise-skill-hub harnesses [--json]      Harness tablosu (6 yerleşik + custom; etkin/tespit edildi)
   wise-skill-hub config                  Etkin config'i JSON olarak yaz
   wise-skill-hub hub pull [--no-sync]    Şirket hub'ını git pull ile güncelle (+ senkron)
   wise-skill-hub setup list [--refresh] [--source <ad>]  Setup'ları listele (--refresh kaynakları git ile günceller)
@@ -134,7 +136,7 @@ function uiLang() {
 
 const RESOLVED_COMMANDS = new Set([
   'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
-  'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve',
+  'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve',
 ]);
 
 async function main(argv = []) {
@@ -174,6 +176,8 @@ async function main(argv = []) {
     switch (cmd) {
       case 'report':
         return await sync.cmdReport({ mdPath: flags.md || rest[0] || null, resolved });
+      case 'doctor':
+        return await doctorMod.cmdDoctor({ resolved, strict: !!flags.strict, json: !!flags.json });
       case 'sync':
         return await sync.cmdSync({ dryRun: !!flags['dry-run'], resolved });
       case 'check':
@@ -195,7 +199,7 @@ async function main(argv = []) {
           syncImpl: () => sync.cmdSync({ resolved }),
         });
       case 'harnesses':
-        return await initMod.cmdHarnesses({ resolved });
+        return await initMod.cmdHarnesses({ resolved, json: !!flags.json });
       case 'config':
         return await initMod.cmdConfig({ resolved });
       case 'hub':
@@ -318,6 +322,7 @@ module.exports = {
   cmdServe: serveMod.cmdServe,
   // Doctor modülü
   parseSkillFrontmatter: doctorMod.parseSkillFrontmatter, runDoctor: doctorMod.runDoctor,
+  cmdDoctor: doctorMod.cmdDoctor,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI

@@ -16,6 +16,7 @@ description: Kodlama ajanı harness'larının (Claude Code, opencode, pi, Codex,
 | Komut | Ne yapar | Ne zaman |
 |---|---|---|
 | `wise-skill-hub report` | Envanter matrix'i + drift/öksüz/kırık bulguları | Durum görmek için |
+| `wise-skill-hub doctor [--strict] [--json]` | Statik, salt-okunur hub sağlık raporu (skill, agent, MCP, setup; skor/grad + issue'lar) | "Hub'ım sağlıklı mı?" sorusunda veya hub düzenlemeleri öncesi/sonrası |
 | `wise-skill-hub check` | Salt-rapor güncelleme kontrolü (GitHub API + npm) | "Güncel mi?" sorusunda |
 | `wise-skill-hub sync` | Hub→ajan senkronu (eksik link, kopya→link) | Senkron bozulduğunda |
 | `wise-skill-hub apply [--update <id>] [isim...]` | Güncellemeleri UYGULAR (skill güncellemesi ve `--update <id>` ile yapılandırılmış güncelleyici) | **Yalnız kullanıcı onayıyla** |
@@ -38,3 +39,4 @@ description: Kodlama ajanı harness'larının (Claude Code, opencode, pi, Codex,
 7. Çıkış kodu 0 = tamam; 1 = başarısız action var (çıktıdaki ✗ satırlarını göster). Önizleme komutları 0 döner.
 8. `site` statik çıktıyı yalnız `--out` dizinine yazar; çıktıyı paylaşmak için (GitHub Pages/intranet) kullanılır. `serve` salt-okunur ve yalnız `127.0.0.1` üzerinde dinler; hiçbir dosyaya yazmaz.
 9. Tarayıcıdan katalogda metin araması + tag filtresi çalışır; setup kartındaki `wise-skill-hub setup install <ad>` komutu kopyalanabilir.
+10. `doctor` salt-okunur ve çevrimdışıdır (dosya yazmaz, `.env*` okumaz); makine-okunur özet için `wise-skill-hub doctor --json` (ve `harnesses --json`) çalıştır (skor, grad, issue'lar; hata varsa veya `--strict` ile uyarı varsa çıkış 1).

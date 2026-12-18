@@ -12,6 +12,7 @@ _[English](README.md) · Türkçe_
 - **Tek komutla kurulum** — `init` şirket hub'ını klonlar, kullanıcı config'ini yazar, tespit edilen harness'ları bağlar ve onay sonrası şirketin varsayılan setup'larını kurar.
 - **Tavsiye katmanı (setup'lar)** — skill, agent ve MCP sunucularını adlandırılmış, sürümlenebilir bir öneri altında toplar; önizleme, yedek ve geri alma güvenliği sağlar.
 - **Proje tarama** — `scan` projenin teknoloji yığınını tespit eder ve hub'dan eşleşen setup'ları önerir.
+- **Hub sağlık kontrolü** — `doctor` skill, agent, MCP tanımları ve setup'ları statik olarak denetler (skor/grad, `--strict`, `--json`).
 - **Web kataloğu** — `site` kendi kendine yeterli statik HTML kataloğu üretir; `serve` aynı kataloğu yalnız `127.0.0.1` üzerinde sunar.
 - **Varsayılan olarak güvenli** — uygulamadan önce önizleme, tarihli yedekler, drift koruması, korunan isimler, yerel symlink koruması ve deterministik çevrimdışı davranış.
 
@@ -47,12 +48,13 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 |---|---|
 | `wise-skill-hub init [hub-url] [--dir dizin] [--harnesses a,b] [--lang tr\|en] [--yes]` | Kurulum: şirket hub'ını klonlar veya kişisel hub'ı sahiplenir; config yazar, onay sonrası senkronlar |
 | `wise-skill-hub report [--md dosya]` | Envanter matrisi ve drift, öksüz, kırık link bulguları |
+| `wise-skill-hub doctor [--strict] [--json]` | Statik, salt-okunur hub sağlık raporu (skill, agent, MCP, setup; skor/grad) |
 | `wise-skill-hub check` | Salt-okunur güncelleme raporu (GitHub API tarih/SHA + npm sürümü) |
 | `wise-skill-hub sync [--dry-run]` | Hub → etkin harness senkronu (link, kopya→link dönüşümü, taşıma, ölü link temizliği) |
 | `wise-skill-hub apply [--update <id>] [isim...]` | Onaylanan güncellemeleri uygular (hub yedeği, legacy kökte skills CLI güncellemesi, `--update <id>` ile yapılandırılmış komut, otomatik senkron) |
 | `wise-skill-hub export-hub [dosya]` | Hub + lockfile'ı `tar.gz` olarak dışa aktarır |
 | `wise-skill-hub import-hub <dosya> [--apply]` | Arşivi hub ile karşılaştırır (varsayılan salt-okunur rapor; `--apply` yedekleyip yazar) |
-| `wise-skill-hub harnesses` | Harness tablosu: yerleşik ve özel, etkin/tespit durumu, yetenekler |
+| `wise-skill-hub harnesses [--json]` | Harness tablosu: yerleşik ve özel, etkin/tespit durumu, yetenekler (`--json` ile makine okunur çıktı) |
 | `wise-skill-hub config` | Etkin (birleştirilmiş) yapılandırmayı JSON olarak yazdırır |
 | `wise-skill-hub hub pull [--no-sync]` | Şirket hub'ında `git pull --ff-only` ve ardından senkron |
 | `wise-skill-hub setup list [--refresh] [--source ad]` | Hub ve tanımlı kaynaklardaki setup'ları listeler (`--refresh` kaynakları git ile günceller) |
@@ -91,7 +93,7 @@ Herhangi bir harici araç, kullanıcı config'i veya `hub.json` içindeki generi
 
 Öncelik: CLI bayrağı > kullanıcı config'i > `<hubRoot>/hub.json` > yerleşik varsayılanlar. `protected` birleşim (union) olarak; `updates` anahtar bazında (kullanıcı kazanır); `harnesses` kullanıcı config'inde tanımlanır ve yerleşik adaptör varsayılanlarıyla alan bazında birleştirilir. `wise-skill-hub config` etkin sonucu yazdırır. Geçersiz JSON veya desteklenmeyen `lang` sessizce yok sayılmaz — net hata ve çıkış kodu 1.
 
-**Dil:** kullanıcı config'i varken varsayılan İngilizce'dir (`lang: "en"`); Türkçe için `"lang": "tr"` ayarlanır. `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve` mesajları ile `--help` ve kullanım hataları tamamen yerelleştirilmiştir. Eski komut çıktıları (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) Türkçe kalır.
+**Dil:** kullanıcı config'i varken varsayılan İngilizce'dir (`lang: "en"`); Türkçe için `"lang": "tr"` ayarlanır. `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve` ve `doctor` mesajları ile `--help` ve kullanım hataları tamamen yerelleştirilmiştir. Eski komut çıktıları (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) Türkçe kalır.
 
 **Legacy uyumluluk:** `~/.wise-skill-hub/config.json` yoksa CLI legacy modda çalışır: hub kökü `~/.agents`, `claude`/`opencode`/`pi` etkin, `protected = {aso, ego-browser}`, `lang = tr`, skill güncellemeleri skills CLI üzerinden; varsayılan olarak özel `updates` tanımlı değildir.
 
@@ -266,6 +268,46 @@ Tespit edilen: postgres, sql
 }
 ```
 
+## Sağlık kontrolü (`doctor`)
+
+```bash
+wise-skill-hub doctor              # insan-okur rapor
+wise-skill-hub doctor --strict     # uyarılar da çıkış 1 yapar
+wise-skill-hub doctor --json       # makine-okunur rapor
+wise-skill-hub harnesses --json    # makine-okunur harness matrisi
+```
+
+`doctor`, hub'ın (`skills/`, `agents/`, `mcp/`, `setups/`) ve config–harness uyumunun statik, salt-okunur, çevrimdışı denetimidir. Hiçbir dosya yazmaz, ağa çıkmaz, `.env*` dosyalarını okumaz; symlink'li hub öğeleri atlanır.
+
+Kontroller:
+
+- **Skill'ler:** eksik `SKILL.md`, geçersiz frontmatter (çok satırlı YAML, tırnaklı, folded/literal bloklar toleranslı ayrıştırılır), eksik/boş `name` veya `description`, ad ≠ klasör, kırık relative başvurular, yinelenen skill içeriği, boş gövde ve referans edilmeyen dosyalar (`info`).
+- **Agent'lar:** geçersiz agent dosyası, ad ≠ dosya adı.
+- **MCP:** geçersiz MCP tanımı.
+- **Setup'lar:** geçersiz setup dosyası, hub'da bulunmayan skill/agent/MCP başvurusu, boş `description` veya `recommendedBy`, etiketsiz setup.
+- **Hub/harness:** etkin harness yok, agent tanımlı ama agent destekleyen etkin harness yok, MCP tanımlı ama JSON MCP yapılandırması destekleyen etkin harness yok.
+
+Skor deterministiktir: `skor = max(0, 100 - 10×hata - 3×uyarı - 1×bilgi)`; grad `A ≥ 90`, `B ≥ 80`, `C ≥ 70`, `D ≥ 60`, aksi halde `F`.
+
+Çıkış kodları: en az bir hata varsa veya `--strict` ile en az bir uyarı varsa `1`; aksi halde `0`. Bilgi (info) issue'ları asla başarısız etmez.
+
+`doctor --json` stdout'a yalnız JSON yazar; sözleşme kararlıdır:
+
+```json
+{
+  "score": 82,
+  "grade": "B",
+  "summary": { "errors": 1, "warnings": 4, "infos": 2, "skills": 12, "agents": 3, "mcp": 2, "setups": 2 },
+  "issues": [
+    { "severity": "warn", "code": "skill.broken-reference", "scope": "skill", "name": "postgres", "message": "..." }
+  ]
+}
+```
+
+Issue önem düzeyi `error`, `warn` veya `info`'dur; kodlar kararlı İngilizce tanımlayıcılardır ve `message` config `lang` değerine göre yerelleştirilir. Issue'lar önem, kapsam, ad ve koda göre sıralanır.
+
+`harnesses --json` harness listesini JSON dizisi olarak yazar (`id`, `label`, `enabled`, `detected`, `custom`, `skillsDir`, `agentsDir`, `mcp`); `--json` olmadan metin tablosu değişmez.
+
 ## Web kataloğu (`site` / `serve`)
 
 ```bash
@@ -369,6 +411,7 @@ npm test   # node --test — kök wise-skill-hub.test.js + test/*.test.js
 - **M1** tamamlandı: config katmanları, çoklu harness adaptörleri, Git hub kökü, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
 - **M2** tamamlandı: setup şeması/kaynaklar, `setup list/show/install/publish`, agent (Markdown + Codex TOML) ve MCP (JSON merge) kurulumu, `scan`, `init` varsayılan setup'ları.
 - **M2.5** tamamlandı: statik/yerel web kataloğu (`site` / `serve`).
+- **Kalite katmanı** başladı: statik hub sağlık kontrolü (`doctor`) ve `harnesses --json`.
 - **M3** planlandı: merkezi registry/portal (katalog API'si, kimlik doğrulama/roller, web'den yayınlama).
 - MCP yazımı JSON yapılandırmalı harness'larda (`claude`, `cursor`) desteklenir; diğer harness'lar `harness-mcp-unsupported` raporlar. Codex TOML MCP yazıcısı henüz yok.
 - Şirket hub'ında skill güncellemeleri `hub pull` ile yapılır; `apply` skills CLI adımını atlar.

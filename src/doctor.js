@@ -452,7 +452,53 @@ function runDoctor({ resolved = resolveConfig() } = {}) {
   return { score, grade: gradeFor(score), summary, issues };
 }
 
+/**
+ * Doctor komutu: insan-okur veya JSON sağlık raporu yazdırır; exit kodunu döndürür.
+ * @param {{ resolved?: object, strict?: boolean, json?: boolean, log?: Function }} [opts]
+ * @returns {number}
+ */
+function cmdDoctor({ resolved = resolveConfig(), strict = false, json = false, log = console.log } = {}) {
+  const res = runDoctor({ resolved });
+  const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
+  const summary = res.summary;
+  if (json === true) {
+    log(JSON.stringify(res, null, 2));
+  } else {
+    const paths = (resolved && resolved.paths) || {};
+    log(t(lang, 'doctor.header', {
+      hub: paths.hubRoot,
+      skills: summary.skills,
+      agents: summary.agents,
+      mcp: summary.mcp,
+      setups: summary.setups,
+    }));
+    if (res.issues.length === 0) {
+      log(t(lang, 'doctor.noIssues'));
+    } else {
+      for (const issue of res.issues) {
+        const icon = issue.severity === 'error' ? '✗' : issue.severity === 'warn' ? '⚠' : 'ℹ';
+        log(t(lang, 'doctor.issueLine', {
+          icon,
+          code: issue.code,
+          scope: issue.scope,
+          name: issue.name || '-',
+          message: issue.message,
+        }));
+      }
+    }
+    log(t(lang, 'doctor.health', {
+      score: res.score,
+      grade: res.grade,
+      errors: summary.errors,
+      warnings: summary.warnings,
+      infos: summary.infos,
+    }));
+  }
+  return (summary.errors > 0 || (strict && summary.warnings > 0)) ? 1 : 0;
+}
+
 module.exports = {
   parseSkillFrontmatter,
   runDoctor,
+  cmdDoctor,
 };
