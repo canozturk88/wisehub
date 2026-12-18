@@ -22,6 +22,7 @@ const doctorMod = require('./src/doctor.js');
 const mcpDoctor = require('./src/mcp-doctor.js');
 const mcpProbe = require('./src/mcp-probe.js');
 const security = require('./src/security.js');
+const snapshotMod = require('./src/snapshot.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -376,6 +377,24 @@ module.exports = {
   // Security modülü
   SECURITY_PATTERNS: security.SECURITY_PATTERNS,
   scanSecurity: security.scanSecurity, cmdSecurityScan: security.cmdSecurityScan,
+  // Snapshot modülü
+  SNAPSHOT_VERSION: snapshotMod.SNAPSHOT_VERSION,
+  SNAPSHOT_ROOTS: snapshotMod.SNAPSHOT_ROOTS,
+  SNAPSHOT_ROOT_FILES: snapshotMod.SNAPSHOT_ROOT_FILES,
+  isValidSnapshotId: snapshotMod.isValidSnapshotId,
+  validateSnapshotLabel: snapshotMod.validateSnapshotLabel,
+  collectHubFiles: snapshotMod.collectHubFiles,
+  createSnapshot: snapshotMod.createSnapshot,
+  listSnapshots: snapshotMod.listSnapshots,
+  diffSnapshot: snapshotMod.diffSnapshot,
+  verifySnapshot: snapshotMod.verifySnapshot,
+  restoreSnapshot: snapshotMod.restoreSnapshot,
+  cmdSnapshotCreate: snapshotMod.cmdSnapshotCreate,
+  cmdSnapshotList: snapshotMod.cmdSnapshotList,
+  cmdSnapshotShow: snapshotMod.cmdSnapshotShow,
+  cmdSnapshotDiff: snapshotMod.cmdSnapshotDiff,
+  cmdSnapshotVerify: snapshotMod.cmdSnapshotVerify,
+  cmdSnapshotRestore: snapshotMod.cmdSnapshotRestore,
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI
