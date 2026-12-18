@@ -124,8 +124,8 @@ Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 ### 12. Hub snapshots (`snapshot`)
 
 - `snapshot create [label] [--json]`, `snapshot list [--json]`, `snapshot show <id> [--json]`, `snapshot diff [<id>] [--json]`, `snapshot verify <id> [--json]`, and `snapshot restore <id> [--apply] [--json]` work on local snapshots under `~/.wise-skill-hub/snapshots/<id>/` (`manifest.json` + `content/`), outside the hub Git repository. No network access and no processes are started.
-- **Scope:** `skills/`, `agents/`, `mcp/`, and `setups/` recursively plus root `hub.json` and `.skill-lock.json`; hidden (`.`) entries (except the two root files), symlinks/junctions, and `.git` are skipped; binary files are copied byte-for-byte.
-- **Manifest:** `{ version: 1, id, createdAt, label, summary: { files, bytes, skills }, files: [{ path, size, sha256 }] }` with sorted POSIX relative paths and lowercase SHA-256; IDs are validated UTC timestamps (`YYYYMMDD-HHMMSS`, `-2`… on collision), labels are trimmed (max 80 chars, no control characters). Manifest paths are validated against path traversal on load (only the four roots or the two root files; no absolute paths, `..`, `.`, empty segments, `\`, or NUL) → `SNAPSHOT_INVALID`.
+- **Scope:** `skills/`, `agents/`, `mcp/`, `setups/`, and `profiles/` recursively plus root `hub.json` and `.skill-lock.json`; hidden (`.`) entries (except the two root files), symlinks/junctions, and `.git` are skipped; binary files are copied byte-for-byte.
+- **Manifest:** `{ version: 1, id, createdAt, label, summary: { files, bytes, skills }, files: [{ path, size, sha256 }] }` with sorted POSIX relative paths and lowercase SHA-256; IDs are validated UTC timestamps (`YYYYMMDD-HHMMSS`, `-2`… on collision), labels are trimmed (max 80 chars, no control characters). Manifest paths are validated against path traversal on load (only the five roots or the two root files; no absolute paths, `..`, `.`, empty segments, `\`, or NUL) → `SNAPSHOT_INVALID`. Snapshot load/verify also reject symlinked snapshot roots, symlinked snapshot directories, and symlinked intermediate content directories.
 - **`diff`:** compares a snapshot (latest by default) with the current hub; JSON contract `{ snapshot, summary: { added, removed, changed, unchanged }, changes: [{ path, status }] }`.
 - **`verify`:** checks presence, size, and SHA-256 of every manifest entry in `content/`; JSON contract `{ snapshot, ok, checked, problems: [{ path, reason }] }`; exit 1 on any problem.
 - **`restore`:** preview by default (writes nothing). `--apply` copies missing files and backs up differing files under `~/wise-skill-hub-backup-<date>/hub/<relative path>` before overwriting; extra hub files are never deleted; protected names (`skip-protected`), symlink/junction targets (`skip-symlink`), and non-regular-file targets (`skip-other`) are skipped; corrupt snapshots are rejected before any write. JSON contract `{ snapshot, applied, backupDir, summary: { restore, overwrite, skipProtected, skipSymlink, skipOther, unchanged, failed }, changes: [{ path, action }], failures }`.
@@ -140,6 +140,25 @@ Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - **Env privacy:** env variables are checked and reported by name only; env values are never printed in human output or JSON.
 - `version [--json]` compares the `package.json` CLI version with `hub.json` `minCliVersion` using strict `X.Y.Z` semver (no ranges); JSON contract `{ name, version, node, hub: { minCliVersion, compatible } }`. Missing/null `minCliVersion` is compatible; malformed or newer requirements set `compatible: false` and exit 1; string `minCliVersion` values are preserved as-is and non-string raw values are JSON-stringified.
 - All `deps` and `version` commands are read-only and offline: nothing is installed or executed, and no files are written.
+
+### 14. Project profiles (`profile`)
+
+- `profiles/<name>.json` defines a project archetype: `version: 1`, `name` (matching the file name), non-empty `description`, non-empty `tags` from the `scan` tag vocabulary, optional `setups`/`skills`/`agents`/`mcp` name arrays (deduplicated and sorted), and optional `notes`; unknown fields are rejected. Hidden, symlinked/junction, or non-regular profile files are skipped and never read.
+- `profile list [--json]` returns `{ profiles: [{ name, file, valid, profile, error }] }`.
+- `profile show <name> [--json]` returns `{ profile, missing }` where `missing` lists unresolved `setups`, `skills`, `agents`, and `mcp` references; unknown/invalid names and invalid profiles exit 1.
+- `profile match [dir] [--json]` detects project tags with the same detector as `scan` and ranks profiles sharing at least one tag (`score`, `exact`, `matchedTags`, `missingTags`, profile fields) sorted by score desc, exact first, then name; read-only and offline.
+- `profile create <name> [dir] [--apply] [--json]` captures detected tags plus recommended setup names. Preview by default; `--apply` writes `profiles/<name>.json`, backs up a differing existing file under `~/wise-skill-hub-backup-<date>/hub/profiles/<name>.json`, refuses symlink targets, and exits 1 when no tags are detected or the name is invalid. JSON result `{ name, file, applied, backup, profile }`.
+
+### 15. Skill evaluation (`eval`)
+
+- `eval [skill...] [--min-score <n>] [--json]` scores hub skills with a deterministic, offline rubric (no LLM, read-only): metadata 25, structure 25, documentation 20, safety 20 (derived from `security scan` findings per skill: high −12, medium −6, low −2), clarity 10; total 0–100 with grades A ≥ 90, B ≥ 80, C ≥ 70, D ≥ 60, else F.
+- Per-skill result `{ name, score, grade, dimensions: { metadata, structure, documentation, safety, clarity }, checks: [{ id, passed, points }], error }`; missing/symlinked/unreadable `SKILL.md` scores 0 with `error: "missing-skill-md"`; files larger than 1 MB are skipped.
+- JSON contract `{ skills, summary: { count, average, grades: { A, B, C, D, F } }, minScore }`; positional skill names filter results and unknown/invalid names exit 1; `--min-score` accepts integers 0–100 and exits 1 when any selected skill is below it.
+
+### 16. Registry (`registry`)
+
+- `registry index [--json]` prints a summary or the full machine-readable catalog `{ schemaVersion: 1, generatedAt, generator: { name, version }, counts: { skills, agents, mcp, setups, profiles }, items: { skills, agents, mcp, setups, profiles } }`. MCP entries use the same secret-safe fields as `site` (no env/header values).
+- `registry serve [--port <port>]` (default port 4180, `127.0.0.1` only) serves the static catalog portal at `/` plus a read-only JSON API: `GET /api/v1/health`, `GET /api/v1/catalog` (rebuilt per request), and `GET /api/v1/items/<type>/<name>` (types `skills`, `agents`, `mcp`, `setups`, `profiles`; `404 { error: "not-found" }` otherwise). Only `GET`/`HEAD` are allowed (`405` with `Allow: GET, HEAD`), responses carry `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`, and there is no write/publish API — publishing and approval stay Git/GitHub PR based.
 
 ## Supported harnesses
 
@@ -180,6 +199,9 @@ wise-skill-hub/
 │   ├── snapshot.js          # local hub snapshots: manifest, diff, verify, safe restore
 │   ├── deps.js              # deps.json schema/check engine (refs, cycles, PATH/env names) + deps commands
 │   ├── version.js           # CLI version + hub.json minCliVersion compatibility
+│   ├── profiles.js          # project profiles: schema, collect, tag matching, capture
+│   ├── eval.js              # deterministic offline skill quality rubric
+│   ├── registry.js          # read-only registry catalog + local portal/API server
 │   ├── site.js              # catalog data + static HTML generation
 │   └── serve.js             # read-only local HTTP server (127.0.0.1)
 ├── skill/wise-skill-hub/    # agent skill wrapper (SKILL.md + SKILL.tr.md)
@@ -193,14 +215,15 @@ wise-skill-hub/
 ## Distribution and usage
 
 - Distributed directly from GitHub; no npm publication required. Run `npx -y github:canozturk88/wise-skill-hub <command>`.
-- Version pinning: `github:canozturk88/wise-skill-hub#v0.2.0`.
-- License: MIT. Package metadata (`repository`, `homepage`, `bugs`, `files`, `keywords`) is configured for a future npm release if desired.
+- Version pinning: `github:canozturk88/wise-skill-hub#v1.0.0`.
+- License: MIT. Package metadata (`repository`, `homepage`, `bugs`, `files`, `keywords`) is configured for a future npm release if desired. See `CHANGELOG.md` for release history.
 
 ## Quality and current state
 
-- **227 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore), dependency declarations and version compatibility (`deps list/check/tree`, `minCliVersion`), site generation, HTTP serving, and CLI subprocess behavior.
-- **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog). Quality layer started: static `doctor` health check, MCP health (`mcp list|doctor|test`), `harnesses --json`, static security scan (`security scan`), local hub snapshots (`snapshot`), and dependency declarations + version check (`deps`, `version`).
-- **Next milestone (M3):** central registry/portal — catalog API, authentication and roles, web-based publishing and approval.
+- **241 tests passing** (`node --test`), covering config resolution, harness detection, sync planning, setup installation, MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore, symlink hardening), dependency declarations and version compatibility (`deps list/check/tree`, `minCliVersion`), project profiles (`profile list/show/match/create`), static skill evaluation (`eval`), read-only registry index/API (`registry`), site generation, HTTP serving, and CLI subprocess behavior.
+- **CI:** `.github/workflows/ci.yml` runs `npm test` on Ubuntu, Windows, and macOS with Node 18, 20, and 22 (9-cell matrix).
+- **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog), and the full quality layer: static `doctor` health check, MCP health (`mcp list|doctor|test`), `harnesses --json`, static security scan (`security scan`), local hub snapshots (`snapshot`), dependency declarations + version check (`deps`, `version`), project profiles (`profile`), static skill evaluation (`eval`), and read-only registry (`registry index|serve`).
+- **Release:** `1.0.0` (see `CHANGELOG.md`); M3 registry/portal is delivered as a read-only catalog API/portal with Git/GitHub PR based publishing and approval (no write API or server-side authentication).
 
 ## Known limitations
 
@@ -210,6 +233,9 @@ wise-skill-hub/
 - The catalog is a snapshot: re-run `site` after hub updates.
 - Hub snapshots are local-only (`~/.wise-skill-hub/snapshots`); there is no scheduling or cloud storage, and `diff` compares a snapshot only against the current hub (not two snapshots).
 - Dependency declarations are opt-in (`skills/<name>/deps.json`): there is no automatic installation or setup dependency resolution, agents cannot declare dependencies (they are only dependency targets), and semver ranges (`^`, `~`, `>=`) are not supported — `minCliVersion` requires exact `X.Y.Z`.
+- Project profile tags are restricted to the `scan` tag vocabulary; profile creation derives setups from current scan recommendations and does not auto-create setups.
+- Skill evaluation is a heuristic static rubric (no LLM or semantic analysis); scores are guidance, not a guarantee of skill quality.
+- The registry is read-only: there is no write/publish API, server-side auth, or roles; publishing and approval happen through Git/GitHub PRs.
 
 ## Documentation
 
@@ -217,4 +243,7 @@ wise-skill-hub/
 - `skill/wise-skill-hub/SKILL.md` and `SKILL.tr.md`: agent-facing usage guide.
 - `docs/specs/2026-12-18-company-skill-hub-design.md`: product design specification.
 - `docs/specs/2026-12-18-dependency-management-design.md`: dependency declarations and version compatibility design.
+- `docs/specs/2026-12-18-profiles-design.md`: project profiles design.
+- `docs/specs/2026-12-18-eval-design.md`: skill evaluation rubric design.
+- `docs/specs/2026-12-18-registry-design.md`: read-only registry design.
 - `docs/plans/`: implementation plans for M1, M2, M2.5, Skill Doctor, MCP Doctor, Security Scanner, Snapshot, and Dependency Management.

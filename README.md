@@ -17,6 +17,9 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 - **Security scan** — `security scan` statically flags risky patterns in hub content (destructive commands, prompt injection, hardcoded secrets, data exfiltration, suspicious URLs, and more) without ever printing matched secrets.
 - **Local snapshots** — `snapshot create/list/show/diff/verify/restore` saves hub content as a manifest + content copy outside the hub repository, diffs a snapshot against the current hub, verifies SHA-256 integrity, and restores with preview-by-default and backup safety.
 - **Dependency declarations & version check** — optional `skills/<name>/deps.json` declares skill, agent, MCP, command, and env-name dependencies; `deps list`, `deps check`, and `deps tree` validate references, cycles, PATH commands, and env names (values are never printed), while `version` checks CLI compatibility with `hub.json` `minCliVersion`.
+- **Project profiles** — `profile list/show/match/create` define reusable project archetypes in `profiles/<name>.json`, match them against a project's detected tags, and capture new profiles from a project (preview by default).
+- **Skill evaluation** — `eval` scores hub skills with a deterministic offline rubric (metadata, structure, documentation, safety, clarity; 0–100 score and A–F grade; optional `--min-score` gate).
+- **Read-only registry** — `registry index` prints a machine-readable catalog and `registry serve` exposes the portal plus a read-only JSON API on `127.0.0.1`.
 - **Web catalog** — `site` generates a self-contained static HTML catalog; `serve` hosts it locally on `127.0.0.1`.
 - **Safe by default** — preview before apply, timestamped backups, drift protection, protected names, local symlink protection, and deterministic offline behavior.
 
@@ -29,7 +32,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v0.1.0`.
+Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.0.0`.
 
 > Examples below use the short form `wise-skill-hub <command>`. If the CLI is not on your PATH, replace `wise-skill-hub` with `npx -y github:canozturk88/wise-skill-hub`.
 
@@ -82,6 +85,13 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub deps list [--json]` | List skill dependency declarations (`skills/<name>/deps.json`; valid and invalid) |
 | `wise-skill-hub deps check [--strict] [--json]` | Check hub skill/agent/MCP refs, cycles, PATH commands, and env variable names (`--strict` fails on warnings; values never printed) |
 | `wise-skill-hub deps tree <skill> [--json]` | Show transitive dependencies for a skill (missing, cycles, or invalid files exit 1) |
+| `wise-skill-hub profile list [--json]` | List project profiles in `profiles/*.json` (valid and invalid) |
+| `wise-skill-hub profile show <name> [--json]` | Show one profile and any missing hub references |
+| `wise-skill-hub profile match [dir] [--json]` | Match a project's detected technology tags against hub profiles |
+| `wise-skill-hub profile create <name> [dir] [--apply] [--json]` | Capture a profile from a project (default preview; `--apply` writes with backup) |
+| `wise-skill-hub eval [skill...] [--min-score <n>] [--json]` | Static skill quality rubric (score and grade; `--min-score` exits 1 when any skill is below) |
+| `wise-skill-hub registry index [--json]` | Print the machine-readable registry catalog (read-only) |
+| `wise-skill-hub registry serve [--port <port>]` | Serve the catalog portal + read-only registry API on `127.0.0.1` (default port 4180) |
 
 ### Custom update checks
 
@@ -111,7 +121,7 @@ Two layers are merged; CLI flags always take precedence:
 
 Precedence: CLI flag > user config > `<hubRoot>/hub.json` > built-in defaults. `protected` is merged as a union; `updates` merge per key (user wins); `harnesses` are defined in user config and merge per field against built-in adapter defaults. `wise-skill-hub config` prints the effective result. Invalid JSON or an unsupported `lang` fails with a clear error and exit code 1 — never silently.
 
-**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, `mcp`, `security`, `snapshot`, `deps`, and `version` commands, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
+**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, `mcp`, `security`, `snapshot`, `deps`, `version`, `profile`, `eval`, and `registry` commands, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
 
 **Legacy compatibility:** when `~/.wise-skill-hub/config.json` does not exist, the CLI runs in legacy mode: hub root `~/.agents`, `claude`/`opencode`/`pi` enabled, `protected = {aso, ego-browser}`, `lang = tr`, skill updates via the skills CLI; no custom `updates` are configured by default.
 
@@ -157,6 +167,7 @@ If the company hub contains a `hub.json` with `defaultSetups`, those setups are 
 ├── skills/<name>/SKILL.md     # hub skills
 ├── agents/<name>.md           # canonical agent definitions (Markdown frontmatter + prompt)
 ├── mcp/<name>.json            # harness-independent MCP server definitions
+├── profiles/<name>.json       # project profiles (tags + recommended setups/skills/agents/MCP)
 └── setups/<name>.json         # recommended setups
 ```
 
@@ -397,8 +408,8 @@ wise-skill-hub snapshot restore <id> --apply       # back up differing files, th
 ```
 
 - **Local-only storage:** snapshots live under `~/.wise-skill-hub/snapshots/<id>/` (`manifest.json` + `content/`), outside the hub Git repository, so the hub working tree stays clean. No network access and no processes are used. IDs are UTC timestamps `YYYYMMDD-HHMMSS` (`-2`, `-3`, … on same-second collisions) and are validated before any filesystem access, so values like `../evil` are rejected. An optional label is trimmed (max 80 characters, no control characters; empty becomes `null`).
-- **Scope and safety:** snapshots cover `skills/`, `agents/`, `mcp/`, and `setups/` recursively plus root `hub.json` and `.skill-lock.json`. Hidden (`.`) files/directories (except those two root files), symlinks/junctions, and `.git` are skipped; binary files are included byte-for-byte.
-- **Manifest:** `{ version: 1, id, createdAt, label, summary: { files, bytes, skills }, files: [{ path, size, sha256 }] }`; `files` is sorted by POSIX relative path and `sha256` is lowercase hex. Manifest paths are validated on load: only the four content roots (with no hidden segments) or the two root files are allowed; absolute paths, `..`, `.`, empty segments, `\`, and NUL are rejected (`SNAPSHOT_INVALID`).
+- **Scope and safety:** snapshots cover `skills/`, `agents/`, `mcp/`, `setups/`, and `profiles/` recursively plus root `hub.json` and `.skill-lock.json`. Hidden (`.`) files/directories (except those two root files), symlinks/junctions, and `.git` are skipped; binary files are included byte-for-byte.
+- **Manifest:** `{ version: 1, id, createdAt, label, summary: { files, bytes, skills }, files: [{ path, size, sha256 }] }`; `files` is sorted by POSIX relative path and `sha256` is lowercase hex. Manifest paths are validated on load: only the five content roots (with no hidden segments) or the two root files are allowed; absolute paths, `..`, `.`, empty segments, `\`, and NUL are rejected (`SNAPSHOT_INVALID`).
 - **`diff`:** compares the snapshot (the latest one when `<id>` is omitted) with the current hub and reports added, removed, changed, and unchanged items.
 - **`verify`:** checks that every manifest entry exists in snapshot `content/` as a regular file with matching size and SHA-256; exits `1` when any `missing`, `size`, or `hash` problem is found.
 - **`restore`:** **preview by default** — it prints the plan and writes nothing. With `--apply`, missing files are copied back and differing files are first backed up under `~/wise-skill-hub-backup-<date>/hub/<relative path>` and then overwritten; files that exist in the hub but not in the snapshot are **never deleted**. Protected names (`skills/<protected>/...`) → `skip-protected`; symlink/junction components → `skip-symlink`; non-regular-file targets → `skip-other`. A corrupt snapshot is rejected before any write.
@@ -443,6 +454,76 @@ wise-skill-hub version [--json]                # CLI version + hub minCliVersion
 - **`deps check [--strict] [--json]`** validates schema and hub references and returns `{ summary: { skillsChecked, declarations, errors, warnings }, issues: [{ severity, code, skill, target, message }], ok }` with `ok = errors === 0`. Issue codes: `deps.invalid`, `deps.missing-skill`, `deps.missing-agent`, `deps.missing-mcp`, `deps.cycle` (`error`); `deps.command-not-found` (command not found in `PATH`) and `deps.env-missing` (missing/empty env variable) (`warn`). Exit `1` when `errors > 0`, or when `--strict` is set and `warnings > 0`; otherwise `0` (warnings alone pass by default).
 - **`deps tree <skill> [--json]`** returns `{ skill, skills, agents, mcp, commands, env, missing: [{ from, type, name }], cycles: [[...]], invalid: [{ skill, error }], ok }`: unique post-order transitive skills (root excluded), unioned/sorted agents/MCP/commands/env, missing skill/agent/MCP targets, canonical cycles, and reached invalid `deps.json` files. `ok` is true only when `missing`, `cycles`, and `invalid` are all empty; exit `ok ? 0 : 1`. Unknown or invalid skill names (including `../evil`) fail with `DEPS_NOT_FOUND` (exit `1`) before any path is resolved.
 - **`version [--json]`** prints `{ name, version, node, hub: { minCliVersion, compatible } }`; human output is `wise-skill-hub <version> (Node <version>)` plus a compatibility line when `hub.json` defines `minCliVersion`. Versions are strict `X.Y.Z` (no `^`, `~`, or `>=` ranges). A missing or null `minCliVersion` is compatible; a malformed requirement or a CLI version lower than `minCliVersion` yields `compatible: false` and exit `1`. String `minCliVersion` values are preserved as-is; non-string raw values are JSON-stringified.
+
+## Project profiles (`profile`)
+
+Profiles are reusable project archetypes stored in the hub as `profiles/<name>.json`. Each profile lists the project tags it describes and the setups, skills, agents, and MCP servers that projects of that type usually need.
+
+```json
+{
+  "version": 1,
+  "name": "dotnet-api",
+  "description": "ASP.NET Core backend service",
+  "tags": ["dotnet", "postgres"],
+  "setups": ["dotnet-backend"],
+  "skills": ["hangisee-api"],
+  "agents": ["reviewer"],
+  "mcp": ["pgbot"],
+  "notes": "Optional guidance"
+}
+```
+
+- `version` must be `1`; `name` must match the file name; `description` must be non-empty; `tags` must be a non-empty array drawn from the `scan` tag vocabulary (`node`, `typescript`, `react`, `nextjs`, `react-native`, `expo`, `python`, `dotnet`, `go`, `rust`, `docker`, `github-actions`, `postgres`, `sql`). `setups`, `skills`, `agents`, and `mcp` are optional arrays of valid names (deduplicated and sorted); `notes` is optional. Unknown fields are rejected. Hidden, symlinked/junction, or non-regular `profiles/*.json` files are skipped and never read.
+
+```bash
+wise-skill-hub profile list [--json]
+wise-skill-hub profile show <name> [--json]
+wise-skill-hub profile match [dir] [--json]
+wise-skill-hub profile create <name> [dir] [--apply] [--json]
+```
+
+- **`profile list [--json]`** lists all profile files (valid and invalid): `{ profiles: [{ name, file, valid, profile, error }] }`.
+- **`profile show <name> [--json]`** prints the normalized profile plus `missing` reference lists (`setups`, `skills`, `agents`, `mcp`): `{ profile, missing }`. Invalid profiles and unknown or invalid names exit `1`.
+- **`profile match [dir] [--json]`** detects the project's technology tags with the same detector as `scan` and ranks profiles that share at least one tag: `{ project, detectedTags, matches: [{ name, score, exact, matchedTags, missingTags, description, setups, skills, agents, mcp }] }`, sorted by score (descending), exact matches first, then name. Read-only and offline.
+- **`profile create <name> [dir] [--apply] [--json]`** captures a profile from the project's detected tags and recommended setups. The default is **preview** (nothing written); `--apply` writes `profiles/<name>.json`, backing up an existing differing file under `~/wise-skill-hub-backup-<date>/hub/profiles/<name>.json`. Symlink targets are refused; a project with no detected tags exits `1`. JSON result: `{ name, file, applied, backup, profile }`.
+
+## Skill evaluation (`eval`)
+
+```bash
+wise-skill-hub eval [skill...] [--min-score <n>] [--json]
+```
+
+`eval` scores hub skills with a deterministic, offline rubric (no LLM, no network, read-only). Each skill receives a 0–100 score and an A–F grade across five dimensions:
+
+| Dimension | Points | Checks |
+|---|---|---|
+| Metadata | 25 | frontmatter with `name` + `description` (10), name matches folder (5), description length 40–1024 (5), valid folder-name format (5) |
+| Structure | 25 | body ≥ 100 chars (5), heading (5), list (5), fenced code block (5), body size 300–30000 (5) |
+| Documentation | 20 | ≥ 2 headings (5), example/usage wording (5), inline code or link (5), no TODO/FIXME/TBD (5) |
+| Safety | 20 | no `high` (12), `medium` (6), or `low` (2) findings from `security scan` in that skill |
+| Clarity | 10 | no line over 1000 characters (5), body ≤ 15000 characters (5) |
+
+- Grades: A ≥ 90, B ≥ 80, C ≥ 70, D ≥ 60, otherwise F.
+- Skills with a missing/symlinked or unreadable `SKILL.md` score 0 with `error: "missing-skill-md"`; `SKILL.md` files over 1 MB are skipped the same way.
+- JSON contract: `{ skills: [{ name, score, grade, dimensions: { metadata, structure, documentation, safety, clarity }, checks: [{ id, passed, points }], error }], summary: { count, average, grades: { A, B, C, D, F } }, minScore }`. Positional skill names filter the results; unknown or invalid names exit `1`.
+- `--min-score <n>` accepts an integer from 0 to 100; when any selected skill scores below it, `eval` exits `1` (useful as a CI gate). Invalid values exit `1`.
+
+## Registry (`registry`)
+
+```bash
+wise-skill-hub registry index [--json]
+wise-skill-hub registry serve [--port <port>]   # default port 4180
+```
+
+The registry exposes the hub catalog as a machine-readable document and a read-only local portal/API. Publishing and approval stay Git-based (push to the hub repository or open a PR); there is no write API, and the server binds only to `127.0.0.1`.
+
+- **`registry index [--json]`** prints a summary (or the full registry document as JSON): `{ schemaVersion: 1, generatedAt, generator: { name, version }, counts: { skills, agents, mcp, setups, profiles }, items: { skills, agents, mcp, setups, profiles } }`. MCP entries use the same secret-safe fields as `site` (no env/header values).
+- **`registry serve [--port <port>]`** serves:
+  - `GET /` — the static catalog portal (same HTML as `site`);
+  - `GET /api/v1/health` — `{ ok: true, name: "wise-skill-hub", version }`;
+  - `GET /api/v1/catalog` — the registry document (rebuilt per request, so hub edits are reflected live);
+  - `GET /api/v1/items/<type>/<name>` — one item (`skills`, `agents`, `mcp`, `setups`, or `profiles`) or `404 { error: "not-found" }`;
+  - only `GET`/`HEAD` are allowed (`405` with `Allow: GET, HEAD` otherwise). Responses use `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
 
 ## Web catalog (`site` / `serve`)
 
@@ -542,13 +623,15 @@ Each machine has an independent hub. Use the transfer commands to move a hub bet
 npm test   # node --test — root wise-skill-hub.test.js + test/*.test.js
 ```
 
+CI (`.github/workflows/ci.yml`) runs `npm test` on Ubuntu, Windows, and macOS with Node 18, 20, and 22.
+
 ## Scope and roadmap
 
 - **M1** complete: config layers, multi-harness adapters, Git hub root, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
 - **M2** complete: setup schema/sources, `setup list/show/install/publish`, agent (Markdown + Codex TOML) and MCP (JSON merge) installation, `scan`, `init` default setups.
 - **M2.5** complete: static/local web catalog (`site` / `serve`).
-- **Quality layer** started: static hub health check (`doctor`), MCP health (`mcp list|doctor|test`), `harnesses --json`, static security scan (`security scan`), local hub snapshots with diff, verify, and safe restore (`snapshot`), and dependency declarations + version check (`deps`, `version`).
-- **M3** planned: central registry/portal (catalog API, authentication/roles, web-based publishing).
+- **Quality layer** complete: static hub health check (`doctor`), MCP health (`mcp list|doctor|test`), `harnesses --json`, static security scan (`security scan`), local hub snapshots (`snapshot`), dependency declarations + version check (`deps`, `version`), project profiles (`profile`), static skill evaluation (`eval`), and read-only registry (`registry index|serve`).
+- **M3** complete (read-only): machine-readable registry catalog and local portal/API; publishing and approval remain Git/GitHub PR based (no write API or server-side auth).
 - MCP writes are supported on JSON-config harnesses (`claude`, `cursor`); other harnesses report `harness-mcp-unsupported`. No Codex TOML MCP writer yet.
 - In a company hub, skill updates are performed with `hub pull`; `apply` skips the skills CLI step.
 

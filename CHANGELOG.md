@@ -2,6 +2,22 @@
 
 All notable changes to `wise-skill-hub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-12-18
+
+First platform release completing the quality layer and the read-only registry.
+
+### Added
+
+- **Project profiles:** `profile list|show|match|create` manage `profiles/<name>.json` archetypes (tags from the `scan` vocabulary, referenced setups/skills/agents/MCP), match them against project scans, and capture profiles from a project with preview-by-default `--apply` + backup.
+- **Skill evaluation:** `eval [skill...] [--min-score <n>] [--json]` scores hub skills with a deterministic offline rubric (metadata 25, structure 25, documentation 20, safety 20 from `security scan`, clarity 10; A–F grades).
+- **Read-only registry:** `registry index [--json]` prints the machine-readable catalog (`schemaVersion: 1`, counts, skills/agents/MCP/setups/profiles); `registry serve [--port <port>]` serves the catalog portal plus `/api/v1/health`, `/api/v1/catalog`, and `/api/v1/items/<type>/<name>` on `127.0.0.1` (default port 4180).
+- Snapshot scope now includes `profiles/`; snapshot storage/verify reject symlinked snapshot roots, snapshot directories, and intermediate content directories; collision IDs sort numerically.
+- Design specs for profiles, evaluation, and registry; expanded English/Turkish README, SKILL, and report documentation.
+
+### Changed
+
+- Package version is now `1.0.0` with `CHANGELOG.md` included in the published file set. Tags `v0.2.0` and `v1.0.0` mark the quality-layer and platform releases.
+
 ## [0.2.0] - 2026-12-18
 
 Quality-layer release: static health, security, snapshot, and dependency tooling on top of the multi-harness hub CLI.
