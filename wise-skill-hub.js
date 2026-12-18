@@ -9,6 +9,7 @@ const config = require('./src/config.js');
 const harnesses = require('./src/harnesses.js');
 const sync = require('./src/sync.js');
 const updates = require('./src/updates.js');
+const git = require('./src/git.js');
 
 const HOME = os.homedir();
 const P = {
@@ -79,7 +80,9 @@ module.exports = { HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD, scanDir, dirHash
   isLegacyHubRoot: config.isLegacyHubRoot, legacyPaths: config.legacyPaths,
   LEGACY_PROTECTED: config.LEGACY_PROTECTED, LEGACY_UPDATES: config.LEGACY_UPDATES,
   BUILTIN_HARNESSES: harnesses.BUILTIN_HARNESSES, resolveHarnesses: harnesses.resolveHarnesses,
-  harnessAgents: harnesses.harnessAgents, main };
+  harnessAgents: harnesses.harnessAgents,
+  defaultGitImpl: git.defaultGitImpl, gitClone: git.gitClone, gitPull: git.gitPull, cmdHubPull: git.cmdHubPull,
+  main };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then(code => { process.exitCode = code ?? 0; });

@@ -1,0 +1,48 @@
+'use strict';
+// wise-skill-hub — git modülü: clone/pull sarmalayıcıları + hub pull komutu.
+// Sıfır bağımlılık, Node >= 18.
+const { spawnSync } = require('child_process');
+const { resolveConfig } = require('./config.js');
+const { cmdSync } = require('./sync.js');
+
+function defaultGitImpl(args, opts = {}) {
+  return spawnSync('git', args, { encoding: 'utf8', ...opts });
+}
+
+// spawnSync sonucunu ortak { ok, status, stderr, stdout } şekline normalize et.
+// spawnSync error alanı doluysa (ör. git yoksa) status null + hata mesajı stderr'e yazılır.
+function normalizeResult(result) {
+  if (result && result.error) {
+    const message = result.error.message ? result.error.message : String(result.error);
+    return { ok: false, status: null, stderr: String(message), stdout: '' };
+  }
+  const status = result && typeof result.status === 'number' ? result.status : null;
+  return {
+    ok: status === 0,
+    status,
+    stderr: (result && result.stderr) || '',
+    stdout: (result && result.stdout) || '',
+  };
+}
+
+function gitClone(url, dir, { branch = null, gitImpl = defaultGitImpl } = {}) {
+  const args = ['clone', ...(branch ? ['--branch', branch] : []), url, dir];
+  return normalizeResult(gitImpl(args));
+}
+
+function gitPull(dir, { gitImpl = defaultGitImpl } = {}) {
+  return normalizeResult(gitImpl(['-C', dir, 'pull', '--ff-only']));
+}
+
+function cmdHubPull({ resolved = resolveConfig(), noSync = false, gitImpl, syncImpl, log = console.log, err = console.error } = {}) {
+  const result = gitPull(resolved.paths.hubRoot, { gitImpl });
+  if (!result.ok) {
+    err(result.stderr || `git pull başarısız (status ${result.status})`);
+    return 1;
+  }
+  log(`Hub güncellendi: ${resolved.config.hub.root}`);
+  if (noSync) return 0;
+  return syncImpl ? syncImpl(resolved) : cmdSync({ resolved, log });
+}
+
+module.exports = { defaultGitImpl, gitClone, gitPull, cmdHubPull };
