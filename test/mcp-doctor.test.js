@@ -63,6 +63,18 @@ test('redactUrl: parse edilemeyen ve authority olmayan URL\'lerde userinfo sızm
   }
 });
 
+test('redactUrl: protocol-relative ve çift @ fallback userinfo/secret sızdırmaz', () => {
+  const protoRel = '//user:secret@host/mcp?token=x';
+  const doubleAt = 'http://user:p@ss@mcp example.com/mcp?token=x';
+  assert.equal(redactUrl(protoRel), '//host/mcp');
+  assert.equal(redactUrl(doubleAt), 'http://mcp example.com/mcp');
+  for (const out of [redactUrl(protoRel), redactUrl(doubleAt)]) {
+    assert.ok(!out.includes('secret'), out);
+    assert.ok(!out.includes('ss@'), out);
+    assert.ok(!out.includes('token'), out);
+  }
+});
+
 test('runMcpDoctor: invalid-url issue mesajı userinfo/secret sızdırmaz', () => {
   const r = mkHome({
     mcp: {
@@ -195,6 +207,70 @@ test('runMcpDoctor: ${VAR} genişletilmiş komut/url doğrulanır; eksik placeho
     assert.equal(s.issues[0].severity, 'error');
     assert.ok(!s.issues.some(i => i.code === 'mcp.command-not-found' || i.code === 'mcp.invalid-url'));
   }
+});
+
+test('runMcpDoctor: command-not-found mesajı ham komutu gösterir, env değerini sızdırmaz', () => {
+  const r = mkHome({
+    mcp: {
+      secretCmd: { command: '${SECRET_CMD}', description: 'Secret command' },
+    },
+    claudeConfig: { mcpServers: {
+      secretHarnessCmd: { command: '${HARNESS_SECRET_CMD}' },
+    } },
+  });
+  const env = {
+    PATH: process.env.PATH || process.env.Path,
+    PATHEXT: process.env.PATHEXT,
+    SECRET_CMD: 'super-secret-cmd-xyz',
+    HARNESS_SECRET_CMD: 'super-harness-secret-cmd-xyz',
+  };
+  const res = runMcpDoctor({ resolved: r, env });
+  const by = Object.fromEntries(res.servers.map(s => [`${s.source}:${s.name}`, s]));
+
+  const hub = by['hub:secretCmd'];
+  assert.equal(hub.status, 'failed');
+  const hubIssue = hub.issues.find(i => i.code === 'mcp.command-not-found');
+  assert.ok(hubIssue, 'hub command-not-found');
+  assert.ok(hubIssue.message.includes('${SECRET_CMD}'), hubIssue.message);
+  assert.ok(!hubIssue.message.includes('super-secret-cmd-xyz'), hubIssue.message);
+
+  const harness = by['claude:secretHarnessCmd'];
+  assert.equal(harness.status, 'failed');
+  const harnessIssue = harness.issues.find(i => i.code === 'mcp.command-not-found');
+  assert.ok(harnessIssue, 'harness command-not-found');
+  assert.ok(harnessIssue.message.includes('${HARNESS_SECRET_CMD}'), harnessIssue.message);
+  assert.ok(!harnessIssue.message.includes('super-harness-secret-cmd-xyz'), harnessIssue.message);
+
+  const serialized = JSON.stringify(res);
+  assert.ok(!serialized.includes('super-secret-cmd-xyz'));
+  assert.ok(!serialized.includes('super-harness-secret-cmd-xyz'));
+});
+
+test('runMcpDoctor: boş genişletilmiş ${MCP_URL} hub/harness transport http kalır, invalid-url üretir', () => {
+  const r = mkHome({
+    mcp: {
+      emptyUrl: { url: '${MCP_URL}', description: 'Empty expanded url' },
+    },
+    claudeConfig: { mcpServers: {
+      emptyUrl: { url: '${MCP_URL}' },
+    } },
+  });
+  const env = {
+    PATH: process.env.PATH || process.env.Path,
+    PATHEXT: process.env.PATHEXT,
+    MCP_URL: '',
+  };
+  const res = runMcpDoctor({ resolved: r, env });
+  const by = Object.fromEntries(res.servers.map(s => [`${s.source}:${s.name}`, s]));
+  for (const key of ['hub:emptyUrl', 'claude:emptyUrl']) {
+    const s = by[key];
+    assert.equal(s.transport, 'http', key);
+    assert.equal(s.status, 'failed', key);
+    assert.ok(s.issues.some(i => i.code === 'mcp.invalid-url'), `${key}: ${JSON.stringify(s.issues)}`);
+    assert.ok(!s.issues.some(i => i.code === 'mcp.command-not-found'), key);
+  }
+  const serialized = JSON.stringify(res);
+  assert.ok(!serialized.includes('undefined'), serialized);
 });
 
 test('cmdMcpList + cmdMcpDoctor: çıktı, JSON sözleşmesi, exit kodları, env değerleri yok', () => {
