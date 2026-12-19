@@ -672,6 +672,8 @@ npm test   # node --test — root wise-skill-hub.test.js + test/*.test.js
 
 CI (`.github/workflows/ci.yml`) runs `npm test` on Ubuntu, Windows, and macOS with Node 22, 24, and 26 (Node.js >= 22 is required; Node 18 and 20 are end-of-life).
 
+Safety tests (`node --test test/safety.test.js`) run the CLI under a preload filesystem guard (`scripts/fs-guard.cjs`) with a temporary HOME: mutations outside the temp HOME are blocked, preview/read-only commands must leave the HOME tree byte-identical, and symlink/path-traversal inputs are verified against a canary directory.
+
 ## Scope and roadmap
 
 - **M1** complete: config layers, multi-harness adapters, Git hub root, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.

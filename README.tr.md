@@ -672,6 +672,8 @@ npm test   # node --test — kök wise-skill-hub.test.js + test/*.test.js
 
 CI (`.github/workflows/ci.yml`) `npm test` komutunu Ubuntu, Windows ve macOS üzerinde Node 22, 24 ve 26 ile çalıştırır (Node.js >= 22 gerekir; Node 18 ve 20 kullanım ömrünü tamamladı).
 
+Güvenlik testleri (`node --test test/safety.test.js`) CLI'ı bir preload dosya sistemi korumasıyla (`scripts/fs-guard.cjs`) geçici HOME altında çalıştırır: geçici HOME dışındaki mutasyonlar engellenir, önizleme/salt-okunur komutlar HOME ağacını bayt-bayt korumalıdır ve symlink/path-traversal girdileri canary dizinine karşı doğrulanır.
+
 ## Kapsam ve yol haritası
 
 - **M1** tamamlandı: config katmanları, çoklu harness adaptörleri, Git hub kökü, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.

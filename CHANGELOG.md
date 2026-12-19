@@ -2,6 +2,12 @@
 
 All notable changes to `wise-skill-hub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.2] - 2026-12-19
+
+### Added
+
+- **Safety test suite** (`scripts/fs-guard.cjs` + `test/safety.test.js`): a Node preload guard blocks every filesystem mutation outside the test's temporary HOME; tests assert preview/read-only commands leave the whole HOME tree byte-identical, mutating commands stay inside the temp HOME with backups/protected/extra files intact, and malicious symlinks/path-traversal inputs never escape to a canary directory. Suite total: 261 tests.
+
 ## [1.2.1] - 2026-12-19
 
 ### Changed
