@@ -182,8 +182,9 @@ test('registry dashboard + tokenlı publish: auth, setup/profil yazma, backup, h
     const dash = await request(roPort, 'GET', '/dashboard');
     assert.equal(dash.status, 200);
     assert.match(dash.headers['content-type'], /^text\/html; charset=utf-8/i);
-    assert.ok(dash.body.includes('skills: 1'));
-    assert.ok(dash.body.includes('disabled'));
+    assert.ok(dash.body.includes('Registry dashboard'));
+    assert.ok(dash.body.includes('data-section="skills"'));
+    assert.ok(dash.body.includes('Writes: disabled'));
     const disabled = await request(roPort, 'POST', '/api/v1/publish/setup', {
       body: JSON.stringify({ name: 'x', description: 'd', recommendedBy: 'a', tags: ['node'], skills: [], agents: [], mcp: [] }),
     });
@@ -269,5 +270,30 @@ test('registry dashboard + tokenlı publish: auth, setup/profil yazma, backup, h
     assert.ok(!created.body.includes(token));
   } finally {
     await new Promise((r) => rw.close(r));
+  }
+});
+
+test('registry dashboard: makine harness MCP adları görünür, secret değerler görünmez', async () => {
+  const { resolved, home } = mkHub();
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  writeJson(path.join(home, '.claude.json'), {
+    mcpServers: {
+      exa: { command: 'exa-mcp', env: { API_TOKEN: 'secret-value-xyz' } },
+      rider: { url: 'http://user:pass@example.test/mcp' },
+    },
+  });
+  const server = createRegistryServer({ resolved, token: null, now: () => new Date('2026-12-18T17:30:00.000Z') });
+  const port = await listen(server);
+  try {
+    const dash = await request(port, 'GET', '/dashboard');
+    assert.equal(dash.status, 200);
+    assert.ok(dash.body.includes('This machine'));
+    assert.ok(dash.body.includes('MCP servers'));
+    assert.ok(dash.body.includes('exa'));
+    assert.ok(dash.body.includes('rider'));
+    assert.ok(!dash.body.includes('secret-value-xyz'));
+    assert.ok(!dash.body.includes('user:pass'));
+  } finally {
+    await new Promise((r) => server.close(r));
   }
 });

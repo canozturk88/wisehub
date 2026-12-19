@@ -568,7 +568,7 @@ Registry, hub kataloğunu makine-okunur bir belge ve salt-okunur yerel portal/AP
   - `GET /api/v1/health` — `{ ok: true, name: "wise-skill-hub", version }`;
   - `GET /api/v1/catalog` — registry belgesi (her istekte yeniden üretilir, hub değişiklikleri anında yansır);
   - `GET /api/v1/items/<tür>/<ad>` — tek öğe (`skills`, `agents`, `mcp`, `setups` veya `profiles`) ya da `404 { error: "not-found" }`;
-  - `GET /dashboard` — katalog sayımlarını ve yazma durumunu gösteren minimal HTML dashboard (token asla gösterilmez);
+  - `GET /dashboard` — duyarlı, kendi kendine yeterli HTML dashboard: katalog istatistik kartları, aranabilir öğe ızgaraları, harness başına skill/agent/MCP sunucu adlarını gösteren secret içermeyen "This machine" bölümü, yazma durumu (token asla gösterilmez) ve API kısayolları;
   - okuma yolları için yalnız `GET`/`HEAD` izinlidir (aksi halde `Allow: GET, HEAD` ile `405`). Yanıtlar `Cache-Control: no-store` ve `X-Content-Type-Options: nosniff` kullanır.
 - **Token'lı yayınlama (isteğe bağlı):** sunucu ortamında `WISE_SKILL_HUB_REGISTRY_TOKEN` tanımlıysa `POST /api/v1/publish/setup` ve `POST /api/v1/publish/profile` `Authorization: Bearer <token>` ile JSON gövde kabul eder: `201` oluşturuldu (farklı mevcut dosya `~/wise-skill-hub-backup-<tarih>/hub/<tür>/` altına yedeklenir), `200` değişmedi, `401` yetkisiz, `403` yazma kapalı (token tanımlı değil), `400` geçersiz JSON, `413` 64 KB üzeri gövde, `422` geçersiz setup/profil, `409` güvensiz symlink/düzenli olmayan hedef yol. Token yoksa sunucu tamamen salt-okunurdur; yayınlama yerel hub'a yazılır ve onay izi Git/GitHub PR'larında kalır.
 

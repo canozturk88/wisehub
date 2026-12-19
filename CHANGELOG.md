@@ -2,6 +2,12 @@
 
 All notable changes to `wise-skill-hub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-19
+
+### Changed
+
+- **Registry dashboard redesign:** `/dashboard` now renders a responsive, self-contained UI with catalog stat cards, searchable item grids, a secret-free "This machine" section (per-harness skills/agents/MCP server names, including harness-configured MCP servers such as those in `~/.claude.json`), write-status pill, API quick links, and light/dark styling. No external assets or scripts are loaded.
+
 ## [1.2.0] - 2026-12-18
 
 ### Changed

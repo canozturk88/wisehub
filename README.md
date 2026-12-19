@@ -568,7 +568,7 @@ The registry exposes the hub catalog as a machine-readable document and a read-o
   - `GET /api/v1/health` — `{ ok: true, name: "wise-skill-hub", version }`;
   - `GET /api/v1/catalog` — the registry document (rebuilt per request, so hub edits are reflected live);
   - `GET /api/v1/items/<type>/<name>` — one item (`skills`, `agents`, `mcp`, `setups`, or `profiles`) or `404 { error: "not-found" }`;
-  - `GET /dashboard` — minimal HTML dashboard with catalog counts and write status (never shows the token);
+  - `GET /dashboard` — responsive self-contained HTML dashboard: catalog stat cards, searchable item grids, a secret-free "This machine" section listing per-harness skills/agents/MCP server names, write status (never shows the token), and API quick links;
   - only `GET`/`HEAD` are allowed for read routes (`405` with `Allow: GET, HEAD` otherwise). Responses use `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
 - **Token-gated publishing (optional):** when `WISE_SKILL_HUB_REGISTRY_TOKEN` is set in the server process environment, `POST /api/v1/publish/setup` and `POST /api/v1/publish/profile` accept JSON bodies with `Authorization: Bearer <token>`: `201` created (an existing differing file is backed up under `~/wise-skill-hub-backup-<date>/hub/<type>/`), `200` unchanged, `401` unauthorized, `403` write-disabled (no token configured), `400` invalid JSON, `413` payload larger than 64 KB, `422` invalid setup/profile, `409` unsafe symlink or non-regular target path. Without the token the server is fully read-only; publishing still lands in the local hub and the approval trail remains Git/GitHub PRs.
 
