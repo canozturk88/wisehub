@@ -5,7 +5,10 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { resolveConfig } = require('./config.js');
-const { isValidName } = require('./setups.js');
+const { isValidName, loadCatalog, findCatalogEntry } = require('./setups.js');
+const { buildInstallPlan, applyInstallPlan, FAILURE_KINDS, actionDetail, lockVerificationActions } = require('./setup-install.js');
+const { cmdSync } = require('./sync.js');
+const { computeOutdated } = require('./versioning.js');
 const { collectProfiles, missingReferences, matchProfiles } = require('./profiles.js');
 const { TAG_VOCABULARY, detectProjectTags, buildRecommendations } = require('./scan.js');
 const { t } = require('./messages.js');
@@ -121,15 +124,84 @@ function cmdProjectDetect({ projectDir = '.', resolved = resolveConfig(), json =
   return 0;
 }
 
+function sanitizeInstallAction(a) {
+  if (!a || typeof a !== 'object') return null;
+  const out = { kind: a.kind };
+  for (const field of ['harness', 'name', 'type', 'vars', 'reason', 'error', 'message', 'file']) {
+    if (a[field] !== undefined) out[field] = a[field];
+  }
+  return out;
+}
+
+function missingItemsString(missing) {
+  const parts = [];
+  for (const field of ['setups', 'skills', 'agents', 'mcp']) {
+    if (missing && Array.isArray(missing[field]) && missing[field].length > 0) {
+      parts.push(`${field}: ${missing[field].join(', ')}`);
+    }
+  }
+  return parts.join('; ');
+}
+
+function buildProfileSetupPlans({ profile, resolved, env }) {
+  const { setups: catalog } = loadCatalog({ config: resolved.config, paths: resolved.paths });
+  const plans = [];
+  for (const name of profile.setups || []) {
+    const entry = findCatalogEntry(catalog, name);
+    if (!entry) return { ok: false, code: 'setup-missing', name };
+    const plan = buildInstallPlan({ entry, resolved, env, locked: false });
+    plans.push({ name: entry.setup.name, entry, plan });
+  }
+  return { ok: true, plans };
+}
+
+function logProjectSetupActions({ plan, lang, log }) {
+  for (const a of plan.actions) {
+    log(t(lang, 'setup.action', {
+      icon: FAILURE_KINDS.has(a.kind) ? '✗' : '•',
+      kind: a.kind,
+      harness: a.harness ? `[${a.harness}] ` : '',
+      name: a.name || '',
+      detail: actionDetail(a),
+    }));
+  }
+}
+
+function summarizeSetupPlans({ plans, results, missing, locked, applied, syncCode }) {
+  const setups = plans.map((p, i) => {
+    const res = results ? results[i] : null;
+    return {
+      name: p.name,
+      source: p.entry.source,
+      actions: p.plan.actions.map(sanitizeInstallAction),
+      result: res ? {
+        done: res.done.map(sanitizeInstallAction),
+        failed: res.failed.map(sanitizeInstallAction),
+        skipped: res.skipped.map(sanitizeInstallAction),
+      } : null,
+    };
+  });
+  const out = { applied, locked, setups, missing };
+  if (results) {
+    out.failed = setups.reduce((n, s) => n + (s.result ? s.result.failed.length : 0), 0);
+    if (syncCode !== undefined) out.syncCode = syncCode;
+  }
+  return out;
+}
+
 function cmdProjectApply({
   profileName,
   projectDir = '.',
   apply = false,
+  install = false,
+  locked = false,
+  env = process.env,
   resolved = resolveConfig(),
   json = false,
   log = console.log,
   errorLog = console.error,
   backupDir,
+  syncImpl,
 } = {}) {
   const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
   if (!isValidName(profileName)) {
@@ -169,57 +241,147 @@ function cmdProjectApply({
     errorLog(t(lang, 'project.targetSymlink', { path: relFile }));
     return 1;
   }
+
   const result = { project: projectDir, profile: p.name, file: relFile, applied: false, backup: null, data };
+  let plans = [];
+  let missing = null;
+  let missingText = '';
+  if (install) {
+    const built = buildProfileSetupPlans({ profile: p, resolved, env });
+    if (!built.ok) {
+      errorLog(t(lang, 'project.installSetupMissing', { name: built.name }));
+      return 1;
+    }
+    plans = built.plans;
+    missing = missingReferences({ resolved, profile: p });
+    missingText = missingItemsString(missing);
+    if (locked) {
+      const allActions = plans.flatMap((item) => item.plan.actions);
+      const lockFailures = lockVerificationActions({ resolved, actions: allActions });
+      if (lockFailures.length > 0) {
+        errorLog(t(lang, 'setup.lockedBlocked'));
+        for (const a of lockFailures) {
+          errorLog(t(lang, 'setup.action', {
+            icon: '✗',
+            kind: a.kind,
+            harness: a.harness ? `[${a.harness}] ` : '',
+            name: a.name || '',
+            detail: actionDetail(a),
+          }));
+        }
+        return 1;
+      }
+    }
+  }
 
   if (!apply) {
+    if (install) {
+      result.install = summarizeSetupPlans({
+        plans, results: null, missing, locked, applied: false,
+      });
+    }
     if (json) log(JSON.stringify(result, null, 2));
     else {
       log(t(lang, 'project.applyReady', { profile: p.name }));
-      log(t(lang, 'project.applyPreviewHint', { profile: p.name, dir: projectDir }));
+      if (install) {
+        for (const item of plans) {
+          log(t(lang, 'project.installSetupHeader', { name: item.name, source: item.entry.source }));
+          logProjectSetupActions({ plan: item.plan, lang, log });
+        }
+        if (missingText) log(t(lang, 'project.installMissingRefs', { items: missingText }));
+        log(t(lang, 'project.applyPreviewHintInstall', {
+          profile: p.name, dir: projectDir, extra: locked ? ' --locked' : '',
+        }));
+      } else {
+        log(t(lang, 'project.applyPreviewHint', { profile: p.name, dir: projectDir }));
+      }
     }
     return 0;
   }
 
   const content = JSON.stringify(data, null, 2) + '\n';
+  let unchanged = false;
   if (targetStat) {
     try {
-      if (fs.readFileSync(target, 'utf8') === content) {
-        if (json) log(JSON.stringify(result, null, 2));
-        else log(t(lang, 'project.applyUnchanged', { path: relFile }));
-        return 0;
-      }
+      if (fs.readFileSync(target, 'utf8') === content) unchanged = true;
     } catch {
       // okunamayan hedef yedeklenip üzerine yazılır
     }
   }
-  const baseBackup = backupDir !== undefined ? backupDir : resolved.paths.backupDir;
-  try {
-    if (baseStatExists(base) === false) fs.mkdirSync(base, { recursive: true });
-    const baseStat = fs.statSync(base);
-    if (!baseStat.isDirectory()) {
-      errorLog(t(lang, 'project.writeFailed', { message: 'project path is not a directory' }));
+  if (unchanged) {
+    if (!json && !install) log(t(lang, 'project.applyUnchanged', { path: relFile }));
+  } else {
+    const baseBackup = backupDir !== undefined ? backupDir : resolved.paths.backupDir;
+    try {
+      if (baseStatExists(base) === false) fs.mkdirSync(base, { recursive: true });
+      const baseStat = fs.statSync(base);
+      if (!baseStat.isDirectory()) {
+        errorLog(t(lang, 'project.writeFailed', { message: 'project path is not a directory' }));
+        return 1;
+      }
+      if (targetStat && baseBackup) {
+        const hash = crypto.createHash('sha256').update(base).digest('hex').slice(0, 12);
+        const backupPath = path.join(baseBackup, 'projects', hash, PROJECT_FILE);
+        fs.mkdirSync(path.dirname(backupPath), { recursive: true });
+        fs.copyFileSync(target, backupPath);
+        result.backup = backupPath;
+      }
+      fs.mkdirSync(wiseDir, { recursive: true });
+      fs.writeFileSync(target, content);
+    } catch (err) {
+      errorLog(t(lang, 'project.writeFailed', { message: err && err.message ? err.message : String(err) }));
       return 1;
     }
-    if (targetStat && baseBackup) {
-      const hash = crypto.createHash('sha256').update(base).digest('hex').slice(0, 12);
-      const backupPath = path.join(baseBackup, 'projects', hash, PROJECT_FILE);
-      fs.mkdirSync(path.dirname(backupPath), { recursive: true });
-      fs.copyFileSync(target, backupPath);
-      result.backup = backupPath;
+    result.applied = true;
+    if (!json) {
+      log(t(lang, 'project.applyWritten', { path: relFile }));
+      if (result.backup) log(t(lang, 'project.applyBackup', { path: result.backup }));
     }
-    fs.mkdirSync(wiseDir, { recursive: true });
-    fs.writeFileSync(target, content);
-  } catch (err) {
-    errorLog(t(lang, 'project.writeFailed', { message: err && err.message ? err.message : String(err) }));
-    return 1;
   }
-  result.applied = true;
+
+  let exitCode = 0;
+  if (install) {
+    if (!json && unchanged) log(t(lang, 'project.applyUnchanged', { path: relFile }));
+    const results = [];
+    const applyLog = json ? () => {} : log;
+    for (const item of plans) {
+      if (!json) log(t(lang, 'project.installSetupHeader', { name: item.name, source: item.entry.source }));
+      const res = applyInstallPlan(item.plan, { resolved, log: applyLog });
+      results.push(res);
+      if (res.failed.length > 0) exitCode = 1;
+    }
+    let syncCode;
+    if (plans.length > 0) {
+      syncCode = syncImpl ? syncImpl(resolved) : cmdSync({ resolved, log: applyLog });
+      if (syncCode) exitCode = 1;
+    }
+    if (locked) {
+      const drift = computeOutdated({ resolved });
+      if (!drift.locked || drift.outdated) {
+        errorLog(t(lang, 'setup.lockedDrift'));
+        exitCode = 1;
+      }
+    }
+    result.install = summarizeSetupPlans({
+      plans, results, missing, locked, applied: true,
+      syncCode: plans.length > 0 ? syncCode : undefined,
+    });
+    if (!json) {
+      if (missingText) log(t(lang, 'project.installMissingRefs', { items: missingText }));
+      let done = 0;
+      let failed = 0;
+      let skipped = 0;
+      for (const res of results) {
+        done += res.done.length;
+        failed += res.failed.length;
+        skipped += res.skipped.length;
+      }
+      log(t(lang, 'project.installSummary', { done, failed, skipped }));
+    }
+  }
+
   if (json) log(JSON.stringify(result, null, 2));
-  else {
-    log(t(lang, 'project.applyWritten', { path: relFile }));
-    if (result.backup) log(t(lang, 'project.applyBackup', { path: result.backup }));
-  }
-  return 0;
+  return exitCode;
 }
 
 function baseStatExists(p) {

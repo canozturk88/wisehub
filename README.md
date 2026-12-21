@@ -18,7 +18,7 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 - **Local snapshots** — `snapshot create/list/show/diff/verify/restore` saves hub content as a manifest + content copy outside the hub repository, diffs a snapshot against the current hub, verifies SHA-256 integrity, and restores with preview-by-default and backup safety.
 - **Dependency declarations & version check** — optional `skills/<name>/deps.json` declares skill, agent, MCP, command, and env-name dependencies; `deps list`, `deps check`, and `deps tree` validate references, cycles, PATH commands, and env names (values are never printed), while `version` checks CLI compatibility with `hub.json` `minCliVersion`.
 - **Skill versioning, ranges & hub lock** — skills may declare `version: X.Y.Z` in SKILL.md frontmatter; `deps.json` `skillRanges` enforces semver constraints (`^`, `~`, `>=`, `<=`, `>`, `<`, exact, space-separated AND), `lock [--apply]` writes a deterministic `hub.lock.json` (versions + content hashes), `outdated` reports drift, `outdated --upstream` adds opt-in GitHub/npm checks, and `setup install --locked` refuses changes that would not match the lock.
-- **Project profiles** — `profile list/show/match/create` define reusable project archetypes in `profiles/<name>.json`, match them against a project's detected tags, and capture new profiles from a project (preview by default). Project-scoped commands (`project detect/apply/report`) read and write `.wise/profile.json`.
+- **Project profiles** — `profile list/show/match/create` define reusable project archetypes in `profiles/<name>.json`, match them against a project's detected tags, and capture new profiles from a project (preview by default). Project-scoped commands (`project detect/apply/report`) read and write `.wise/profile.json`; `project apply --install` also installs profile setups through the managed setup-install flow.
 - **Skill evaluation** — `eval` scores hub skills with a deterministic offline rubric (metadata, structure, documentation, safety, clarity; 0–100 score and A–F grade; optional `--min-score` gate) and supports opt-in model review via `--model` (OpenAI-compatible endpoint from `WISE_SKILL_HUB_EVAL_ENDPOINT`).
 - **Environment snapshots** — `env snapshot` captures a secret-free snapshot of harnesses, active skills/agents/MCP names, and hub inventory; `env compare` diffs snapshots or compares one to the current machine.
 - **Registry + dashboard** — `registry index` prints a machine-readable catalog and `registry serve` exposes the portal, `/dashboard`, and a JSON API on `127.0.0.1`; setting `WISE_SKILL_HUB_REGISTRY_TOKEN` enables token-authenticated setup/profile publishing (`POST /api/v1/publish/setup|profile`).
@@ -34,7 +34,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.5.0`.
+Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.6.0`.
 
 > Examples below use the short form `wise-skill-hub <command>`. If the CLI is not on your PATH, replace `wise-skill-hub` with `npx -y github:canozturk88/wise-skill-hub`.
 
@@ -103,7 +103,7 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub env snapshot [--json] [--out <file>]` | Capture a secret-free AI harness environment snapshot (optionally write to a file) |
 | `wise-skill-hub env compare <file> [<file2>] [--json]` | Diff two environment snapshots, or one snapshot against the current environment |
 | `wise-skill-hub project detect [dir] [--json]` | Detect project tags, matching profiles, and the local `.wise/profile.json` |
-| `wise-skill-hub project apply <profile> [dir] [--apply] [--json]` | Write `.wise/profile.json` from a hub profile (default preview; `--apply` writes with backup) |
+| `wise-skill-hub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]` | Write `.wise/profile.json` from a hub profile (preview by default; `--apply` writes with backup; `--install` also installs profile setups; `--locked` requires exact lock) |
 | `wise-skill-hub project report [dir] [--json]` | Report project tags, local profile, hub profile (with missing references), and recommended setups |
 
 ### Custom update checks
@@ -528,12 +528,12 @@ wise-skill-hub env compare <file> [<file2>] [--json]
 
 ```bash
 wise-skill-hub project detect [dir] [--json]   # tags + matching profiles + local .wise/profile.json
-wise-skill-hub project apply <profile> [dir] [--apply] [--json]
+wise-skill-hub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]
 wise-skill-hub project report [dir] [--json]   # local profile + hub profile + recommendations
 ```
 
 - **`project detect [dir] [--json]`** returns `{ project, detectedTags, matches, localProfile }` (read-only).
-- **`project apply <profile> [dir] [--apply] [--json]`** writes `<dir>/.wise/profile.json` with `{ version: 1, profile, tags, setups, skills, agents, mcp }` copied from a hub profile. Preview by default; `--apply` backs up a differing existing file under `~/wise-skill-hub-backup-<date>/projects/<hash>/profile.json`, refuses symlink `.wise` or profile paths, and returns `{ project, profile, file, applied, backup, data }`.
+- **`project apply <profile> [dir] [--apply] [--install] [--locked] [--json]`** writes `<dir>/.wise/profile.json` with `{ version: 1, profile, tags, setups, skills, agents, mcp }` copied from a hub profile. Preview by default; `--apply` backs up a differing existing file under `~/wise-skill-hub-backup-<date>/projects/<hash>/profile.json`, refuses symlink `.wise` or profile paths, and returns `{ project, profile, file, applied, backup, data }`. With `--install`, profile `setups` are planned/installed through the normal setup-install flow (preview writes nothing; `--apply` writes settings/agents/MCP, backups, lockfile entries, then one sync). `--locked` applies the aggregate lock check across all profile setups before any profile/setup write; missing setups fail before writes. JSON adds `install: { applied, locked, setups: [{ name, source, actions, result }], missing, failed?, syncCode? }` with sanitized actions (no expanded env/header values). Installing an unchanged profile still runs setup installation when `--install` is set.
 - **`project report [dir] [--json]`** returns `{ project, detectedTags, localProfile, profileStatus: "none"|"invalid"|"not-found"|"ok", hubProfile, matches, recommendedSetups }`; `hubProfile` includes the hub profile and its missing setup/skill/agent/MCP references. Symlinked or non-regular `.wise/profile.json` files are treated as invalid and never read.
 
 ## Project profiles (`profile`)

@@ -18,7 +18,7 @@ _[English](README.md) · Türkçe_
 - **Yerel anlık görüntüler** — `snapshot create/list/show/diff/verify/restore` hub içeriğini manifest + içerik kopyası olarak hub deposunun dışında saklar, snapshot'ı güncel hub ile karşılaştırır, SHA-256 bütünlüğünü doğrular ve varsayılan önizleme + yedek güvenliğiyle geri yükler.
 - **Bağımlılık bildirimleri ve sürüm kontrolü** — isteğe bağlı `skills/<ad>/deps.json` skill, agent, MCP, komut ve env adı bağımlılıklarını bildirir; `deps list`, `deps check` ve `deps tree` başvuruları, döngüleri, PATH komutlarını ve env adlarını denetler (değerler asla yazdırılmaz), `version` ise CLI'nın `hub.json` `minCliVersion` ile uyumunu kontrol eder.
 - **Skill sürümleme, aralıklar ve hub lock** — skill'ler SKILL.md frontmatter'ında `version: X.Y.Z` bildirebilir; `deps.json` `skillRanges` semver kısıtlarını uygular (`^`, `~`, `>=`, `<=`, `>`, `<`, tam sürüm, boşlukla AND), `lock [--apply]` deterministik `hub.lock.json` (sürümler + içerik hash'leri) yazar, `outdated` sapmayı raporlar, `outdated --upstream` isteğe bağlı GitHub/npm kontrolü ekler ve `setup install --locked` lock ile eşleşmeyecek değişiklikleri reddeder.
-- **Proje profilleri** — `profile list/show/match/create` `profiles/<ad>.json` içinde yeniden kullanılabilir proje arketipleri tanımlar, projenin algılanan etiketleriyle eşleştirir ve projeden yeni profil yakalar (varsayılan önizleme). Proje bazlı komutlar (`project detect/apply/report`) `.wise/profile.json` okur/yazar.
+- **Proje profilleri** — `profile list/show/match/create` `profiles/<ad>.json` içinde yeniden kullanılabilir proje arketipleri tanımlar, projenin algılanan etiketleriyle eşleştirir ve projeden yeni profil yakalar (varsayılan önizleme). Proje bazlı komutlar (`project detect/apply/report`) `.wise/profile.json` okur/yazar; `project apply --install` profil setup'larını da yönetilen setup-install akışıyla kurar.
 - **Skill değerlendirmesi** — `eval` hub skill'lerini deterministik ve çevrimdışı bir rubrikle puanlar (metadata, yapı, dokümantasyon, güvenlik, netlik; 0–100 skor ve A–F notu; isteğe bağlı `--min-score` eşiği) ve `--model` ile isteğe bağlı model incelemesini destekler (OpenAI uyumlu endpoint: `WISE_SKILL_HUB_EVAL_ENDPOINT`).
 - **Ortam snapshot'ları** — `env snapshot` harness'ların, aktif skill/agent/MCP adlarının ve hub envanterinin secret içermeyen snapshot'ını alır; `env compare` snapshot'ları veya bir snapshot'ı güncel makineyle karşılaştırır.
 - **Registry + dashboard** — `registry index` makine-okunur katalog yazdırır, `registry serve` portalı, `/dashboard`'ı ve JSON API'sini `127.0.0.1` üzerinde sunar; `WISE_SKILL_HUB_REGISTRY_TOKEN` ayarlanırsa token'lı setup/profil yayınlama (`POST /api/v1/publish/setup|profile`) açılır.
@@ -34,7 +34,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.5.0`.
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.6.0`.
 
 > Aşağıdaki örnekler kısa biçim olan `wise-skill-hub <komut>` kullanır. CLI PATH'te değilse `wise-skill-hub` yerine `npx -y github:canozturk88/wise-skill-hub` yazın.
 
@@ -103,7 +103,7 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 | `wise-skill-hub env snapshot [--json] [--out <dosya>]` | Secret içermeyen AI harness ortam snapshot'ı alır (isteğe bağlı dosyaya yazar) |
 | `wise-skill-hub env compare <dosya> [<dosya2>] [--json]` | İki ortam snapshot'ını veya bir snapshot'ı güncel ortamla karşılaştırır |
 | `wise-skill-hub project detect [dizin] [--json]` | Proje etiketlerini, eşleşen profilleri ve yerel `.wise/profile.json`'ı tespit eder |
-| `wise-skill-hub project apply <profil> [dizin] [--apply] [--json]` | Hub profilinden `.wise/profile.json` yazar (varsayılan önizleme; `--apply` yedekleyerek yazar) |
+| `wise-skill-hub project apply <profil> [dizin] [--apply] [--install] [--locked] [--json]` | Hub profilinden `.wise/profile.json` yazar (varsayılan önizleme; `--apply` yedekleyerek yazar; `--install` profil setup'larını da kurar; `--locked` tam lock eşleşmesi ister) |
 | `wise-skill-hub project report [dizin] [--json]` | Proje etiketleri, yerel profil, hub profili (eksik referanslarla) ve önerilen setup'ları raporlar |
 
 ### Özel güncelleme kontrolleri
@@ -528,12 +528,12 @@ wise-skill-hub env compare <dosya> [<dosya2>] [--json]
 
 ```bash
 wise-skill-hub project detect [dizin] [--json]   # etiketler + eşleşen profiller + yerel .wise/profile.json
-wise-skill-hub project apply <profil> [dizin] [--apply] [--json]
+wise-skill-hub project apply <profil> [dizin] [--apply] [--install] [--locked] [--json]
 wise-skill-hub project report [dizin] [--json]   # yerel profil + hub profili + öneriler
 ```
 
 - **`project detect [dizin] [--json]`** `{ project, detectedTags, matches, localProfile }` döner (salt-okunur).
-- **`project apply <profil> [dizin] [--apply] [--json]`** hub profilinden kopyalanan `{ version: 1, profile, tags, setups, skills, agents, mcp }` içeriğini `<dizin>/.wise/profile.json` olarak yazar. Varsayılan önizlemedir; `--apply` farklı mevcut dosyayı `~/wise-skill-hub-backup-<tarih>/projects/<hash>/profile.json` altına yedekler, symlink `.wise` veya profil yollarını reddeder ve `{ project, profile, file, applied, backup, data }` döner.
+- **`project apply <profil> [dizin] [--apply] [--install] [--locked] [--json]`** hub profilinden kopyalanan `{ version: 1, profile, tags, setups, skills, agents, mcp }` içeriğini `<dizin>/.wise/profile.json` olarak yazar. Varsayılan önizlemedir; `--apply` farklı mevcut dosyayı `~/wise-skill-hub-backup-<tarih>/projects/<hash>/profile.json` altına yedekler, symlink `.wise` veya profil yollarını reddeder ve `{ project, profile, file, applied, backup, data }` döner. `--install` ile profilin `setups` listesi normal setup-install akışıyla planlanır/kurulur (önizleme hiçbir şey yazmaz; `--apply` ayarları/agent/MCP'yi yazar, yedekler, lockfile girdilerini işler, sonunda bir kez sync yapar). `--locked` profil setup'larının tamamı için birleşik lock kontrolünü profil/setup yazımından önce uygular; eksik setup yazımdan önce başarısız olur. JSON çıktısına `install: { applied, locked, setups: [{ name, source, actions, result }], missing, failed?, syncCode? }` eklenir; action'lar sanitize edilir (açılmış env/header değeri yok). Profil değişmemiş olsa bile `--install` verildiyse setup kurulumu yine çalışır.
 - **`project report [dizin] [--json]`** `{ project, detectedTags, localProfile, profileStatus: "none"|"invalid"|"not-found"|"ok", hubProfile, matches, recommendedSetups }` döner; `hubProfile` hub profilini ve eksik setup/skill/agent/MCP referanslarını içerir. Symlink veya düzenli olmayan `.wise/profile.json` dosyaları geçersiz sayılır ve hiç okunmaz.
 
 ## Proje profilleri (`profile`)

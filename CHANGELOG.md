@@ -2,6 +2,14 @@
 
 All notable changes to `wise-skill-hub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-21
+
+### Added
+
+- **`project apply --install`:** applies a hub profile's `.wise/profile.json` and installs its `setups` through the shared setup-install engine (preview by default; `--apply` writes profile, applies setup plans with normal backups/lockfile entries, and runs one final sync; unchanged profiles still install setups when `--install` is set). Missing profile setups fail before any write; missing non-setup references are reported via `install.missing`/warnings.
+- **`project apply --install --locked`:** runs one aggregate `hub.lock.json` verification across all profile setup actions before any profile/setup write (exit 1 with lock failure details), and re-verifies `outdated` after apply.
+- JSON `install` block (`{ applied, locked, setups: [{ name, source, actions, result }], missing, failed?, syncCode? }`) with sanitized actions that never include expanded MCP env/header values or config bodies; `env`/`syncImpl` injection for isolated tests; design spec `docs/specs/2026-12-21-project-install-design.md`; tests total 300.
+
 ## [1.5.0] - 2026-12-21
 
 ### Added

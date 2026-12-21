@@ -138,7 +138,7 @@ Usage:
   wise-skill-hub env snapshot [--json] [--out <file>]  Capture AI harness environment snapshot (secret-free)
   wise-skill-hub env compare <file> [<file2>] [--json]  Compare environment snapshots (or one snapshot to current)
   wise-skill-hub project detect [dir] [--json]  Detect project tags, matching profiles, and local .wise profile
-  wise-skill-hub project apply <profile> [dir] [--apply] [--json]  Write .wise/profile.json (preview; --apply writes)
+  wise-skill-hub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]  Write .wise/profile.json; --install also installs profile setups (preview by default)
   wise-skill-hub project report [dir] [--json]  Report project tags, local profile, hub profile, and recommendations
 
 Note: registry is read-only by default; setting WISE_SKILL_HUB_REGISTRY_TOKEN enables authenticated setup/profile publishing.`;
@@ -195,7 +195,7 @@ Kullanım:
   wise-skill-hub env snapshot [--json] [--out <dosya>]  AI harness ortam snapshot'ı alır (secret içermez)
   wise-skill-hub env compare <dosya> [<dosya2>] [--json]  Ortam snapshot'larını (veya bir snapshot'ı güncel ortamla) karşılaştırır
   wise-skill-hub project detect [dizin] [--json]  Proje etiketlerini, eşleşen profilleri ve yerel .wise profilini tespit eder
-  wise-skill-hub project apply <profil> [dizin] [--apply] [--json]  .wise/profile.json yazar (varsayılan önizleme)
+  wise-skill-hub project apply <profil> [dizin] [--apply] [--install] [--locked] [--json]  .wise/profile.json yazar; --install profil setup'larını da kurar (varsayılan önizleme)
   wise-skill-hub project report [dizin] [--json]  Proje etiketleri, yerel profil, hub profili ve önerileri raporlar
 
 Not: registry varsayılan olarak salt-okunurdur; WISE_SKILL_HUB_REGISTRY_TOKEN ayarlanırsa token'lı setup/profil yayınlama açılır.`;
@@ -517,13 +517,15 @@ async function main(argv = []) {
         }
         if (sub === 'apply') {
           if (!rest[1]) {
-            usage('wise-skill-hub project apply <profile> [dir] [--apply] [--json]');
+            usage('wise-skill-hub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]');
             return 1;
           }
           return await projectMod.cmdProjectApply({
             profileName: rest[1],
             projectDir: rest[2] || '.',
             apply: !!flags.apply,
+            install: !!flags.install,
+            locked: !!flags.locked,
             resolved,
             json: !!flags.json,
           });

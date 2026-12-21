@@ -655,6 +655,8 @@ module.exports = {
   loadSetupPlan,
   buildInstallPlan,
   applyInstallPlan,
+  lockVerificationActions,
+  actionDetail,
   cmdSetupShow,
   cmdSetupInstall,
 };

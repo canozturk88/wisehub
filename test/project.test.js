@@ -4,9 +4,10 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { spawnSync } = require('node:child_process');
 const {
   resolveConfig, readProjectProfile, validateProjectProfile,
-  cmdProjectDetect, cmdProjectApply, cmdProjectReport,
+  cmdProjectDetect, cmdProjectApply, cmdProjectReport, buildLock,
 } = require('../wise-skill-hub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-proj-')); }
@@ -162,4 +163,154 @@ test('project report: hub profili/eksik referanslar, önerilen setup, bozuk yere
   const badReport = JSON.parse(badLogs.join('\n'));
   assert.equal(badReport.profileStatus, 'invalid');
   assert.equal(badReport.hubProfile, null);
+});
+
+test('project apply --install: preview yazmaz; apply profil + setup kurar; secret sızdırmaz; idempotent', () => {
+  const { resolved, project, home, hub } = mkWorld();
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  writeJson(path.join(hub, 'mcp', 'pgbot.json'), {
+    command: 'npx', args: ['-y', 'pkg'], env: { API_TOKEN: '${API_TOKEN}' },
+  });
+  writeJson(path.join(hub, 'setups', 'web.json'), {
+    name: 'web', description: 'Web setup', recommendedBy: 'ali', tags: ['node', 'react'],
+    skills: ['alpha'], agents: ['reviewer'], mcp: ['pgbot'],
+  });
+  const env = { API_TOKEN: 'TOP_SECRET_INSTALL_VALUE' };
+  const profileFile = path.join(project, '.wise', 'profile.json');
+  const agentFile = path.join(home, '.claude', 'agents', 'reviewer.md');
+
+  const previewLogs = [];
+  assert.equal(cmdProjectApply({
+    profileName: 'frontend', projectDir: project, install: true, env,
+    resolved, json: true, log: (...a) => previewLogs.push(a.join(' ')), errorLog: () => {},
+  }), 0);
+  const preview = JSON.parse(previewLogs.join('\n'));
+  assert.equal(preview.applied, false);
+  assert.equal(preview.install.applied, false);
+  assert.equal(preview.install.locked, false);
+  assert.equal(preview.install.setups.length, 1);
+  assert.equal(preview.install.setups[0].name, 'web');
+  assert.equal(preview.install.setups[0].source, 'hub');
+  assert.ok(preview.install.setups[0].actions.some(a => a.kind === 'harness-agent-write' && a.harness === 'claude'));
+  assert.ok(preview.install.setups[0].actions.some(a => a.kind === 'harness-mcp-add' && a.harness === 'claude'));
+  assert.equal(preview.install.setups[0].result, null);
+  assert.ok(!previewLogs.join('\n').includes('TOP_SECRET_INSTALL_VALUE'));
+  assert.ok(!fs.existsSync(profileFile));
+  assert.ok(!fs.existsSync(agentFile));
+
+  const humanPreview = [];
+  assert.equal(cmdProjectApply({
+    profileName: 'frontend', projectDir: project, install: true, env,
+    resolved, log: (...a) => humanPreview.push(a.join(' ')), errorLog: () => {},
+  }), 0);
+  assert.ok(humanPreview.join('\n').includes('Preview'));
+  assert.ok(humanPreview.join('\n').includes('web'));
+  assert.ok(!fs.existsSync(profileFile));
+
+  let syncCalls = 0;
+  const applyLogs = [];
+  assert.equal(cmdProjectApply({
+    profileName: 'frontend', projectDir: project, apply: true, install: true, env,
+    resolved, json: true, log: (...a) => applyLogs.push(a.join(' ')), errorLog: () => {},
+    backupDir: path.join(home, 'bk'), syncImpl: () => { syncCalls++; return 0; },
+  }), 0);
+  const applied = JSON.parse(applyLogs.join('\n'));
+  assert.equal(applied.applied, true);
+  assert.equal(applied.install.applied, true);
+  assert.equal(applied.install.failed, 0);
+  assert.equal(applied.install.syncCode, 0);
+  assert.equal(syncCalls, 1);
+  assert.equal(applied.install.setups[0].result.failed.length, 0);
+  assert.ok(applied.install.setups[0].result.done.some(a => a.kind === 'harness-mcp-add'));
+  assert.ok(!applyLogs.join('\n').includes('TOP_SECRET_INSTALL_VALUE'), 'JSON action config/secret sızdırmaz');
+  assert.ok(readProjectProfile({ projectDir: project }).valid);
+  assert.ok(fs.existsSync(agentFile));
+  const claudeCfg = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'));
+  assert.ok(claudeCfg.mcpServers.pgbot);
+  assert.equal(claudeCfg.mcpServers.pgbot.env.API_TOKEN, 'TOP_SECRET_INSTALL_VALUE');
+
+  // İkinci kez: profil değişmedi, setup action'ları identical; yine de başarılı.
+  const againLogs = [];
+  assert.equal(cmdProjectApply({
+    profileName: 'frontend', projectDir: project, apply: true, install: true, env,
+    resolved, json: true, log: (...a) => againLogs.push(a.join(' ')), errorLog: () => {},
+    backupDir: path.join(home, 'bk'), syncImpl: () => 0,
+  }), 0);
+  const again = JSON.parse(againLogs.join('\n'));
+  assert.equal(again.applied, false);
+  assert.equal(again.install.failed, 0);
+  assert.ok(again.install.setups[0].actions.every(a => String(a.kind).includes('identical') || String(a.kind).includes('skip') || String(a.kind).includes('unsupported')));
+});
+
+test('project apply --install --locked: eksik lock yazmaz; eşleşen lock çalışır; eksik setup reddedilir', () => {
+  const { resolved, project, home, hub } = mkWorld();
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  const env = { API_TOKEN: 'x' };
+  const profileFile = path.join(project, '.wise', 'profile.json');
+  const errs = [];
+  assert.equal(cmdProjectApply({
+    profileName: 'frontend', projectDir: project, apply: true, install: true, locked: true, env,
+    resolved, json: true, log: () => {}, errorLog: (...a) => errs.push(a.join(' ')),
+    backupDir: path.join(home, 'bk'), syncImpl: () => 0,
+  }), 1);
+  assert.ok(errs.join('\n').includes('Lock') || errs.join('\n').includes('lock'));
+  assert.ok(!fs.existsSync(profileFile));
+  assert.ok(!fs.existsSync(path.join(home, '.claude', 'agents', 'reviewer.md')));
+
+  writeJson(path.join(hub, 'hub.lock.json'), buildLock({ resolved }));
+  const okLogs = [];
+  assert.equal(cmdProjectApply({
+    profileName: 'frontend', projectDir: project, apply: true, install: true, locked: true, env,
+    resolved, json: true, log: (...a) => okLogs.push(a.join(' ')), errorLog: () => {},
+    backupDir: path.join(home, 'bk'), syncImpl: () => 0,
+  }), 0);
+  const ok = JSON.parse(okLogs.join('\n'));
+  assert.equal(ok.install.locked, true);
+  assert.equal(ok.install.failed, 0);
+  assert.ok(fs.existsSync(profileFile));
+
+  // Profil setup'ı katalogda yoksa hiçbir şey yazılmaz.
+  writeJson(path.join(hub, 'profiles', 'broken-setup.json'), {
+    version: 1, name: 'broken-setup', description: 'Broken setup ref', tags: ['react'],
+    setups: ['ghost'], skills: [], agents: [], mcp: [],
+  });
+  const project2 = path.join(home, 'project-broken');
+  fs.mkdirSync(project2, { recursive: true });
+  const errs2 = [];
+  assert.equal(cmdProjectApply({
+    profileName: 'broken-setup', projectDir: project2, apply: true, install: true, env,
+    resolved, json: true, log: () => {}, errorLog: (...a) => errs2.push(a.join(' ')),
+    backupDir: path.join(home, 'bk'), syncImpl: () => 0,
+  }), 1);
+  assert.ok(errs2.join('\n').includes('ghost'));
+  assert.ok(!fs.existsSync(path.join(project2, '.wise', 'profile.json')));
+});
+
+test('CLI project apply --install: preview yazmaz; --apply --install profil + setup kurar', () => {
+  const { project, home, hub } = mkWorld();
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  writeJson(path.join(hub, 'setups', 'web.json'), {
+    name: 'web', description: 'Web setup', recommendedBy: 'ali', tags: ['node', 'react'],
+    skills: ['alpha'], agents: ['reviewer'], mcp: ['pgbot'],
+  });
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const bin = path.join(__dirname, '..', 'wise-skill-hub.js');
+  const run = (...args) => spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8', env, cwd: path.join(__dirname, '..') });
+  const preview = run('project', 'apply', 'frontend', project, '--install', '--json');
+  assert.equal(preview.status, 0, preview.stderr);
+  const pj = JSON.parse(preview.stdout);
+  assert.equal(pj.applied, false);
+  assert.equal(pj.install.setups[0].name, 'web');
+  assert.ok(!fs.existsSync(path.join(project, '.wise', 'profile.json')));
+  assert.ok(!fs.existsSync(path.join(home, '.claude', 'agents', 'reviewer.md')));
+
+  const applied = run('project', 'apply', 'frontend', project, '--apply', '--install', '--json');
+  assert.equal(applied.status, 0, applied.stderr);
+  const aj = JSON.parse(applied.stdout);
+  assert.equal(aj.applied, true);
+  assert.equal(aj.install.applied, true);
+  assert.equal(aj.install.failed, 0);
+  assert.ok(fs.existsSync(path.join(project, '.wise', 'profile.json')));
+  assert.ok(fs.existsSync(path.join(home, '.claude', 'agents', 'reviewer.md')));
+  assert.ok(fs.existsSync(path.join(home, '.claude', 'skills', 'alpha')), 'sync skill linkini oluşturdu');
 });

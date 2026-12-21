@@ -129,6 +129,7 @@ test('safety: preview ve salt-okunur komutlar tüm HOME ağacını bayt-bayt kor
     ['snapshot', 'restore', snapId, '--json'],
     ['profile', 'create', 'newprof', project, '--json'],
     ['project', 'apply', 'frontend', project, '--json'],
+    ['project', 'apply', 'frontend', project, '--install', '--json'],
     ['lock', '--json'],
     ['hooks', 'install', 'guard', '--json'],
   ];
