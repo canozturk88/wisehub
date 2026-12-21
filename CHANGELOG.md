@@ -2,6 +2,14 @@
 
 All notable changes to `wise-skill-hub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-21
+
+### Added
+
+- **Lock enforcement (`setup install --locked`):** requires a valid `hub.lock.json` and simulates the resulting hub (planned setup skill copies/overwrites use their source fingerprint and version) against the lock. Emits `lock-missing`, `lock-invalid`, or `lock-mismatch` (`unlocked` / `missing` / `changed`) actions, marks `plan.lockedBlocked`, exits 1 in preview and `--apply`, refuses all writes (including direct `applyInstallPlan`) and skips sync, while a matching source skill can restore drifted hub content to its locked version. Locked applies re-verify `outdated` afterward.
+- **Upstream outdated (`outdated --upstream`):** opt-in network check that queries `.skill-lock.json` source entries for locked hub skills (GitHub commits via `checkUpstream`, excluding `sourceType: "setup"`) and configured `updates` tools (npm via `checkUpdate`), adds `upstream: { skills, tools, summary, outdated }` to JSON output, prints an upstream section, and exits 1 on local drift, upstream outdated, or upstream errors. Default `outdated` remains offline and network-free.
+- Versioned helper exports: `readSkillVersionFromDir`, `fingerprintSkillDir`, `diffLockSkills`, `collectUpstreamOutdated`; CLI help and docs updated; design spec `docs/specs/2026-12-21-lock-enforcement-design.md`; tests total 297.
+
 ## [1.4.0] - 2026-12-21
 
 ### Added

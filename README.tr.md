@@ -17,7 +17,7 @@ _[English](README.md) · Türkçe_
 - **Güvenlik taraması** — `security scan` hub içeriğindeki riskli desenleri statik olarak işaretler (yıkıcı komutlar, prompt enjeksiyonu, sabit kodlanmış secret'lar, veri sızdırma, şüpheli URL'ler ve daha fazlası); eşleşen secret değerlerini asla yazdırmaz.
 - **Yerel anlık görüntüler** — `snapshot create/list/show/diff/verify/restore` hub içeriğini manifest + içerik kopyası olarak hub deposunun dışında saklar, snapshot'ı güncel hub ile karşılaştırır, SHA-256 bütünlüğünü doğrular ve varsayılan önizleme + yedek güvenliğiyle geri yükler.
 - **Bağımlılık bildirimleri ve sürüm kontrolü** — isteğe bağlı `skills/<ad>/deps.json` skill, agent, MCP, komut ve env adı bağımlılıklarını bildirir; `deps list`, `deps check` ve `deps tree` başvuruları, döngüleri, PATH komutlarını ve env adlarını denetler (değerler asla yazdırılmaz), `version` ise CLI'nın `hub.json` `minCliVersion` ile uyumunu kontrol eder.
-- **Skill sürümleme, aralıklar ve hub lock** — skill'ler SKILL.md frontmatter'ında `version: X.Y.Z` bildirebilir; `deps.json` `skillRanges` semver kısıtlarını uygular (`^`, `~`, `>=`, `<=`, `>`, `<`, tam sürüm, boşlukla AND), `lock [--apply]` deterministik `hub.lock.json` (sürümler + içerik hash'leri) yazar ve `outdated` sapmayı raporlar.
+- **Skill sürümleme, aralıklar ve hub lock** — skill'ler SKILL.md frontmatter'ında `version: X.Y.Z` bildirebilir; `deps.json` `skillRanges` semver kısıtlarını uygular (`^`, `~`, `>=`, `<=`, `>`, `<`, tam sürüm, boşlukla AND), `lock [--apply]` deterministik `hub.lock.json` (sürümler + içerik hash'leri) yazar, `outdated` sapmayı raporlar, `outdated --upstream` isteğe bağlı GitHub/npm kontrolü ekler ve `setup install --locked` lock ile eşleşmeyecek değişiklikleri reddeder.
 - **Proje profilleri** — `profile list/show/match/create` `profiles/<ad>.json` içinde yeniden kullanılabilir proje arketipleri tanımlar, projenin algılanan etiketleriyle eşleştirir ve projeden yeni profil yakalar (varsayılan önizleme). Proje bazlı komutlar (`project detect/apply/report`) `.wise/profile.json` okur/yazar.
 - **Skill değerlendirmesi** — `eval` hub skill'lerini deterministik ve çevrimdışı bir rubrikle puanlar (metadata, yapı, dokümantasyon, güvenlik, netlik; 0–100 skor ve A–F notu; isteğe bağlı `--min-score` eşiği) ve `--model` ile isteğe bağlı model incelemesini destekler (OpenAI uyumlu endpoint: `WISE_SKILL_HUB_EVAL_ENDPOINT`).
 - **Ortam snapshot'ları** — `env snapshot` harness'ların, aktif skill/agent/MCP adlarının ve hub envanterinin secret içermeyen snapshot'ını alır; `env compare` snapshot'ları veya bir snapshot'ı güncel makineyle karşılaştırır.
@@ -34,7 +34,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.4.0`.
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.5.0`.
 
 > Aşağıdaki örnekler kısa biçim olan `wise-skill-hub <komut>` kullanır. CLI PATH'te değilse `wise-skill-hub` yerine `npx -y github:canozturk88/wise-skill-hub` yazın.
 
@@ -82,7 +82,7 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 | `wise-skill-hub hub pull [--no-sync]` | Şirket hub'ında `git pull --ff-only` ve ardından senkron |
 | `wise-skill-hub setup list [--refresh] [--source ad]` | Hub ve tanımlı kaynaklardaki setup'ları listeler (`--refresh` kaynakları git ile günceller) |
 | `wise-skill-hub setup show <ad>` | Setup içeriği ve kurulum planı önizlemesi (salt-okunur, çevrimdışı) |
-| `wise-skill-hub setup install <ad> [--apply]` | Setup kurar (varsayılan: önizleme; `--apply` yedek, lockfile ve senkronla yazar) |
+| `wise-skill-hub setup install <ad> [--apply] [--locked]` | Setup kurar (varsayılan: önizleme; `--apply` yedek, lockfile ve senkronla yazar; `--locked` tam `hub.lock.json` eşleşmesi ister) |
 | `wise-skill-hub setup publish <dosya>` | Setup dosyasını doğrular ve hub'a `setups/<ad>.json` olarak yayınlar |
 | `wise-skill-hub scan [dizin] [--json]` | Proje dizinini tarar ve teknolojiye göre setup önerir (salt-okunur, çevrimdışı) |
 | `wise-skill-hub site [--out dizin]` | Hub içeriğinden tek dosyalık statik HTML web kataloğu üretir |
@@ -99,7 +99,7 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 | `wise-skill-hub registry index [--json]` | Makine-okunur registry kataloğunu yazdırır (salt-okunur) |
 | `wise-skill-hub registry serve [--port <port>]` | Katalog portalını, `/dashboard`'ı ve registry API'sini `127.0.0.1` üzerinde sunar (varsayılan port 4180; `WISE_SKILL_HUB_REGISTRY_TOKEN` ile token'lı yayınlama) |
 | `wise-skill-hub lock [--apply] [--json]` | Skill sürümleri + içerik hash'leriyle `hub.lock.json` oluşturur/günceller (varsayılan önizleme; `--apply` yazar) |
-| `wise-skill-hub outdated [--json]` | Güncel hub skill'lerini `hub.lock.json` ile karşılaştırır (sapmada çıkış 1) |
+| `wise-skill-hub outdated [--upstream] [--json]` | Güncel hub skill'lerini `hub.lock.json` ile karşılaştırır (sapmada çıkış 1); `--upstream` isteğe bağlı GitHub skill ve npm araç kontrolü ekler |
 | `wise-skill-hub env snapshot [--json] [--out <dosya>]` | Secret içermeyen AI harness ortam snapshot'ı alır (isteğe bağlı dosyaya yazar) |
 | `wise-skill-hub env compare <dosya> [<dosya2>] [--json]` | İki ortam snapshot'ını veya bir snapshot'ı güncel ortamla karşılaştırır |
 | `wise-skill-hub project detect [dizin] [--json]` | Proje etiketlerini, eşleşen profilleri ve yerel `.wise/profile.json`'ı tespit eder |
@@ -212,6 +212,7 @@ wise-skill-hub setup list --source <ad>        # tek kaynağa filtre
 wise-skill-hub setup show postgres             # içerik + kurulum önizlemesi
 wise-skill-hub setup install postgres          # yalnız önizleme — hiçbir şey yazılmaz
 wise-skill-hub setup install postgres --apply  # uygula: skill/agent/MCP yaz, yedekle, lockfile, senkron
+wise-skill-hub setup install postgres --locked --apply  # yalnız sonuç hub hub.lock.json ile eşleşiyorsa uygula
 wise-skill-hub setup publish ./postgres.json   # hub'a setups/postgres.json olarak yayınla
 ```
 
@@ -222,6 +223,7 @@ wise-skill-hub setup publish ./postgres.json   # hub'a setups/postgres.json olar
 - **Hatalar:** `${VAR}` ortam değişkeni eksik MCP tanımı yazılmaz (`env-missing`, çıkış 1); bozuk harness MCP config'i (JSON veya TOML) asla ezilmez (`mcp-config-invalid`, çıkış 1); eksik/geçersiz öğeler raporlanır (`item-missing` / `item-invalid`).
 - **Codex MCP (TOML):** `codex` için `~/.codex/config.toml` içine `[mcp_servers.<ad>]` tabloları yazılır (stdio: `command`, `args`, `env`; HTTP: `url`, `http_headers`). İlgisiz ayarlar ve yorumlar korunur; inline/dotted `mcp_servers` tanımları ve bozuk TOML yeniden yazılmak yerine reddedilir (`mcp-config-invalid`); farklı config'ler güncellemeden önce yedeklenir.
 - **Lockfile:** setup'tan hub'a kopyalanan veya üzerine yazılan skill'ler `.skill-lock.json` içinde `source: "setup:<ad>"` ve `sourceType: "setup"` ile kaydedilir. `check` bu girdileri upstream kontrolünde atlar.
+- **`--locked`:** geçerli `hub.lock.json` ister ve planlanan setup skill kopyalama/üzerine yazmaları dahil sonuç hub'ı lock'a karşı simüle eder. Eksik/geçersiz lock veya `lock-mismatch` (`unlocked` eklenen, `missing` silinen, `changed` sürüm/hash) durumunda başarısızlık action'ları basılır, hiçbir şey yazılmaz (önizleme ve `--apply` çıkış `1`), sync çalışmaz. Lock içeriğiyle birebir eşleşen kaynak skill, sapmış hub skill'ini lock içeriğine geri getirebilir; diğer her şey lock ile tam eşleşmelidir. Locked apply sonrası `outdated` sapması tekrar doğrulanır.
 
 ### Kaynaklar (`setupSources`)
 
@@ -506,11 +508,11 @@ wise-skill-hub version [--json]                # CLI sürümü + hub minCliVersi
 
 ```bash
 wise-skill-hub lock [--apply] [--json]   # önizleme; --apply hub.lock.json yazar
-wise-skill-hub outdated [--json]         # hub skill'lerini hub.lock.json ile karşılaştırır
+wise-skill-hub outdated [--upstream] [--json]  # lock sapması; --upstream ağ üzerinden GitHub/npm kontrolü ekler
 ```
 
 - **`lock [--apply] [--json]`** `{ version: 1, generatedAt, skills: { <ad>: { version, sha256 } } }` belgesi üretir; `version` `SKILL.md` frontmatter'ından gelir (yoksa/geçersizse `null`), `sha256` skill klasöründeki düzenli gizli olmayan dosyaların deterministik parmak izidir. Varsayılan **önizlemedir** (hiçbir şey yazılmaz); `--apply` `<hubRoot>/hub.lock.json` yazar ve symlink/düzenli olmayan hedefleri reddeder. JSON sonucu: `{ file: "hub.lock.json", applied, lock }`.
-- **`outdated [--json]`** güncel hub'ı `hub.lock.json` ile karşılaştırır: `{ lockFile, locked, error, added, removed, changed: [{ skill, lockedVersion, currentVersion, lockedSha256, currentSha256 }], outdated, summary }`. Sapmada (veya geçerli lockfile yoksa) çıkış `1`, eşleşmede `0`.
+- **`outdated [--json]`** güncel hub'ı `hub.lock.json` ile karşılaştırır: `{ lockFile, locked, error, added, removed, changed: [{ skill, lockedVersion, currentVersion, lockedSha256, currentSha256 }], outdated, summary }`. Sapmada (veya geçerli lockfile yoksa) çıkış `1`, eşleşmede `0`. `--upstream` (isteğe bağlı ağ) ayrıca `.skill-lock.json` içindeki kilitli hub skill'lerinin kaynaklarını (`sourceType: "setup"` hariç) GitHub'a, yapılandırılmış `updates` araçlarını npm'e karşı kontrol eder; `upstream: { skills, tools, summary: { skillsChecked, skillsOutdated, skillErrors, toolsChecked, toolsOutdated, toolErrors, errors }, outdated }` ekler, upstream bölümü yazdırır ve yerel sapma, upstream güncellik veya upstream hatalarında çıkış `1` olur. `--upstream` olmadan ağ erişimi yapılmaz.
 
 ## Ortam snapshot'ları (`env`)
 

@@ -117,7 +117,7 @@ Usage:
   wise-skill-hub hub pull [--no-sync]    Update the company hub with git pull (+ sync)
   wise-skill-hub setup list [--refresh] [--source <name>]  List setups (--refresh updates sources via git)
   wise-skill-hub setup show <name>       Setup content + install plan (read-only preview)
-  wise-skill-hub setup install <name> [--apply]  Install setup (default preview; --apply writes)
+  wise-skill-hub setup install <name> [--apply] [--locked]  Install setup (default preview; --apply writes; --locked requires exact hub.lock.json match)
   wise-skill-hub setup publish <file>    Publish a setup file to the hub (setups/<name>.json)
   wise-skill-hub scan [dir] [--json]     Scan the project and recommend setups by technology
   wise-skill-hub site [--out <dir>]      Generate a static web catalog from hub content (default: ./wise-skill-hub-site)
@@ -134,7 +134,7 @@ Usage:
   wise-skill-hub registry index [--json]  Print the machine-readable registry catalog (read-only)
   wise-skill-hub registry serve [--port <port>]  Serve the catalog portal + registry API on localhost (default port 4180)
   wise-skill-hub lock [--apply] [--json]  Create/update hub.lock.json (skill versions + hashes; preview by default)
-  wise-skill-hub outdated [--json]       Compare hub skills against hub.lock.json
+  wise-skill-hub outdated [--upstream] [--json]  Compare hub skills against hub.lock.json (--upstream: network GitHub/npm check)
   wise-skill-hub env snapshot [--json] [--out <file>]  Capture AI harness environment snapshot (secret-free)
   wise-skill-hub env compare <file> [<file2>] [--json]  Compare environment snapshots (or one snapshot to current)
   wise-skill-hub project detect [dir] [--json]  Detect project tags, matching profiles, and local .wise profile
@@ -174,7 +174,7 @@ Kullanım:
   wise-skill-hub hub pull [--no-sync]    Şirket hub'ını git pull ile güncelle (+ senkron)
   wise-skill-hub setup list [--refresh] [--source <ad>]  Setup'ları listele (--refresh kaynakları git ile günceller)
   wise-skill-hub setup show <ad>         Setup içeriği + kurulum planı (salt-önizleme)
-  wise-skill-hub setup install <ad> [--apply]  Setup kur (varsayılan önizleme; --apply yazar)
+  wise-skill-hub setup install <ad> [--apply] [--locked]  Setup kur (varsayılan önizleme; --apply yazar; --locked tam hub.lock.json eşleşmesi ister)
   wise-skill-hub setup publish <dosya>   Setup dosyasını hub'a yayınla (setups/<ad>.json)
   wise-skill-hub scan [dizin] [--json]   Projeyi tara, teknolojilere göre setup öner
   wise-skill-hub site [--out <dizin>]     Hub içeriğinden statik web kataloğu üret (default: ./wise-skill-hub-site)
@@ -191,7 +191,7 @@ Kullanım:
   wise-skill-hub registry index [--json]  Makine-okunur registry kataloğunu yazdırır (salt-okunur)
   wise-skill-hub registry serve [--port <port>]  Katalog portalını + registry API'sini localhost'ta açar (varsayılan port 4180)
   wise-skill-hub lock [--apply] [--json]  hub.lock.json oluşturur/günceller (skill sürümleri + hash'ler; varsayılan önizleme)
-  wise-skill-hub outdated [--json]       Hub skill'lerini hub.lock.json ile karşılaştırır
+  wise-skill-hub outdated [--upstream] [--json]  Hub skill'lerini hub.lock.json ile karşılaştırır (--upstream: ağ üzerinden GitHub/npm kontrolü)
   wise-skill-hub env snapshot [--json] [--out <dosya>]  AI harness ortam snapshot'ı alır (secret içermez)
   wise-skill-hub env compare <dosya> [<dosya2>] [--json]  Ortam snapshot'larını (veya bir snapshot'ı güncel ortamla) karşılaştırır
   wise-skill-hub project detect [dizin] [--json]  Proje etiketlerini, eşleşen profilleri ve yerel .wise profilini tespit eder
@@ -301,10 +301,12 @@ async function main(argv = []) {
         }
         if (sub === 'install') {
           if (!rest[1]) {
-            usage('wise-skill-hub setup install <ad> [--apply]');
+            usage('wise-skill-hub setup install <ad> [--apply] [--locked]');
             return 1;
           }
-          return await setupInstall.cmdSetupInstall({ name: rest[1], apply: !!flags.apply, resolved });
+          return await setupInstall.cmdSetupInstall({
+            name: rest[1], apply: !!flags.apply, locked: !!flags.locked, resolved,
+          });
         }
         if (sub === 'publish') {
           if (!rest[1]) {
@@ -487,7 +489,7 @@ async function main(argv = []) {
       case 'lock':
         return await versioningMod.cmdLock({ resolved, apply: !!flags.apply, json: !!flags.json });
       case 'outdated':
-        return await versioningMod.cmdOutdated({ resolved, json: !!flags.json });
+        return await versioningMod.cmdOutdated({ resolved, json: !!flags.json, upstream: !!flags.upstream });
       case 'env': {
         const sub = rest[0];
         if (sub === 'snapshot') {
@@ -708,7 +710,11 @@ module.exports = {
   isValidRange: versioningMod.isValidRange,
   satisfiesRange: versioningMod.satisfiesRange,
   readSkillVersion: versioningMod.readSkillVersion,
+  readSkillVersionFromDir: versioningMod.readSkillVersionFromDir,
   skillFingerprint: versioningMod.skillFingerprint,
+  fingerprintSkillDir: versioningMod.fingerprintSkillDir,
+  diffLockSkills: versioningMod.diffLockSkills,
+  collectUpstreamOutdated: versioningMod.collectUpstreamOutdated,
   buildLock: versioningMod.buildLock,
   readHubLock: versioningMod.readHubLock,
   computeOutdated: versioningMod.computeOutdated,

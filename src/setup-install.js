@@ -11,9 +11,13 @@ const { loadCatalog, findCatalogEntry } = require('./setups.js');
 const { validateAgentFile, agentFileForHarness, sameText } = require('./agents.js');
 const { stripMcpDef, expandMcpEnv, mergeMcpServer, readMcpConfig } = require('./mcp.js');
 const { readTomlMcpConfig, mergeTomlMcpServer, toTomlMcpServer } = require('./toml.js');
+const {
+  readHubLock, buildLock, computeOutdated, diffLockSkills, fingerprintSkillDir, readSkillVersionFromDir,
+} = require('./versioning.js');
 const { t } = require('./messages.js');
 
-const FAILURE_KINDS = new Set(['item-missing', 'item-invalid', 'env-missing', 'mcp-config-invalid']);
+const LOCK_FAILURE_KINDS = new Set(['lock-missing', 'lock-invalid', 'lock-mismatch']);
+const FAILURE_KINDS = new Set(['item-missing', 'item-invalid', 'env-missing', 'mcp-config-invalid', ...LOCK_FAILURE_KINDS]);
 
 function langOf(resolved) {
   return (resolved && resolved.config && resolved.config.lang) || 'en';
@@ -46,7 +50,41 @@ function selectItemFile(entry, sourceFile, hubFile) {
   return { missing: true };
 }
 
-function buildInstallPlan({ entry, resolved, env = process.env } = {}) {
+function lockVerificationActions({ resolved, actions }) {
+  const read = readHubLock({ resolved });
+  if (!read.exists) return [{ kind: 'lock-missing', name: 'hub.lock.json' }];
+  if (read.error || !read.lock) {
+    return [{ kind: 'lock-invalid', name: 'hub.lock.json', error: read.error || 'invalid-lock' }];
+  }
+  const current = buildLock({ resolved });
+  const simulated = { ...current.skills };
+  for (const a of actions) {
+    if (!a || (a.kind !== 'hub-skill-copy' && a.kind !== 'hub-skill-overwrite')) continue;
+    let sha256 = null;
+    let version = null;
+    try {
+      sha256 = fingerprintSkillDir(a.fromDir);
+      version = readSkillVersionFromDir(a.fromDir);
+    } catch {
+      sha256 = null;
+      version = null;
+    }
+    simulated[a.name] = { version, sha256 };
+  }
+  const diff = diffLockSkills(simulated, read.lock.skills);
+  const out = [];
+  for (const name of diff.added) out.push({ kind: 'lock-mismatch', name, reason: 'unlocked' });
+  for (const name of diff.removed) out.push({ kind: 'lock-mismatch', name, reason: 'missing' });
+  for (const ch of diff.changed) {
+    out.push({
+      kind: 'lock-mismatch', name: ch.skill, reason: 'changed',
+      lockedVersion: ch.lockedVersion, currentVersion: ch.currentVersion,
+    });
+  }
+  return out;
+}
+
+function buildInstallPlan({ entry, resolved, env = process.env, locked = false } = {}) {
   const setup = entry.setup;
   const paths = resolved.paths;
   const config = resolved.config || {};
@@ -281,18 +319,26 @@ function buildInstallPlan({ entry, resolved, env = process.env } = {}) {
     }
   }
 
+  if (locked) {
+    const lockActions = lockVerificationActions({ resolved, actions });
+    if (lockActions.length > 0) {
+      actions.push(...lockActions);
+      return { setupName: setup.name, source: entry.source, actions, locked: true, lockedBlocked: true };
+    }
+    return { setupName: setup.name, source: entry.source, actions, locked: true, lockedBlocked: false };
+  }
   return { setupName: setup.name, source: entry.source, actions };
 }
 
-function resolvePlanContext({ input, resolved, env }) {
+function resolvePlanContext({ input, resolved, env, locked = false }) {
   const { setups, warnings } = loadCatalog({ config: resolved.config, paths: resolved.paths });
   const entry = findCatalogEntry(setups, input);
   if (!entry) return { entry: null, warnings, plan: null };
-  return { entry, warnings, plan: buildInstallPlan({ entry, resolved, env }) };
+  return { entry, warnings, plan: buildInstallPlan({ entry, resolved, env, locked }) };
 }
 
-function loadSetupPlan({ input, resolved = resolveConfig(), env = process.env } = {}) {
-  const ctx = resolvePlanContext({ input, resolved, env });
+function loadSetupPlan({ input, resolved = resolveConfig(), env = process.env, locked = false } = {}) {
+  const ctx = resolvePlanContext({ input, resolved, env, locked });
   if (!ctx.entry) return { ok: false, error: 'not-found' };
   return { ok: true, plan: ctx.plan };
 }
@@ -308,6 +354,9 @@ function actionDetail(a) {
   if (a.kind === 'item-invalid') return a.message ? `: ${a.message}` : '';
   if (a.kind === 'env-missing') return Array.isArray(a.vars) && a.vars.length ? `: ${a.vars.join(', ')}` : '';
   if (a.kind === 'mcp-config-invalid') return a.error ? `: ${a.error}` : '';
+  if (a.kind === 'lock-missing') return ' (hub.lock.json missing; run wise-skill-hub lock --apply)';
+  if (a.kind === 'lock-invalid') return a.error ? `: ${a.error}` : '';
+  if (a.kind === 'lock-mismatch') return a.reason ? `: ${a.reason}` : '';
   return '';
 }
 
@@ -370,6 +419,17 @@ function applyInstallPlan(plan, { resolved, now = new Date(), log = () => {} } =
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.cpSync(src, dest, { recursive: true });
   };
+  const lockFailures = actions.filter((a) => a && LOCK_FAILURE_KINDS.has(a.kind));
+  if ((plan && plan.lockedBlocked) || lockFailures.length > 0) {
+    for (const a of lockFailures) emit('✗', a, actionDetail(a));
+    const failures = actions.filter((a) => a && FAILURE_KINDS.has(a.kind));
+    return {
+      done: [],
+      failed: failures.length ? failures : lockFailures,
+      skipped: [],
+      lockedBlocked: true,
+    };
+  }
 
   for (const a of actions) {
     if (!a || typeof a.kind !== 'string') {
@@ -551,11 +611,11 @@ function cmdSetupShow({ name, resolved = resolveConfig(), env = process.env, log
 }
 
 function cmdSetupInstall({
-  name, apply = false, resolved = resolveConfig(), env = process.env,
+  name, apply = false, locked = false, resolved = resolveConfig(), env = process.env,
   log = console.log, err = console.error, syncImpl,
 } = {}) {
   const lang = langOf(resolved);
-  const ctx = resolvePlanContext({ input: name, resolved, env });
+  const ctx = resolvePlanContext({ input: name, resolved, env, locked });
   logWarnings(ctx.warnings, lang, log);
   if (!ctx.entry) {
     err(t(lang, 'setup.notFound', { name }));
@@ -570,12 +630,23 @@ function cmdSetupInstall({
       log,
     });
   }
+  if (plan.lockedBlocked) {
+    log(t(lang, 'setup.lockedBlocked'));
+    return 1;
+  }
   if (!apply) {
     log(t(lang, 'setup.previewHint', { name }));
     return 0;
   }
   const res = applyInstallPlan(plan, { resolved, log });
   const syncCode = syncImpl ? syncImpl(resolved) : cmdSync({ resolved, log });
+  if (locked) {
+    const drift = computeOutdated({ resolved });
+    if (!drift.locked || drift.outdated) {
+      err(t(lang, 'setup.lockedDrift'));
+      return 1;
+    }
+  }
   return (res.failed.length || syncCode) ? 1 : 0;
 }
 

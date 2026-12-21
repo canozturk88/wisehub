@@ -17,7 +17,7 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 - **Security scan** — `security scan` statically flags risky patterns in hub content (destructive commands, prompt injection, hardcoded secrets, data exfiltration, suspicious URLs, and more) without ever printing matched secrets.
 - **Local snapshots** — `snapshot create/list/show/diff/verify/restore` saves hub content as a manifest + content copy outside the hub repository, diffs a snapshot against the current hub, verifies SHA-256 integrity, and restores with preview-by-default and backup safety.
 - **Dependency declarations & version check** — optional `skills/<name>/deps.json` declares skill, agent, MCP, command, and env-name dependencies; `deps list`, `deps check`, and `deps tree` validate references, cycles, PATH commands, and env names (values are never printed), while `version` checks CLI compatibility with `hub.json` `minCliVersion`.
-- **Skill versioning, ranges & hub lock** — skills may declare `version: X.Y.Z` in SKILL.md frontmatter; `deps.json` `skillRanges` enforces semver constraints (`^`, `~`, `>=`, `<=`, `>`, `<`, exact, space-separated AND), `lock [--apply]` writes a deterministic `hub.lock.json` (versions + content hashes), and `outdated` reports drift.
+- **Skill versioning, ranges & hub lock** — skills may declare `version: X.Y.Z` in SKILL.md frontmatter; `deps.json` `skillRanges` enforces semver constraints (`^`, `~`, `>=`, `<=`, `>`, `<`, exact, space-separated AND), `lock [--apply]` writes a deterministic `hub.lock.json` (versions + content hashes), `outdated` reports drift, `outdated --upstream` adds opt-in GitHub/npm checks, and `setup install --locked` refuses changes that would not match the lock.
 - **Project profiles** — `profile list/show/match/create` define reusable project archetypes in `profiles/<name>.json`, match them against a project's detected tags, and capture new profiles from a project (preview by default). Project-scoped commands (`project detect/apply/report`) read and write `.wise/profile.json`.
 - **Skill evaluation** — `eval` scores hub skills with a deterministic offline rubric (metadata, structure, documentation, safety, clarity; 0–100 score and A–F grade; optional `--min-score` gate) and supports opt-in model review via `--model` (OpenAI-compatible endpoint from `WISE_SKILL_HUB_EVAL_ENDPOINT`).
 - **Environment snapshots** — `env snapshot` captures a secret-free snapshot of harnesses, active skills/agents/MCP names, and hub inventory; `env compare` diffs snapshots or compares one to the current machine.
@@ -34,7 +34,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.4.0`.
+Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.5.0`.
 
 > Examples below use the short form `wise-skill-hub <command>`. If the CLI is not on your PATH, replace `wise-skill-hub` with `npx -y github:canozturk88/wise-skill-hub`.
 
@@ -82,7 +82,7 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub hub pull [--no-sync]` | `git pull --ff-only` in the company hub followed by sync |
 | `wise-skill-hub setup list [--refresh] [--source name]` | List setups in the hub and configured sources (`--refresh` updates sources via git) |
 | `wise-skill-hub setup show <name>` | Setup content and installation plan preview (read-only, offline) |
-| `wise-skill-hub setup install <name> [--apply]` | Install a setup (default: preview; `--apply` writes with backup, lockfile, and sync) |
+| `wise-skill-hub setup install <name> [--apply] [--locked]` | Install a setup (default: preview; `--apply` writes with backup, lockfile, and sync; `--locked` requires exact `hub.lock.json` match) |
 | `wise-skill-hub setup publish <file>` | Validate a setup file and publish it to the hub as `setups/<name>.json` |
 | `wise-skill-hub scan [dir] [--json]` | Scan a project directory and recommend setups by technology (read-only, offline) |
 | `wise-skill-hub site [--out dir]` | Generate a single-file static HTML web catalog from hub content |
@@ -99,7 +99,7 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub registry index [--json]` | Print the machine-readable registry catalog (read-only) |
 | `wise-skill-hub registry serve [--port <port>]` | Serve the catalog portal, `/dashboard`, and registry API on `127.0.0.1` (default port 4180; token-gated publishing when `WISE_SKILL_HUB_REGISTRY_TOKEN` is set) |
 | `wise-skill-hub lock [--apply] [--json]` | Create/update `hub.lock.json` with skill versions and content hashes (default preview; `--apply` writes) |
-| `wise-skill-hub outdated [--json]` | Compare current hub skills against `hub.lock.json` (exit 1 on drift) |
+| `wise-skill-hub outdated [--upstream] [--json]` | Compare current hub skills against `hub.lock.json` (exit 1 on drift); `--upstream` adds opt-in GitHub skill and npm tool checks |
 | `wise-skill-hub env snapshot [--json] [--out <file>]` | Capture a secret-free AI harness environment snapshot (optionally write to a file) |
 | `wise-skill-hub env compare <file> [<file2>] [--json]` | Diff two environment snapshots, or one snapshot against the current environment |
 | `wise-skill-hub project detect [dir] [--json]` | Detect project tags, matching profiles, and the local `.wise/profile.json` |
@@ -212,6 +212,7 @@ wise-skill-hub setup list --source <name>      # filter to one source
 wise-skill-hub setup show postgres             # content + install preview
 wise-skill-hub setup install postgres          # preview only — nothing is written
 wise-skill-hub setup install postgres --apply  # apply: write skill/agent/MCP, backup, lockfile, sync
+wise-skill-hub setup install postgres --locked --apply  # apply only if resulting hub matches hub.lock.json
 wise-skill-hub setup publish ./postgres.json   # publish to hub as setups/postgres.json
 ```
 
@@ -222,6 +223,7 @@ wise-skill-hub setup publish ./postgres.json   # publish to hub as setups/postgr
 - **Errors:** an MCP definition with a missing `${VAR}` environment variable is not written (`env-missing`, exit 1); a corrupt harness MCP config (JSON or TOML) is never overwritten (`mcp-config-invalid`, exit 1); missing or invalid items are reported (`item-missing` / `item-invalid`).
 - **Codex MCP (TOML):** `codex` receives `[mcp_servers.<name>]` tables in `~/.codex/config.toml` (stdio: `command`, `args`, `env`; HTTP: `url`, `http_headers`). Unrelated config and comments are preserved; inline/dotted `mcp_servers` definitions and malformed TOML are refused (`mcp-config-invalid`) instead of rewritten; differing configs are backed up before update.
 - **Lockfile:** skills copied into or overwritten in the hub from a setup are recorded in `.skill-lock.json` with `source: "setup:<name>"` and `sourceType: "setup"`. `check` skips these entries for upstream checks.
+- **`--locked`:** requires a valid `hub.lock.json` and simulates the resulting hub (including planned setup skill copies/overwrites) against the lock. Any missing/invalid lock or `lock-mismatch` (`unlocked` added, `missing` removed, `changed` version/hash) prints failure actions, refuses all writes (preview and `--apply` exit `1`), and does not run sync. A matching source skill may restore a drifted hub skill back to its locked content; anything else must match the lock exactly. After a locked apply, `outdated` drift is re-verified.
 
 ### Sources (`setupSources`)
 
@@ -506,11 +508,11 @@ wise-skill-hub version [--json]                # CLI version + hub minCliVersion
 
 ```bash
 wise-skill-hub lock [--apply] [--json]   # preview; --apply writes hub.lock.json
-wise-skill-hub outdated [--json]         # compare hub skills with hub.lock.json
+wise-skill-hub outdated [--upstream] [--json]  # drift vs lock; --upstream adds network GitHub/npm checks
 ```
 
 - **`lock [--apply] [--json]`** builds `{ version: 1, generatedAt, skills: { <name>: { version, sha256 } } }` where `version` comes from `SKILL.md` frontmatter (`null` when absent/invalid) and `sha256` is a deterministic fingerprint over the skill folder's regular non-hidden files. The default is **preview** (nothing written); `--apply` writes `<hubRoot>/hub.lock.json` and refuses symlink or non-regular targets. JSON result: `{ file: "hub.lock.json", applied, lock }`.
-- **`outdated [--json]`** compares the current hub against `hub.lock.json` and reports `{ lockFile, locked, error, added, removed, changed: [{ skill, lockedVersion, currentVersion, lockedSha256, currentSha256 }], outdated, summary }`. Exit `1` on drift (or when no valid lockfile exists), `0` when everything matches.
+- **`outdated [--json]`** compares the current hub against `hub.lock.json` and reports `{ lockFile, locked, error, added, removed, changed: [{ skill, lockedVersion, currentVersion, lockedSha256, currentSha256 }], outdated, summary }`. Exit `1` on drift (or when no valid lockfile exists), `0` when everything matches. With `--upstream` (opt-in network) it also checks `.skill-lock.json` entries for locked hub skills (skipping `sourceType: "setup"` entries) against GitHub and configured `updates` tools against npm, adds `upstream: { skills, tools, summary: { skillsChecked, skillsOutdated, skillErrors, toolsChecked, toolsOutdated, toolErrors, errors }, outdated }`, prints an upstream section, and exits `1` on local drift, upstream outdated, or upstream errors. Without `--upstream`, no network access occurs.
 
 ## Environment snapshots (`env`)
 

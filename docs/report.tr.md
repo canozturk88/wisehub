@@ -69,7 +69,7 @@ Setup, skill + agent + MCP sunucularından oluşan adlandırılmış bir tavsiye
 }
 ```
 
-Komutlar: `setup list [--refresh] [--source]`, `setup show`, `setup install [--apply]`, `setup publish`.
+Komutlar: `setup list [--refresh] [--source]`, `setup show`, `setup install [--apply] [--locked]`, `setup publish`.
 
 - **Varsayılan önizleme:** `setup install` `--apply` olmadan hiçbir şey yazmaz.
 - **Skill kurulumu:** eksik öğeler hub'a kopyalanır; aynı içerikli öğeler atlanır; farklı hub öğeleri yedeklenip üzerine yazılır; korunan isimlere ve yerel symlink'lere dokunulmaz.
@@ -77,6 +77,7 @@ Komutlar: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - **MCP kurulumu:** JSON yapılandırmaları (`~/.claude.json`, `~/.cursor/mcp.json`) diğer tüm anahtarlar korunarak birleştirilir; Codex MCP sunucuları `~/.codex/config.toml` içine `[mcp_servers.<ad>]` tabloları olarak birleştirilir (stdio: `command`/`args`/`env`; HTTP: `url`/`http_headers`) ve ilgisiz tablolar ile yorumlar korunur. Metadata ayıklanır; `${VAR}` ortam yer tutucuları genişletilir, eksik değişken o yazımı iptal eder (`env-missing`). Bozuk harness config'leri ve güvensiz inline/dotted Codex tanımları asla ezilmez (`mcp-config-invalid`).
 - **Kaynaklar:** `setupSources` ile ek Git depoları tanımlanabilir; yalnız `setup list --refresh` ağa çıkar, diğer her şey önbellekten çevrimdışı çalışır.
 - **Köken ve lockfile:** setup'tan kopyalanan öğeler `.skill-lock.json` içine `sourceType: "setup"` ile kaydedilir; güncelleme kontrolleri bu girdileri atlar.
+- **Lock zorlaması (`--locked`):** geçerli `hub.lock.json` ister ve planlanan `hub-skill-copy`/`hub-skill-overwrite` kaynak parmak izleri/sürümleri dahil sonuç hub'ı kilitli skill'lere karşı simüle eder. Hatalar `lock-missing`, `lock-invalid` veya `lock-mismatch` (`unlocked` eklenen / `missing` silinen / `changed` sürüm veya hash) action'ları üretir, `plan.lockedBlocked` işaretler, önizleme ve `--apply` çıkışını 1 yapar, tüm yazımları (applyInstallPlan dahil) reddeder ve sync'i atlar; lock içeriğiyle eşleşen kaynak skill sapmayı kilitli içeriğe geri getirebilir. Eşleşen lock hub-dışı setup yazımlarına izin verir; locked apply sonrası `outdated` tekrar doğrulanır.
 - **Yedekler:** tüm üzerine yazmalar `~/wise-skill-hub-backup-<tarih>/` altına yedeklenir.
 
 ### 6. Proje tarama
@@ -140,7 +141,7 @@ Komutlar: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - **Env gizliliği:** ortam değişkenleri yalnız adıyla kontrol edilir ve raporlanır; env değerleri insan çıktısında veya JSON'da asla yazdırılmaz.
 - `version [--json]`, `package.json` CLI sürümünü `hub.json` `minCliVersion` ile katı `X.Y.Z` semver kullanarak karşılaştırır (aralık yok); JSON sözleşmesi `{ name, version, node, hub: { minCliVersion, compatible } }`. Eksik/`null` `minCliVersion` uyumludur; bozuk veya daha yeni gereksinimler `compatible: false` ve çıkış 1 üretir; string `minCliVersion` değerleri olduğu gibi korunur, string olmayan ham değerler JSON ile string'e çevrilir.
 - **Skill sürümleri + aralıklar:** SKILL.md frontmatter'ında isteğe bağlı `version: X.Y.Z`; `deps.json` `skillRanges` (aynı zamanda `skills` içinde listelenen) skill'leri semver aralıklarına eşler (`^`, `~`, `>=`, `<=`, `>`, `<`, tam sürüm, `*`, boşlukla AND). `deps check` `deps.version-unsatisfied` (`error`) ve `deps.missing-version` (`warn`) ekler; `deps tree` varsa birleşik `skillRanges` içerir.
-- **`lock [--apply] [--json]`** `{ version: 1, generatedAt, skills: { <ad>: { version, sha256 } } }` üretir (gizli olmayan düzenli skill dosyaları üzerinden parmak izi); varsayılan önizleme, `--apply` `<hubRoot>/hub.lock.json` yazar (symlink/düzenli olmayan hedefleri reddeder). **`outdated [--json]`** güncel hub'ı `hub.lock.json` ile karşılaştırır; `added`, `removed`, `changed` (sürüm/hash) raporlar; sapmada veya lock yoksa çıkış 1.
+- **`lock [--apply] [--json]`** `{ version: 1, generatedAt, skills: { <ad>: { version, sha256 } } }` üretir (gizli olmayan düzenli skill dosyaları üzerinden parmak izi); varsayılan önizleme, `--apply` `<hubRoot>/hub.lock.json` yazar (symlink/düzenli olmayan hedefleri reddeder). **`outdated [--json]`** güncel hub'ı `hub.lock.json` ile karşılaştırır; `added`, `removed`, `changed` (sürüm/hash) raporlar; sapmada veya lock yoksa çıkış 1. **`outdated --upstream`** isteğe bağlı ağ kontrolü ekler: kilitli hub skill'lerinin `.skill-lock.json` girdileri (`sourceType: "setup"` hariç) GitHub (`checkUpstream`) ve yapılandırılmış `updates` araçları `checkUpdate` (npm) ile sorgulanır; sonuç `upstream: { skills, tools, summary: { skillsChecked, skillsOutdated, skillErrors, toolsChecked, toolsOutdated, toolErrors, errors }, outdated }` alanını kazanır ve yerel sapma, upstream güncellik veya upstream hatalarında çıkış 1 olur. Varsayılan `outdated` çevrimdışı kalır; `fetch`/`npm` çağırmaz.
 - Tüm `deps` ve `version` komutları salt-okunur ve çevrimdışıdır: hiçbir şey kurulmaz veya çalıştırılmaz (`lock --apply` tek yazma işlemidir ve açıktır).
 
 ### 14. Proje profilleri (`profile`)
@@ -243,16 +244,16 @@ wise-skill-hub/
 ## Dağıtım ve kullanım
 
 - Doğrudan GitHub üzerinden dağıtılır; npm yayını gerekmez: `npx -y github:canozturk88/wise-skill-hub <komut>`.
-- Sürüm sabitleme: `github:canozturk88/wise-skill-hub#v1.4.0`.
+- Sürüm sabitleme: `github:canozturk88/wise-skill-hub#v1.5.0`.
 - Lisans: MIT. Paket metadata'sı (`repository`, `homepage`, `bugs`, `files`, `keywords`) ileride npm yayını istenirse hazırdır. Sürüm geçmişi için `CHANGELOG.md`'ye bakın.
 
 ## Kalite ve mevcut durum
 
-- **292 test geçiyor** (`node --test`, FS-guard güvenlik test paketi dahil): config çözümleme, harness tespiti (`hooks` yetenek metadata'sı dahil), senkron planlama, setup kurulumu (JSON + Codex TOML MCP merge), MCP birleştirme, yönetilen hook'lar (şema doğrulama, önizleme/uygulama, yedekler, birebir kayıt güncelleme/kaldırma, durum takibi, symlink/bozuk config reddi), tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular ve CLI sözleşmesi), yerel hub snapshot'ları (manifest bütünlüğü, path traversal, diff/verify, önizleme + yedekli restore, symlink sertleştirmesi), bağımlılık bildirimleri, semver `skillRanges` kısıtları, sürüm uyumluluğu (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`, proje profilleri (`profile list/show/match/create`) ve proje bazlı `.wise/profile.json` (`project detect/apply/report`), statik skill değerlendirmesi (`eval` + isteğe bağlı model incelemesi), ortam snapshot'ları (`env snapshot/compare`), registry index/API/dashboard + token'lı yayınlama (`registry`), site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
+- **297 test geçiyor** (`node --test`, FS-guard güvenlik test paketi dahil): config çözümleme, harness tespiti (`hooks` yetenek metadata'sı dahil), senkron planlama, setup kurulumu (JSON + Codex TOML MCP merge, `--locked` simülasyonu/engelleme/geri getirme), MCP birleştirme, yönetilen hook'lar (şema doğrulama, önizleme/uygulama, yedekler, birebir kayıt güncelleme/kaldırma, durum takibi, symlink/bozuk config reddi), tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular ve CLI sözleşmesi), yerel hub snapshot'ları (manifest bütünlüğü, path traversal, diff/verify, önizleme + yedekli restore, symlink sertleştirmesi), bağımlılık bildirimleri, semver `skillRanges` kısıtları, sürüm uyumluluğu (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`/`outdated --upstream` GitHub+npm kontrolleri, proje profilleri (`profile list/show/match/create`) ve proje bazlı `.wise/profile.json` (`project detect/apply/report`), statik skill değerlendirmesi (`eval` + isteğe bağlı model incelemesi), ortam snapshot'ları (`env snapshot/compare`), registry index/API/dashboard + token'lı yayınlama (`registry`), site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
 - **CI:** `.github/workflows/ci.yml` `npm test` komutunu Ubuntu, Windows ve macOS üzerinde Node 22, 24 ve 26 ile çalıştırır (9 hücreli matris); `engines.node` `>=22` gerektirir (Node 18 ve 20 kullanım ömrünü tamamladı).
 - **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu) ve tam kalite katmanı: statik `doctor` sağlık kontrolü, MCP sağlığı (`mcp list|doctor|test`), `harnesses --json` (`hooks` yetenek metadata'sı ile), statik güvenlik taraması (`security scan`), yerel hub snapshot'ları (`snapshot`), bağımlılık bildirimleri + sürüm kontrolü (`deps`, `version`), proje profilleri (`profile`), statik skill değerlendirmesi (`eval`) ve registry (`registry index|serve`) (dashboard + isteğe bağlı token'lı yayınlama).
 - **İleri seviye eklentiler:** skill frontmatter sürümleri + semver `skillRanges`, deterministik `hub.lock.json` + `outdated`, secret içermeyen ortam snapshot'ları (`env snapshot|compare`), proje bazlı `.wise/profile.json` (`project detect|apply|report`) ve isteğe bağlı OpenAI uyumlu model incelemesi (`eval --model`).
-- **Sürüm:** `1.4.0` (`CHANGELOG.md`).
+- **Sürüm:** `1.5.0` (`CHANGELOG.md`).
 
 ## Bilinen sınırlar
 
@@ -267,7 +268,7 @@ wise-skill-hub/
 - Registry yayınlama isteğe bağlıdır ve tek paylaşılan bearer token (`WISE_SKILL_HUB_REGISTRY_TOKEN`) ile korunur; kullanıcı hesapları, roller veya sunucu taraflı onay kuyruğu yoktur — yayınlama yerel hub'a yazılır ve onay Git/GitHub PR'larında kalır.
 - Model incelemesi (`eval --model`) OpenAI uyumlu chat completions endpoint'ine isteğe bağlı ağ erişimidir; yol göstericidir ve deterministik statik rubriğin yerini almaz.
 - Ortam snapshot'ları dosya tabanlı JSON belgeleridir ve istek üzerine karşılaştırılır; uzak senkron veya otomatik zamanlama yoktur ve MCP config'leri yalnız sunucu adlarını verir.
-- `hub.lock.json` yalnız hub skill'lerini (sürümler + içerik hash'leri) kapsar; dış araçlar için paket yöneticisi lockfile'ı değildir.
+- `hub.lock.json` yalnız hub skill'lerini (sürümler + içerik hash'leri) kapsar; dış araçlar için paket yöneticisi lockfile'ı değildir. `outdated --upstream` yalnız `hub.lock.json` içinde de bulunan `.skill-lock.json` skill'lerini (GitHub API, auth token yok) ve yapılandırılmış `updates` araçlarını npm üzerinden kontrol eder; kaynak metadata'sı olmayan skill'ler atlanır.
 - Yönetilen hook yazımı `claude` (`~/.claude/settings.json`), `codex` (`~/.codex/hooks.json`) ve `cursor` (`~/.cursor/hooks.json`) için desteklenir; `opencode` plugin'leri, `pi` extension'ları ve `copilot` yalnız yetenek metadata'sıdır ve `hooks-unsupported` raporlar. Codex yeni hook'ların çalışması için `/hooks` incelemesi/güveni ister; hub sahiplik durumu `~/.wise-skill-hub/hooks-state.json` içinde tutulur ve kaldırma yalnız birebir üretilen kayıtlarla eşleşir.
 - `project apply` yalnız `.wise/profile.json` yazar; profilin setup/skill/agent/MCP'lerini otomatik kurmaz.
 
@@ -282,4 +283,5 @@ wise-skill-hub/
 - `docs/specs/2026-12-18-registry-design.md`: salt-okunur registry tasarımı.
 - `docs/specs/2026-12-18-advanced-extensions-design.md`: sürümleme/lock, ortam snapshot'ları, proje bazlı profiller, model incelemesi, registry yayınlama/dashboard ve hooks metadata tasarımı.
 - `docs/specs/2026-12-21-hooks-design.md`: yönetilen hook şeması, adaptörler, durum takibi ve güvenlik kuralları.
+- `docs/specs/2026-12-21-lock-enforcement-design.md`: `setup install --locked` simülasyon kuralları ve `outdated --upstream` ağ kontrolleri.
 - `docs/plans/`: M1, M2, M2.5, Skill Doctor, MCP Doctor, Security Scanner, Snapshot ve Dependency Management uygulama planları.

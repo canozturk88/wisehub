@@ -2,9 +2,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
+const { spawnSync } = require('node:child_process');
 const {
   buildInstallPlan, applyInstallPlan, loadSetupPlan, cmdSetupShow, cmdSetupInstall,
-  resolveConfig, resolveHarnesses, scanDir, parseTomlMcpServers,
+  resolveConfig, resolveHarnesses, scanDir, parseTomlMcpServers, buildLock, computeOutdated,
 } = require('../wise-skill-hub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-install-')); }
@@ -514,8 +515,7 @@ model = "gpt"
   assert.ok(!plan2.actions.some(a => (a.kind === 'harness-mcp-add' || a.kind === 'harness-mcp-update') && a.harness === 'codex'));
 });
 
-test('codex TOML MCP: env eksikse yazmaz, symlink atlanır, bozuk config dokunulmaz', () => {
-  const home1 = makeHome();
+test('codex TOML MCP: env eksikse yazmaz, symlink atlanır, bozuk config dokunulmaz', () => {  const home1 = makeHome();
   const r1 = hubFixture(home1);
   const p1 = loadSetupPlan({ input: 'postgres', resolved: r1, env: {} }).plan;
   assert.ok(p1.actions.some(a => a.kind === 'env-missing' && a.harness === 'codex' && a.name === 'pgbot' && a.vars.includes('DATABASE_URL')));
@@ -545,4 +545,144 @@ test('codex TOML MCP: env eksikse yazmaz, symlink atlanır, bozuk config dokunul
   const a3 = applyInstallPlan(p3, { resolved: r3 });
   assert.ok(a3.failed.some(a => a.kind === 'mcp-config-invalid' && a.harness === 'codex'));
   assert.equal(fs.readFileSync(broken, 'utf8'), '[mcp_servers.pgbot]\ncommand = npx\n');
+});
+
+test('setup install --locked: eksik/bozuk lock engeller, eşleşen lock ile preview/apply çalışır', () => {
+  const home = makeHome();
+  const r = hubFixture(home);
+  const env = { DATABASE_URL: 'postgres://x' };
+  const missing = loadSetupPlan({ input: 'postgres', resolved: r, env, locked: true });
+  assert.equal(missing.ok, true);
+  assert.equal(missing.plan.locked, true);
+  assert.equal(missing.plan.lockedBlocked, true);
+  assert.ok(missing.plan.actions.some(a => a.kind === 'lock-missing' && a.name === 'hub.lock.json'));
+  const appliedMissing = applyInstallPlan(missing.plan, { resolved: r });
+  assert.equal(appliedMissing.done.length, 0);
+  assert.ok(appliedMissing.failed.some(a => a.kind === 'lock-missing'));
+  assert.ok(!fs.existsSync(path.join(home, '.claude', 'agents', 'reviewer.md')));
+  assert.ok(!fs.existsSync(path.join(home, '.cursor', 'mcp.json')));
+  const codeMissing = cmdSetupInstall({
+    name: 'postgres', apply: true, locked: true, resolved: r, env,
+    log: () => {}, err: () => {}, syncImpl: () => 0,
+  });
+  assert.equal(codeMissing, 1);
+  assert.ok(!fs.existsSync(path.join(home, '.claude', 'agents', 'reviewer.md')));
+
+  // Bozuk lock da engeller.
+  const homeBroken = makeHome();
+  const rBroken = hubFixture(homeBroken);
+  writeJson(path.join(rBroken.paths.hubRoot, 'hub.lock.json'), { version: 1, skills: 'bad' });
+  const brokenPlan = loadSetupPlan({ input: 'postgres', resolved: rBroken, env, locked: true }).plan;
+  assert.equal(brokenPlan.lockedBlocked, true);
+  assert.ok(brokenPlan.actions.some(a => a.kind === 'lock-invalid'));
+
+  // Güncel lock: preview yazmaz, apply başarılı ve lock korunur.
+  writeJson(path.join(r.paths.hubRoot, 'hub.lock.json'), buildLock({ resolved: r }));
+  const previewPlan = loadSetupPlan({ input: 'postgres', resolved: r, env, locked: true }).plan;
+  assert.equal(previewPlan.lockedBlocked, false);
+  assert.ok(!previewPlan.actions.some(a => a.kind.startsWith('lock-')));
+  const previewLogs = [];
+  assert.equal(cmdSetupInstall({
+    name: 'postgres', locked: true, resolved: r, env,
+    log: (...a) => previewLogs.push(a.join(' ')), err: () => {},
+  }), 0);
+  assert.ok(!fs.existsSync(path.join(home, '.claude', 'agents', 'reviewer.md')));
+  const codeOk = cmdSetupInstall({
+    name: 'postgres', apply: true, locked: true, resolved: r, env,
+    log: () => {}, err: () => {}, syncImpl: () => 0,
+  });
+  assert.equal(codeOk, 0);
+  assert.ok(fs.existsSync(path.join(home, '.claude', 'agents', 'reviewer.md')));
+  assert.ok(fs.existsSync(path.join(home, '.codex', 'config.toml')));
+  assert.equal(computeOutdated({ resolved: r, now: new Date() }).outdated, false);
+});
+
+test('setup install --locked: hub drifti ve unlocked skill engellenir; eşleşen kaynak drifti geri getirir', () => {
+  const home = makeHome();
+  const r0 = hubFixture(home);
+  const env = { DATABASE_URL: 'postgres://x' };
+  writeJson(path.join(r0.paths.hubRoot, 'hub.lock.json'), buildLock({ resolved: r0 }));
+  const skillFile = path.join(r0.paths.hubRoot, 'skills', 'pgskill', 'SKILL.md');
+  fs.writeFileSync(skillFile, 'DRIFT\n');
+  const driftPlan = loadSetupPlan({ input: 'postgres', resolved: r0, env, locked: true }).plan;
+  assert.equal(driftPlan.lockedBlocked, true);
+  const mismatch = driftPlan.actions.find(a => a.kind === 'lock-mismatch' && a.name === 'pgskill');
+  assert.ok(mismatch);
+  assert.equal(mismatch.reason, 'changed');
+  const codeDrift = cmdSetupInstall({
+    name: 'postgres', apply: true, locked: true, resolved: r0, env,
+    log: () => {}, err: () => {}, syncImpl: () => 0,
+  });
+  assert.equal(codeDrift, 1);
+  assert.ok(!fs.existsSync(path.join(home, '.claude', 'agents', 'reviewer.md')), 'locked drift hiçbir şey yazmaz');
+  assert.equal(fs.readFileSync(skillFile, 'utf8'), 'DRIFT\n');
+
+  // Kaynak setup lock'taki içerikle birebir eşleşiyorsa drift geri getirilebilir.
+  const company = path.join(home, 'company');
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), {
+    version: 1,
+    hub: { root: company },
+    setupSources: [{ name: 'public', url: 'https://x/public.git' }],
+  });
+  const r = resolveConfig({ homeDir: home });
+  const src = path.join(r.paths.sourcesDir, 'public');
+  mkSkill(src, 'pgskill', 'PG-SKILL');
+  writeJson(path.join(src, 'setups', 'restore.json'), {
+    name: 'restore', description: 'Restore locked', recommendedBy: 'ali', tags: [],
+    skills: ['pgskill'], agents: [], mcp: [],
+  });
+  const restorePlan = loadSetupPlan({ input: 'public:restore', resolved: r, env, locked: true }).plan;
+  assert.equal(restorePlan.lockedBlocked, false);
+  assert.ok(restorePlan.actions.some(a => a.kind === 'hub-skill-overwrite' && a.name === 'pgskill'));
+  assert.equal(cmdSetupInstall({
+    name: 'public:restore', apply: true, locked: true, resolved: r, env,
+    log: () => {}, err: () => {}, syncImpl: () => 0,
+  }), 0);
+  assert.equal(fs.readFileSync(skillFile, 'utf8'), 'PG-SKILL');
+  assert.equal(computeOutdated({ resolved: r, now: new Date() }).outdated, false);
+
+  // Lock'ta olmayan yeni skill eklemek unlocked mismatch ile engellenir.
+  const home2 = makeHome();
+  const company2 = path.join(home2, 'company');
+  fs.mkdirSync(company2, { recursive: true });
+  const r2init = withConfig(home2, {
+    hub: { root: company2 },
+    setupSources: [{ name: 'public', url: 'https://x/public.git' }],
+  });
+  const src2 = path.join(r2init.paths.sourcesDir, 'public');
+  mkSkill(src2, 'expo-skill', 'EXPO');
+  writeJson(path.join(src2, 'setups', 'expo.json'), {
+    name: 'expo', description: 'Expo', recommendedBy: 'ali', tags: [],
+    skills: ['expo-skill'], agents: [], mcp: [],
+  });
+  writeJson(path.join(company2, 'hub.lock.json'), buildLock({ resolved: r2init }));
+  const r2 = resolveConfig({ homeDir: home2 });
+  const unlockedPlan = loadSetupPlan({ input: 'public:expo', resolved: r2, locked: true }).plan;
+  assert.equal(unlockedPlan.lockedBlocked, true);
+  assert.ok(unlockedPlan.actions.some(a => a.kind === 'lock-mismatch' && a.name === 'expo-skill' && a.reason === 'unlocked'));
+  assert.equal(cmdSetupInstall({
+    name: 'public:expo', apply: true, locked: true, resolved: r2,
+    log: () => {}, err: () => {}, syncImpl: () => 0,
+  }), 1);
+  assert.ok(!fs.existsSync(path.join(company2, 'skills', 'expo-skill')));
+});
+
+test('CLI setup install --locked: lock yokken exit 1 yazmaz; eşleşen lock ile preview/apply', () => {
+  const home = makeHome();
+  const r = hubFixture(home);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, DATABASE_URL: 'postgres://x' };
+  const bin = path.join(__dirname, '..', 'wise-skill-hub.js');
+  const run = (...args) => spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8', env, cwd: path.join(__dirname, '..') });
+  const blocked = run('setup', 'install', 'postgres', '--locked');
+  assert.equal(blocked.status, 1, blocked.stderr);
+  assert.ok(blocked.stdout.includes('lock-missing'));
+  assert.ok(!fs.existsSync(path.join(home, '.claude', 'agents', 'reviewer.md')));
+  writeJson(path.join(r.paths.hubRoot, 'hub.lock.json'), buildLock({ resolved: r }));
+  const preview = run('setup', 'install', 'postgres', '--locked');
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.ok(preview.stdout.includes('Preview'));
+  assert.ok(!fs.existsSync(path.join(home, '.claude', 'agents', 'reviewer.md')));
+  const applied = run('setup', 'install', 'postgres', '--locked', '--apply');
+  assert.equal(applied.status, 0, applied.stderr);
+  assert.ok(fs.existsSync(path.join(home, '.claude', 'agents', 'reviewer.md')));
 });

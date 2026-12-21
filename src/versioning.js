@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { resolveConfig, loadJsonFile } = require('./config.js');
 const { parseSemver, compareSemver, getVersionInfo } = require('./version.js');
 const { parseSkillFrontmatter } = require('./doctor.js');
+const { checkUpstream, checkUpdate } = require('./updates.js');
 const { t } = require('./messages.js');
 
 const HUB_LOCK_VERSION = 1;
@@ -98,8 +99,8 @@ function listSkillDirs(skillsDir) {
 }
 
 // SKILL.md frontmatter'ındaki geçerli `version` (X.Y.Z) değerini döndürür; yoksa/geçersizse null.
-function readSkillVersion(skillsDir, name) {
-  const file = path.join(skillsDir, name, 'SKILL.md');
+function readSkillVersionFromDir(skillDir) {
+  const file = path.join(skillDir, 'SKILL.md');
   const st = lstatOrNull(file);
   if (!st || st.isSymbolicLink() || !st.isFile() || st.size > MAX_SKILL_MD_BYTES) return null;
   let text;
@@ -114,13 +115,16 @@ function readSkillVersion(skillsDir, name) {
   return parseSemver(raw) ? raw : null;
 }
 
+function readSkillVersion(skillsDir, name) {
+  return readSkillVersionFromDir(path.join(skillsDir, name));
+}
+
 function sha256Hex(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
 // Skill klasöründeki düzenli dosyaların deterministik içerik parmak izi.
-function skillFingerprint(skillsDir, name) {
-  const root = path.join(skillsDir, name);
+function fingerprintSkillDir(root) {
   const files = [];
   const walk = (dir, relParts) => {
     let entries;
@@ -150,6 +154,10 @@ function skillFingerprint(skillsDir, name) {
   walk(root, []);
   files.sort((a, b) => compareStrings(a.rel, b.rel));
   return sha256Hex(Buffer.from(files.map((f) => `${f.rel}\0${f.hash}`).join('\n'), 'utf8'));
+}
+
+function skillFingerprint(skillsDir, name) {
+  return fingerprintSkillDir(path.join(skillsDir, name));
 }
 
 function buildLock({ resolved = resolveConfig(), now = new Date() } = {}) {
@@ -183,33 +191,39 @@ function readHubLock({ resolved }) {
   return { exists: true, lock, error: null };
 }
 
+function diffLockSkills(currentSkills, lockedSkills) {
+  const current = isPlainObject(currentSkills) ? currentSkills : {};
+  const locked = isPlainObject(lockedSkills) ? lockedSkills : {};
+  const currentNames = Object.keys(current).sort(compareStrings);
+  const lockedNames = Object.keys(locked).sort(compareStrings);
+  const added = currentNames.filter((n) => !Object.prototype.hasOwnProperty.call(locked, n));
+  const removed = lockedNames.filter((n) => !Object.prototype.hasOwnProperty.call(current, n));
+  const changed = [];
+  for (const name of currentNames) {
+    if (Object.prototype.hasOwnProperty.call(locked, name)) {
+      const lockedEntry = isPlainObject(locked[name]) ? locked[name] : {};
+      const cur = isPlainObject(current[name]) ? current[name] : {};
+      if (lockedEntry.sha256 !== cur.sha256 || (lockedEntry.version || null) !== (cur.version || null)) {
+        changed.push({
+          skill: name,
+          lockedVersion: lockedEntry.version || null,
+          currentVersion: cur.version || null,
+          lockedSha256: typeof lockedEntry.sha256 === 'string' ? lockedEntry.sha256 : null,
+          currentSha256: cur.sha256,
+        });
+      }
+    }
+  }
+  return { added, removed, changed };
+}
+
 function computeOutdated({ resolved, now = new Date() } = {}) {
   const read = readHubLock({ resolved });
   if (!read.exists || read.error || !read.lock) {
     return { lockFile: 'hub.lock.json', locked: false, error: read.error || 'missing', added: [], removed: [], changed: [], outdated: false, summary: { added: 0, removed: 0, changed: 0 } };
   }
   const current = buildLock({ resolved, now });
-  const lockedSkills = read.lock.skills;
-  const currentNames = Object.keys(current.skills).sort(compareStrings);
-  const lockedNames = Object.keys(lockedSkills).sort(compareStrings);
-  const added = currentNames.filter((n) => !Object.prototype.hasOwnProperty.call(lockedSkills, n));
-  const removed = lockedNames.filter((n) => !Object.prototype.hasOwnProperty.call(current.skills, n));
-  const changed = [];
-  for (const name of currentNames) {
-    if (Object.prototype.hasOwnProperty.call(lockedSkills, name)) {
-      const locked = isPlainObject(lockedSkills[name]) ? lockedSkills[name] : {};
-      const cur = current.skills[name];
-      if (locked.sha256 !== cur.sha256 || (locked.version || null) !== (cur.version || null)) {
-        changed.push({
-          skill: name,
-          lockedVersion: locked.version || null,
-          currentVersion: cur.version || null,
-          lockedSha256: typeof locked.sha256 === 'string' ? locked.sha256 : null,
-          currentSha256: cur.sha256,
-        });
-      }
-    }
-  }
+  const { added, removed, changed } = diffLockSkills(current.skills, read.lock.skills);
   const summary = { added: added.length, removed: removed.length, changed: changed.length };
   return {
     lockFile: 'hub.lock.json',
@@ -254,7 +268,63 @@ function cmdLock({ resolved = resolveConfig(), apply = false, json = false, log 
   return 0;
 }
 
-function cmdOutdated({ resolved = resolveConfig(), json = false, log = console.log, errorLog = console.error, now = new Date() } = {}) {
+async function collectUpstreamOutdated({ resolved, lock, fetchImpl = fetch, runImpl } = {}) {
+  const lockRead = loadJsonFile(resolved.paths.lockFile);
+  const legacySkills = lockRead.exists && !lockRead.error
+    && isPlainObject(lockRead.value) && isPlainObject(lockRead.value.skills)
+    ? lockRead.value.skills
+    : {};
+  const lockedNames = new Set(Object.keys(isPlainObject(lock && lock.skills) ? lock.skills : {}));
+  const skillEntries = {};
+  for (const [name, entry] of Object.entries(legacySkills)) {
+    if (!lockedNames.has(name)) continue;
+    if (!isPlainObject(entry) || entry.sourceType === 'setup') continue;
+    skillEntries[name] = entry;
+  }
+  const skills = await checkUpstream(skillEntries, fetchImpl);
+  const updates = resolved.config && isPlainObject(resolved.config.updates) ? resolved.config.updates : {};
+  const tools = [];
+  for (const [id, def] of Object.entries(updates)) {
+    tools.push(checkUpdate(id, def, { homeDir: resolved.paths.home, runImpl }));
+  }
+  const skillsOutdated = skills.filter((r) => r.outdated === true).length;
+  const skillErrors = skills.filter((r) => r.error).length;
+  const toolsOutdated = tools.filter((r) => r.outdated === true).length;
+  const toolErrors = tools.filter((r) => r.npmError).length;
+  return {
+    skills,
+    tools,
+    summary: {
+      skillsChecked: skills.length,
+      skillsOutdated,
+      skillErrors,
+      toolsChecked: tools.length,
+      toolsOutdated,
+      toolErrors,
+      errors: skillErrors + toolErrors,
+    },
+    outdated: skillsOutdated + toolsOutdated > 0,
+  };
+}
+
+function logOutdatedLocal(res, lang, log) {
+  if (!res.outdated) {
+    log(t(lang, 'outdated.upToDate'));
+    return;
+  }
+  log(t(lang, 'outdated.header', { added: res.summary.added, removed: res.summary.removed, changed: res.summary.changed }));
+  for (const name of res.added) log(t(lang, 'outdated.added', { skill: name }));
+  for (const name of res.removed) log(t(lang, 'outdated.removed', { skill: name }));
+  for (const c of res.changed) {
+    log(t(lang, 'outdated.changed', {
+      skill: c.skill,
+      lockedVersion: c.lockedVersion || '-',
+      currentVersion: c.currentVersion || '-',
+    }));
+  }
+}
+
+function cmdOutdatedLocal({ resolved = resolveConfig(), json = false, log = console.log, errorLog = console.error, now = new Date() } = {}) {
   const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
   const res = computeOutdated({ resolved, now });
   if (!res.locked) {
@@ -262,23 +332,60 @@ function cmdOutdated({ resolved = resolveConfig(), json = false, log = console.l
     else errorLog(t(lang, 'outdated.noLock'));
     return 1;
   }
+  if (json) log(JSON.stringify(res, null, 2));
+  else logOutdatedLocal(res, lang, log);
+  return res.outdated ? 1 : 0;
+}
+
+async function cmdOutdatedWithUpstream({
+  resolved = resolveConfig(), json = false, log = console.log, errorLog = console.error,
+  now = new Date(), fetchImpl = fetch, runImpl,
+} = {}) {
+  const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
+  const res = computeOutdated({ resolved, now });
+  if (!res.locked) {
+    if (json) log(JSON.stringify(res, null, 2));
+    else errorLog(t(lang, 'outdated.noLock'));
+    return 1;
+  }
+  const lockRead = readHubLock({ resolved });
+  res.upstream = await collectUpstreamOutdated({
+    resolved, lock: lockRead.lock, fetchImpl, runImpl,
+  });
+  const upstreamProblem = res.upstream.outdated || res.upstream.summary.errors > 0;
   if (json) {
     log(JSON.stringify(res, null, 2));
-  } else if (!res.outdated) {
-    log(t(lang, 'outdated.upToDate'));
   } else {
-    log(t(lang, 'outdated.header', { added: res.summary.added, removed: res.summary.removed, changed: res.summary.changed }));
-    for (const name of res.added) log(t(lang, 'outdated.added', { skill: name }));
-    for (const name of res.removed) log(t(lang, 'outdated.removed', { skill: name }));
-    for (const c of res.changed) {
-      log(t(lang, 'outdated.changed', {
-        skill: c.skill,
-        lockedVersion: c.lockedVersion || '-',
-        currentVersion: c.currentVersion || '-',
-      }));
+    logOutdatedLocal(res, lang, log);
+    log(t(lang, 'outdated.upstreamHeader'));
+    for (const r of res.upstream.skills) {
+      if (r.error) {
+        log(t(lang, 'outdated.upstreamSkillError', { skill: r.name, error: r.error }));
+      } else if (r.note) {
+        log(t(lang, 'outdated.upstreamSkillNote', { skill: r.name, note: r.note }));
+      } else if (r.outdated) {
+        log(t(lang, 'outdated.upstreamSkillOutdated', {
+          skill: r.name, source: r.source || '-', local: r.localUpdatedAt || '-', upstream: r.upstreamDate || '-',
+        }));
+      }
     }
+    for (const tool of res.upstream.tools) {
+      if (tool.outdated) {
+        log(t(lang, 'outdated.upstreamToolOutdated', {
+          id: tool.id, local: tool.local || '?', latest: tool.latest || '?',
+        }));
+      } else if (tool.npmError) {
+        log(t(lang, 'outdated.upstreamToolError', { id: tool.id, error: tool.npmError }));
+      }
+    }
+    log(t(lang, 'outdated.upstreamSummary', res.upstream.summary));
   }
-  return res.outdated ? 1 : 0;
+  return (res.outdated || upstreamProblem) ? 1 : 0;
+}
+
+function cmdOutdated(options = {}) {
+  if (options && options.upstream) return cmdOutdatedWithUpstream(options);
+  return cmdOutdatedLocal(options);
 }
 
 module.exports = {
@@ -287,10 +394,14 @@ module.exports = {
   isValidRange,
   satisfiesRange,
   readSkillVersion,
+  readSkillVersionFromDir,
   skillFingerprint,
+  fingerprintSkillDir,
   buildLock,
   readHubLock,
+  diffLockSkills,
   computeOutdated,
+  collectUpstreamOutdated,
   cmdLock,
   cmdOutdated,
 };

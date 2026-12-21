@@ -69,7 +69,7 @@ A "setup" is a named recommendation bundle of skills, agents, and MCP servers:
 }
 ```
 
-Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--apply]`, `setup publish`.
+Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--apply] [--locked]`, `setup publish`.
 
 - **Preview by default:** `setup install` never writes without `--apply`.
 - **Skill installation:** missing items are copied into the hub; identical items are skipped; differing hub items are backed up and overwritten; protected names and local symlinks are never touched.
@@ -77,6 +77,7 @@ Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - **MCP installation:** JSON configurations (`~/.claude.json`, `~/.cursor/mcp.json`) are merged while preserving all other keys; Codex MCP servers are merged as `[mcp_servers.<name>]` tables in `~/.codex/config.toml` (stdio: `command`/`args`/`env`; HTTP: `url`/`http_headers`) while preserving unrelated tables and comments. Metadata is stripped; `${VAR}` environment placeholders are expanded and missing variables abort that write (`env-missing`). Corrupt harness configs and unsafe inline/dotted Codex definitions are never overwritten (`mcp-config-invalid`).
 - **Sources:** additional Git repositories can be declared in `setupSources`; only `setup list --refresh` accesses the network, everything else works from a local cache offline.
 - **Provenance and lockfile:** items copied from a setup are recorded in `.skill-lock.json` with `sourceType: "setup"` so update checks skip them.
+- **Lock enforcement (`--locked`):** requires a valid `hub.lock.json` and simulates the resulting hub (planned `hub-skill-copy`/`hub-skill-overwrite` source fingerprints and versions included) against locked skills. Failures emit `lock-missing`, `lock-invalid`, or `lock-mismatch` (`unlocked` added / `missing` removed / `changed` version or hash), set `plan.lockedBlocked`, exit 1 in preview and `--apply`, refuse all writes (also in `applyInstallPlan`), and skip sync; a matching source skill may restore drift to locked content. Matching locks allow non-hub-skill setup writes; locked applies re-verify `outdated` afterward.
 - **Backups:** all overwrites go under `~/wise-skill-hub-backup-<date>/`.
 
 ### 6. Project scanning
@@ -140,7 +141,7 @@ Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - **Env privacy:** env variables are checked and reported by name only; env values are never printed in human output or JSON.
 - `version [--json]` compares the `package.json` CLI version with `hub.json` `minCliVersion` using strict `X.Y.Z` semver (no ranges); JSON contract `{ name, version, node, hub: { minCliVersion, compatible } }`. Missing/null `minCliVersion` is compatible; malformed or newer requirements set `compatible: false` and exit 1; string `minCliVersion` values are preserved as-is and non-string raw values are JSON-stringified.
 - **Skill versions + ranges:** optional `version: X.Y.Z` in SKILL.md frontmatter; `deps.json` `skillRanges` maps skills (also listed in `skills`) to semver ranges (`^`, `~`, `>=`, `<=`, `>`, `<`, exact, `*`, space-separated AND). `deps check` adds `deps.version-unsatisfied` (`error`) and `deps.missing-version` (`warn`); `deps tree` includes merged `skillRanges` when present.
-- **`lock [--apply] [--json]`** builds `{ version: 1, generatedAt, skills: { <name>: { version, sha256 } } }` (fingerprint over regular non-hidden skill files); preview by default, `--apply` writes `<hubRoot>/hub.lock.json` (refuses symlink/non-regular targets). **`outdated [--json]`** compares the current hub with `hub.lock.json` and reports `added`, `removed`, `changed` (versions/hashes), exiting 1 on drift or missing lock.
+- **`lock [--apply] [--json]`** builds `{ version: 1, generatedAt, skills: { <name>: { version, sha256 } } }` (fingerprint over regular non-hidden skill files); preview by default, `--apply` writes `<hubRoot>/hub.lock.json` (refuses symlink/non-regular targets). **`outdated [--json]`** compares the current hub with `hub.lock.json` and reports `added`, `removed`, `changed` (versions/hashes), exiting 1 on drift or missing lock. **`outdated --upstream`** adds opt-in network checks: `.skill-lock.json` entries for locked hub skills (excluding `sourceType: "setup"`) are queried through GitHub (`checkUpstream`) and configured `updates` tools through `checkUpdate` (npm); result gains `upstream: { skills, tools, summary: { skillsChecked, skillsOutdated, skillErrors, toolsChecked, toolsOutdated, toolErrors, errors }, outdated }` and exits 1 on local drift, upstream outdated, or upstream errors. Default `outdated` stays offline and never calls `fetch`/`npm`.
 - All `deps` and `version` commands are read-only and offline: nothing is installed or executed, and no files are written (`lock --apply` is the only write and is explicit).
 
 ### 14. Project profiles (`profile`)
@@ -243,16 +244,16 @@ wise-skill-hub/
 ## Distribution and usage
 
 - Distributed directly from GitHub; no npm publication required. Run `npx -y github:canozturk88/wise-skill-hub <command>`.
-- Version pinning: `github:canozturk88/wise-skill-hub#v1.4.0`.
+- Version pinning: `github:canozturk88/wise-skill-hub#v1.5.0`.
 - License: MIT. Package metadata (`repository`, `homepage`, `bugs`, `files`, `keywords`) is configured for a future npm release if desired. See `CHANGELOG.md` for release history.
 
 ## Quality and current state
 
-- **292 tests passing** (`node --test`, including the FS-guard safety suite), covering config resolution, harness detection (including `hooks` capability metadata), sync planning, setup installation (JSON + Codex TOML MCP merge), MCP merging, managed hooks (schema validation, preview/apply, backups, exact-entry updates/removals, state tracking, symlink/corrupt-config refusal), scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore, symlink hardening), dependency declarations, semver `skillRanges` constraints, version compatibility (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`, project profiles (`profile list/show/match/create`) and project-scoped `.wise/profile.json` (`project detect/apply/report`), static skill evaluation (`eval` + opt-in model review), environment snapshots (`env snapshot/compare`), registry index/API/dashboard + token-gated publish (`registry`), site generation, HTTP serving, and CLI subprocess behavior.
+- **297 tests passing** (`node --test`, including the FS-guard safety suite), covering config resolution, harness detection (including `hooks` capability metadata), sync planning, setup installation (JSON + Codex TOML MCP merge, `--locked` simulation/blocking/restore), MCP merging, managed hooks (schema validation, preview/apply, backups, exact-entry updates/removals, state tracking, symlink/corrupt-config refusal), scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore, symlink hardening), dependency declarations, semver `skillRanges` constraints, version compatibility (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`/`outdated --upstream` GitHub+npm checks, project profiles (`profile list/show/match/create`) and project-scoped `.wise/profile.json` (`project detect/apply/report`), static skill evaluation (`eval` + opt-in model review), environment snapshots (`env snapshot/compare`), registry index/API/dashboard + token-gated publish (`registry`), site generation, HTTP serving, and CLI subprocess behavior.
 - **CI:** `.github/workflows/ci.yml` runs `npm test` on Ubuntu, Windows, and macOS with Node 22, 24, and 26 (9-cell matrix); `engines.node` requires `>=22` (Node 18 and 20 are end-of-life).
 - **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog), and the full quality layer: static `doctor` health check, MCP health (`mcp list|doctor|test`), `harnesses --json` (with `hooks` capability metadata), static security scan (`security scan`), local hub snapshots (`snapshot`), dependency declarations + version check (`deps`, `version`), project profiles (`profile`), static skill evaluation (`eval`), and registry (`registry index|serve`) with dashboard and optional token-gated publishing.
 - **Advanced extensions:** skill frontmatter versions + semver `skillRanges`, deterministic `hub.lock.json` + `outdated`, secret-free environment snapshots (`env snapshot|compare`), project-scoped `.wise/profile.json` (`project detect|apply|report`), and opt-in OpenAI-compatible model review (`eval --model`).
-- **Release:** `1.4.0` (see `CHANGELOG.md`).
+- **Release:** `1.5.0` (see `CHANGELOG.md`).
 
 ## Known limitations
 
@@ -267,7 +268,7 @@ wise-skill-hub/
 - Registry publishing is optional and protected by a single shared bearer token (`WISE_SKILL_HUB_REGISTRY_TOKEN`); there are no user accounts, roles, or server-side approval queue — publishing lands in the local hub and approval stays Git/GitHub PR based.
 - Model review (`eval --model`) is opt-in network access to an OpenAI-compatible chat completions endpoint; it is advisory and does not replace the deterministic static rubric.
 - Environment snapshots are file-based JSON documents compared on demand; there is no remote sync or automatic scheduling, and MCP configs contribute server names only.
-- `hub.lock.json` covers hub skills (versions + content hashes) only; it is not a package-manager lockfile for external tools.
+- `hub.lock.json` covers hub skills (versions + content hashes) only; it is not a package-manager lockfile for external tools. `outdated --upstream` only checks `.skill-lock.json` skills that also appear in `hub.lock.json` (GitHub API, no auth token) plus configured `updates` tools via npm; skills without source metadata are skipped.
 - Managed hook writes support `claude` (`~/.claude/settings.json`), `codex` (`~/.codex/hooks.json`), and `cursor` (`~/.cursor/hooks.json`); `opencode` plugins, `pi` extensions, and `copilot` are capability metadata only and report `hooks-unsupported`. Codex requires `/hooks` review/trust before new hooks run; hub ownership state lives in `~/.wise-skill-hub/hooks-state.json` and removal matches exact generated entries only.
 - `project apply` writes `.wise/profile.json` and does not automatically install the profile's setups/skills/agents/MCP.
 
@@ -282,4 +283,5 @@ wise-skill-hub/
 - `docs/specs/2026-12-18-registry-design.md`: read-only registry design.
 - `docs/specs/2026-12-18-advanced-extensions-design.md`: versioning/lock, environment snapshots, project-scoped profiles, model review, registry publishing/dashboard, and hooks metadata design.
 - `docs/specs/2026-12-21-hooks-design.md`: managed hooks schema, adapters, state tracking, and safety rules.
+- `docs/specs/2026-12-21-lock-enforcement-design.md`: `setup install --locked` simulation rules and `outdated --upstream` network checks.
 - `docs/plans/`: implementation plans for M1, M2, M2.5, Skill Doctor, MCP Doctor, Security Scanner, Snapshot, and Dependency Management.
