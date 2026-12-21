@@ -2,6 +2,14 @@
 
 All notable changes to `wise-skill-hub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-12-21
+
+### Added
+
+- **Behavioral eval scenarios (`eval --model <name> --scenarios`):** optional `skills/<name>/scenarios.json` (`version: 1`, `scenarios: [{ name, prompt, expect?, forbid?, caseSensitive? }]`) with strict schema validation, regular-file/symlink/256 KB guards, substring expectations/forbidden checks, and per-scenario model calls carrying SKILL.md as agent context. Results attach `modelScenarios` (skipped skills without a file, `invalid-scenarios` errors, per-scenario details and truncated responses, `averageScore`); non-skipped failures/errors exit 1, `--scenarios` without `--model` exits 1. Scenario files are evaluation fixtures excluded from `security scan` and `doctor`'s unused-file check.
+- **Multi-model comparison (`eval --model m1,m2`):** sequential review + scenario runs for multiple models; single-model keeps `modelReview`/`modelScenarios`, multi-model adds `modelReviews`/`modelScenarios` arrays per skill and top-level `modelComparison: { models: [{ model, review, scenarios, combinedScore }], bestModel }`; human output prints scenario details and a comparison/best-model section. API keys/endpoint queries are never printed.
+- Shared `callChatCompletion` helper, scenario validation/read/run helpers exported (`validateScenarios`, `readScenariosFile`, `runScenarioWithModel`, `evaluateSkillScenarios`, `normalizeModels`, `callChatCompletion`), CLI help/docs updated, design spec `docs/specs/2026-12-21-eval-scenarios-design.md`; tests total 305.
+
 ## [1.6.0] - 2026-12-21
 
 ### Added

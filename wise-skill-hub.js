@@ -130,7 +130,7 @@ Usage:
   wise-skill-hub profile show <name> [--json]  Show a project profile and missing hub references
   wise-skill-hub profile match [dir] [--json]  Match a project's detected tags against profiles
   wise-skill-hub profile create <name> [dir] [--apply] [--json]  Capture a project profile (preview; --apply writes)
-  wise-skill-hub eval [skill...] [--min-score <n>] [--model <name>] [--json]  Static skill quality evaluation (rubric; optional model review)
+  wise-skill-hub eval [skill...] [--min-score <n>] [--model <name[,name...]>] [--scenarios] [--json]  Static skill quality evaluation (rubric; optional model review/scenarios/comparison)
   wise-skill-hub registry index [--json]  Print the machine-readable registry catalog (read-only)
   wise-skill-hub registry serve [--port <port>]  Serve the catalog portal + registry API on localhost (default port 4180)
   wise-skill-hub lock [--apply] [--json]  Create/update hub.lock.json (skill versions + hashes; preview by default)
@@ -187,7 +187,7 @@ Kullanım:
   wise-skill-hub profile show <ad> [--json]  Proje profilini ve eksik hub referanslarını gösterir
   wise-skill-hub profile match [dizin] [--json]  Projenin algılanan etiketlerini profillerle eşleştirir
   wise-skill-hub profile create <ad> [dizin] [--apply] [--json]  Projeden profil yakalar (önizleme; --apply yazar)
-  wise-skill-hub eval [skill...] [--min-score <n>] [--model <name>] [--json]  Statik skill kalite değerlendirmesi (rubrik; isteğe bağlı model incelemesi)
+  wise-skill-hub eval [skill...] [--min-score <n>] [--model <ad[,ad...]>] [--scenarios] [--json]  Statik skill kalite değerlendirmesi (rubrik; isteğe bağlı model incelemesi/senaryolar/karşılaştırma)
   wise-skill-hub registry index [--json]  Makine-okunur registry kataloğunu yazdırır (salt-okunur)
   wise-skill-hub registry serve [--port <port>]  Katalog portalını + registry API'sini localhost'ta açar (varsayılan port 4180)
   wise-skill-hub lock [--apply] [--json]  hub.lock.json oluşturur/günceller (skill sürümleri + hash'ler; varsayılan önizleme)
@@ -484,7 +484,9 @@ async function main(argv = []) {
       case 'eval': {
         const minScore = flags['min-score'] === undefined || flags['min-score'] === false ? null : flags['min-score'];
         const model = flags.model === undefined || flags.model === false ? null : String(flags.model);
-        return await evalMod.cmdEval({ skillNames: rest, resolved, json: !!flags.json, minScore, model });
+        return await evalMod.cmdEval({
+          skillNames: rest, resolved, json: !!flags.json, minScore, model, scenarios: !!flags.scenarios,
+        });
       }
       case 'lock':
         return await versioningMod.cmdLock({ resolved, apply: !!flags.apply, json: !!flags.json });
@@ -694,10 +696,17 @@ module.exports = {
   cmdProfileCreate: profilesMod.cmdProfileCreate,
   // Eval modülü
   MAX_EVAL_BYTES: evalMod.MAX_EVAL_BYTES,
+  SCENARIO_FILE: evalMod.SCENARIO_FILE,
   EVAL_CHECKS: evalMod.CHECKS,
   evaluateSkills: evalMod.evaluateSkills,
   gradeFor: evalMod.gradeFor,
   parseMinScore: evalMod.parseMinScore,
+  callChatCompletion: evalMod.callChatCompletion,
+  validateScenarios: evalMod.validateScenarios,
+  readScenariosFile: evalMod.readScenariosFile,
+  runScenarioWithModel: evalMod.runScenarioWithModel,
+  evaluateSkillScenarios: evalMod.evaluateSkillScenarios,
+  normalizeModels: evalMod.normalizeModels,
   cmdEval: evalMod.cmdEval,
   // Registry modülü
   REGISTRY_SCHEMA_VERSION: registryMod.REGISTRY_SCHEMA_VERSION,

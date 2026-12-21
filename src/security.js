@@ -159,6 +159,8 @@ function walkTextDir(dir, hubRoot, out) {
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue;
     if (entry.isSymbolicLink()) continue;
+    // Evaluation scenario fixtures are test inputs, not skill instructions; skip static safety scanning.
+    if (entry.name === 'scenarios.json') continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       walkTextDir(full, hubRoot, out);

@@ -19,7 +19,7 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 - **Dependency declarations & version check** — optional `skills/<name>/deps.json` declares skill, agent, MCP, command, and env-name dependencies; `deps list`, `deps check`, and `deps tree` validate references, cycles, PATH commands, and env names (values are never printed), while `version` checks CLI compatibility with `hub.json` `minCliVersion`.
 - **Skill versioning, ranges & hub lock** — skills may declare `version: X.Y.Z` in SKILL.md frontmatter; `deps.json` `skillRanges` enforces semver constraints (`^`, `~`, `>=`, `<=`, `>`, `<`, exact, space-separated AND), `lock [--apply]` writes a deterministic `hub.lock.json` (versions + content hashes), `outdated` reports drift, `outdated --upstream` adds opt-in GitHub/npm checks, and `setup install --locked` refuses changes that would not match the lock.
 - **Project profiles** — `profile list/show/match/create` define reusable project archetypes in `profiles/<name>.json`, match them against a project's detected tags, and capture new profiles from a project (preview by default). Project-scoped commands (`project detect/apply/report`) read and write `.wise/profile.json`; `project apply --install` also installs profile setups through the managed setup-install flow.
-- **Skill evaluation** — `eval` scores hub skills with a deterministic offline rubric (metadata, structure, documentation, safety, clarity; 0–100 score and A–F grade; optional `--min-score` gate) and supports opt-in model review via `--model` (OpenAI-compatible endpoint from `WISE_SKILL_HUB_EVAL_ENDPOINT`).
+- **Skill evaluation** - `eval` scores hub skills with a deterministic offline rubric (metadata, structure, documentation, safety, clarity; 0-100 score and A-F grade; optional `--min-score` gate) and supports opt-in model review via `--model` (OpenAI-compatible endpoint from `WISE_SKILL_HUB_EVAL_ENDPOINT`), behavioral scenarios via `--scenarios`, and multi-model comparison (`--model m1,m2`).
 - **Environment snapshots** — `env snapshot` captures a secret-free snapshot of harnesses, active skills/agents/MCP names, and hub inventory; `env compare` diffs snapshots or compares one to the current machine.
 - **Registry + dashboard** — `registry index` prints a machine-readable catalog and `registry serve` exposes the portal, `/dashboard`, and a JSON API on `127.0.0.1`; setting `WISE_SKILL_HUB_REGISTRY_TOKEN` enables token-authenticated setup/profile publishing (`POST /api/v1/publish/setup|profile`).
 - **Web catalog** — `site` generates a self-contained static HTML catalog; `serve` hosts it locally on `127.0.0.1`.
@@ -34,7 +34,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.6.0`.
+Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.7.0`.
 
 > Examples below use the short form `wise-skill-hub <command>`. If the CLI is not on your PATH, replace `wise-skill-hub` with `npx -y github:canozturk88/wise-skill-hub`.
 
@@ -95,7 +95,7 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub profile show <name> [--json]` | Show one profile and any missing hub references |
 | `wise-skill-hub profile match [dir] [--json]` | Match a project's detected technology tags against hub profiles |
 | `wise-skill-hub profile create <name> [dir] [--apply] [--json]` | Capture a profile from a project (default preview; `--apply` writes with backup) |
-| `wise-skill-hub eval [skill...] [--min-score <n>] [--model <name>] [--json]` | Static skill quality rubric (score and grade; `--min-score` exits 1 when any skill is below; optional opt-in model review) |
+| `wise-skill-hub eval [skill...] [--min-score <n>] [--model <name[,name...]>] [--scenarios] [--json]` | Static skill quality rubric (score and grade; `--min-score` exits 1 when any skill is below; optional opt-in model review, behavioral scenarios, and multi-model comparison) |
 | `wise-skill-hub registry index [--json]` | Print the machine-readable registry catalog (read-only) |
 | `wise-skill-hub registry serve [--port <port>]` | Serve the catalog portal, `/dashboard`, and registry API on `127.0.0.1` (default port 4180; token-gated publishing when `WISE_SKILL_HUB_REGISTRY_TOKEN` is set) |
 | `wise-skill-hub lock [--apply] [--json]` | Create/update `hub.lock.json` with skill versions and content hashes (default preview; `--apply` writes) |
@@ -572,6 +572,7 @@ wise-skill-hub profile create <name> [dir] [--apply] [--json]
 
 ```bash
 wise-skill-hub eval [skill...] [--min-score <n>] [--json]
+wise-skill-hub eval --model <name[,name...]> [--scenarios] [--json]
 ```
 
 `eval` scores hub skills with a deterministic, offline rubric (no LLM, no network, read-only). Each skill receives a 0–100 score and an A–F grade across five dimensions:
@@ -589,6 +590,17 @@ wise-skill-hub eval [skill...] [--min-score <n>] [--json]
 - JSON contract: `{ skills: [{ name, score, grade, dimensions: { metadata, structure, documentation, safety, clarity }, checks: [{ id, passed, points }], error }], summary: { count, average, grades: { A, B, C, D, F } }, minScore }`. Positional skill names filter the results; unknown or invalid names exit `1`.
 - `--min-score <n>` accepts an integer from 0 to 100; when any selected skill scores below it, `eval` exits `1` (useful as a CI gate). Invalid values exit `1`.
 - **Optional model review (`--model <name>`):** sends the SKILL.md text to an OpenAI-compatible chat completions endpoint from `WISE_SKILL_HUB_EVAL_ENDPOINT` (optional `WISE_SKILL_HUB_EVAL_API_KEY` sent as Bearer and never printed), attaches `modelReview: { model, ok, score, summary }` (failures: `{ model, ok: false, error }` with codes such as `http-401`, `invalid-response`, `network-error`, `timeout`), and exits `1` when any model review fails or the endpoint is missing. The static rubric is unchanged and no network is used without `--model`.
+- **Behavioral scenarios (`--model <name> --scenarios`):** a skill may define `skills/<name>/scenarios.json`:
+  ```json
+  {
+    "version": 1,
+    "scenarios": [
+      { "name": "run-tests", "prompt": "How do I run tests?", "expect": ["wise-skill-hub eval"], "forbid": ["rm -rf"] }
+    ]
+  }
+  ```
+  `name` (unique, max 80), `prompt` (max 4000 chars), optional `expect`/`forbid` string lists (at least one non-empty; substring checks, case-insensitive by default, optional `caseSensitive: true`) are validated; files are read only when regular, non-symlink, ≤ 256 KB. Each scenario is sent to the model with the SKILL.md text as agent context; `expect` strings must all appear and `forbid` strings must not appear in the response. Per-skill single-model result: `modelScenarios: { model, ok, skipped, error, detail?, total, passed, failed, errors, averageScore, scenarios: [{ name, ok, passed, missingExpect, foundForbid, response?, error? }] }`; skills without `scenarios.json` are `skipped: true` (ok), invalid files fail with `error: "invalid-scenarios"`. Any non-skipped failed/errored scenario exits `1`. `--scenarios` without `--model` exits `1`.
+- **Multi-model comparison (`--model m1,m2`):** runs review and (with `--scenarios`) scenario evaluation for each model. Per skill, `modelReview` stays for a single model; with multiple models it becomes `modelReviews: [...]` and `modelScenarios: [...]` arrays in input order. Top-level `modelComparison: { models: [{ model, review: { checked, ok, failed, averageScore }, scenarios: { enabled, total, passed, failed, errors, skippedSkills, averageScore }, combinedScore }], bestModel }` ranks by combinedScore (average of available review/scenario averages). All model calls are sequential; API keys/endpoint queries are never printed. Scenario files are evaluation fixtures: `security scan` skips `scenarios.json` and `doctor` does not report it as an unused file.
 
 ## Registry (`registry`)
 

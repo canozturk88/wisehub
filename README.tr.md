@@ -19,7 +19,7 @@ _[English](README.md) · Türkçe_
 - **Bağımlılık bildirimleri ve sürüm kontrolü** — isteğe bağlı `skills/<ad>/deps.json` skill, agent, MCP, komut ve env adı bağımlılıklarını bildirir; `deps list`, `deps check` ve `deps tree` başvuruları, döngüleri, PATH komutlarını ve env adlarını denetler (değerler asla yazdırılmaz), `version` ise CLI'nın `hub.json` `minCliVersion` ile uyumunu kontrol eder.
 - **Skill sürümleme, aralıklar ve hub lock** — skill'ler SKILL.md frontmatter'ında `version: X.Y.Z` bildirebilir; `deps.json` `skillRanges` semver kısıtlarını uygular (`^`, `~`, `>=`, `<=`, `>`, `<`, tam sürüm, boşlukla AND), `lock [--apply]` deterministik `hub.lock.json` (sürümler + içerik hash'leri) yazar, `outdated` sapmayı raporlar, `outdated --upstream` isteğe bağlı GitHub/npm kontrolü ekler ve `setup install --locked` lock ile eşleşmeyecek değişiklikleri reddeder.
 - **Proje profilleri** — `profile list/show/match/create` `profiles/<ad>.json` içinde yeniden kullanılabilir proje arketipleri tanımlar, projenin algılanan etiketleriyle eşleştirir ve projeden yeni profil yakalar (varsayılan önizleme). Proje bazlı komutlar (`project detect/apply/report`) `.wise/profile.json` okur/yazar; `project apply --install` profil setup'larını da yönetilen setup-install akışıyla kurar.
-- **Skill değerlendirmesi** — `eval` hub skill'lerini deterministik ve çevrimdışı bir rubrikle puanlar (metadata, yapı, dokümantasyon, güvenlik, netlik; 0–100 skor ve A–F notu; isteğe bağlı `--min-score` eşiği) ve `--model` ile isteğe bağlı model incelemesini destekler (OpenAI uyumlu endpoint: `WISE_SKILL_HUB_EVAL_ENDPOINT`).
+- **Skill değerlendirmesi** — `eval` hub skill'lerini deterministik ve çevrimdışı bir rubrikle puanlar (metadata, yapı, dokümantasyon, güvenlik, netlik; 0–100 skor ve A–F notu; isteğe bağlı `--min-score` eşiği) ve `--model` ile isteğe bağlı model incelemesini (OpenAI uyumlu endpoint: `WISE_SKILL_HUB_EVAL_ENDPOINT`), `--scenarios` ile davranışsal senaryoları ve `--model m1,m2` ile çoklu model karşılaştırmasını destekler.
 - **Ortam snapshot'ları** — `env snapshot` harness'ların, aktif skill/agent/MCP adlarının ve hub envanterinin secret içermeyen snapshot'ını alır; `env compare` snapshot'ları veya bir snapshot'ı güncel makineyle karşılaştırır.
 - **Registry + dashboard** — `registry index` makine-okunur katalog yazdırır, `registry serve` portalı, `/dashboard`'ı ve JSON API'sini `127.0.0.1` üzerinde sunar; `WISE_SKILL_HUB_REGISTRY_TOKEN` ayarlanırsa token'lı setup/profil yayınlama (`POST /api/v1/publish/setup|profile`) açılır.
 - **Web kataloğu** — `site` kendi kendine yeterli statik HTML kataloğu üretir; `serve` aynı kataloğu yalnız `127.0.0.1` üzerinde sunar.
@@ -34,7 +34,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.6.0`.
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.7.0`.
 
 > Aşağıdaki örnekler kısa biçim olan `wise-skill-hub <komut>` kullanır. CLI PATH'te değilse `wise-skill-hub` yerine `npx -y github:canozturk88/wise-skill-hub` yazın.
 
@@ -95,7 +95,7 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 | `wise-skill-hub profile show <ad> [--json]` | Bir profili ve eksik hub referanslarını gösterir |
 | `wise-skill-hub profile match [dizin] [--json]` | Projenin algılanan teknoloji etiketlerini hub profilleriyle eşleştirir |
 | `wise-skill-hub profile create <ad> [dizin] [--apply] [--json]` | Projeden profil yakalar (varsayılan önizleme; `--apply` yedekleyerek yazar) |
-| `wise-skill-hub eval [skill...] [--min-score <n>] [--model <name>] [--json]` | Statik skill kalite rubriği (skor ve not; `--min-score` altındaki skill varsa çıkış 1; isteğe bağlı model incelemesi) |
+| `wise-skill-hub eval [skill...] [--min-score <n>] [--model <ad[,ad...]>] [--scenarios] [--json]` | Statik skill kalite rubriği (skor ve not; `--min-score` altındaki skill varsa çıkış 1; isteğe bağlı model incelemesi, davranışsal senaryolar ve çoklu model karşılaştırması) |
 | `wise-skill-hub registry index [--json]` | Makine-okunur registry kataloğunu yazdırır (salt-okunur) |
 | `wise-skill-hub registry serve [--port <port>]` | Katalog portalını, `/dashboard`'ı ve registry API'sini `127.0.0.1` üzerinde sunar (varsayılan port 4180; `WISE_SKILL_HUB_REGISTRY_TOKEN` ile token'lı yayınlama) |
 | `wise-skill-hub lock [--apply] [--json]` | Skill sürümleri + içerik hash'leriyle `hub.lock.json` oluşturur/günceller (varsayılan önizleme; `--apply` yazar) |
@@ -572,6 +572,7 @@ wise-skill-hub profile create <ad> [dizin] [--apply] [--json]
 
 ```bash
 wise-skill-hub eval [skill...] [--min-score <n>] [--json]
+wise-skill-hub eval --model <ad[,ad...]> [--scenarios] [--json]
 ```
 
 `eval` hub skill'lerini deterministik ve çevrimdışı bir rubrikle puanlar (LLM yok, ağ yok, salt-okunur). Her skill beş boyutta 0–100 skor ve A–F notu alır:
@@ -589,6 +590,17 @@ wise-skill-hub eval [skill...] [--min-score <n>] [--json]
 - JSON sözleşmesi: `{ skills: [{ name, score, grade, dimensions: { metadata, structure, documentation, safety, clarity }, checks: [{ id, passed, points }], error }], summary: { count, average, grades: { A, B, C, D, F } }, minScore }`. Konumsal skill adları sonuçları filtreler; bilinmeyen veya geçersiz adlar `1` ile çıkar.
 - `--min-score <n>` 0–100 arası tam sayı kabul eder; seçilen herhangi bir skill bu değerin altındaysa `eval` `1` ile çıkar (CI kapısı olarak kullanışlıdır). Geçersiz değerler `1` ile çıkar.
 - **İsteğe bağlı model incelemesi (`--model <ad>`):** SKILL.md metnini `WISE_SKILL_HUB_EVAL_ENDPOINT` ortam değişkenindeki OpenAI uyumlu chat completions endpoint'ine gönderir (isteğe bağlı `WISE_SKILL_HUB_EVAL_API_KEY` Bearer olarak gider ve asla yazdırılmaz), `modelReview: { model, ok, score, summary }` ekler (hatalar: `{ model, ok: false, error }`; `http-401`, `invalid-response`, `network-error`, `timeout` gibi kodlar) ve herhangi bir model incelemesi başarısızsa veya endpoint yoksa `1` ile çıkar. Statik rubrik değişmez; `--model` olmadan ağ kullanılmaz.
+- **Davranışsal senaryolar (`--model <ad> --scenarios`):** skill `skills/<ad>/scenarios.json` tanımlayabilir:
+  ```json
+  {
+    "version": 1,
+    "scenarios": [
+      { "name": "run-tests", "prompt": "How do I run tests?", "expect": ["wise-skill-hub eval"], "forbid": ["rm -rf"] }
+    ]
+  }
+  ```
+  `name` (tekil, en fazla 80), `prompt` (en fazla 4000 karakter), isteğe bağlı `expect`/`forbid` string listeleri (en az biri dolu; substring kontrolü, varsayılan büyük/küçük harf duyarsız, isteğe bağlı `caseSensitive: true`) doğrulanır; dosyalar yalnız düzenli, symlink olmayan, ≤ 256 KB ise okunur. Her senaryo model için SKILL.md bağlamıyla gönderilir; `expect` dizelerinin tümü yanıtta bulunmalı, `forbid` dizelerinin hiçbiri bulunmamalıdır. Tek modelde skill sonucu: `modelScenarios: { model, ok, skipped, error, detail?, total, passed, failed, errors, averageScore, scenarios: [{ name, ok, passed, missingExpect, foundForbid, response?, error? }] }`; `scenarios.json` olmayan skill'ler `skipped: true` (ok) olur, bozuk dosyalar `error: "invalid-scenarios"` ile başarısız olur. Atlanmayan herhangi bir başarısız/hatalı senaryo çıkış `1` yapar. `--scenarios` `--model` olmadan çıkış `1` olur.
+- **Çoklu model karşılaştırması (`--model m1,m2`):** her model için inceleme ve (`--scenarios` ile) senaryo değerlendirmesi çalıştırır. Skill başına tek modelde `modelReview` korunur; birden fazla modelde girdi sırasıyla `modelReviews: [...]` ve `modelScenarios: [...]` dizileri olur. Üst düzey `modelComparison: { models: [{ model, review: { checked, ok, failed, averageScore }, scenarios: { enabled, total, passed, failed, errors, skippedSkills, averageScore }, combinedScore }], bestModel }` mevcut ortalama/inceleme puanlarının ortalamasıyla (`combinedScore`) sıralar. Tüm model çağrıları sıralıdır; API anahtarları/endpoint query'leri asla yazdırılmaz. Senaryo dosyaları değerlendirme fikstürüdür: `security scan` `scenarios.json` dosyasını atlar ve `doctor` onu kullanılmayan dosya olarak raporlamaz.
 
 ## Registry (`registry`)
 

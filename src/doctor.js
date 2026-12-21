@@ -362,7 +362,7 @@ function runDoctor({ resolved = resolveConfig() } = {}) {
       push('warn', 'skill.broken-reference', 'skill', dirName, { target });
     }
 
-    const files = collectSkillFiles(skillDir).filter((rel) => rel !== 'SKILL.md');
+    const files = collectSkillFiles(skillDir).filter((rel) => rel !== 'SKILL.md' && rel !== 'scenarios.json');
     for (const rel of files) {
       if (isFileUsed(rel, body)) continue;
       push('info', 'skill.unused-file', 'skill', dirName, { item: rel });
