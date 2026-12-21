@@ -107,6 +107,7 @@ function configPaths({ homeDir = os.homedir(), hubRoot, userConfigPath, date = n
     lockFile: path.join(hubRoot, '.skill-lock.json'),
     agentsDir: path.join(hubRoot, 'agents'),
     mcpDir: path.join(hubRoot, 'mcp'),
+    hooksDir: path.join(hubRoot, 'hooks'),
     setupsDir: path.join(hubRoot, 'setups'),
     profilesDir: path.join(hubRoot, 'profiles'),
     hubConfigFile: path.join(hubRoot, 'hub.json'),

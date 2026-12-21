@@ -2,6 +2,15 @@
 
 All notable changes to `wise-skill-hub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-21
+
+### Added
+
+- **Managed hooks (`hooks list|status|install|remove`):** hub hook definitions in `<hubRoot>/hooks/<name>.json` (`name`, optional `description`/`matcher`/`timeout`/`harnesses`, canonical `event`, single-line `command`) are validated and installed into Claude (`~/.claude/settings.json`, nested `hooks.<Event>` matcher groups), Codex (`~/.codex/hooks.json`, same nested shape; Codex `/hooks` trust reminder is printed) and Cursor (`~/.cursor/hooks.json`, `version: 1`, flat entries, camelCase events). Preview is the default; `--apply` backs up an existing config on first modification under `~/wise-skill-hub-backup-<date>/hooks/<harness>/<file>`, preserves unrelated settings and user hooks, refuses symlinked/invalid config and state files, and tracks exact generated entries in `~/.wise-skill-hub/hooks-state.json` for safe update/removal. Unsupported harnesses/events report `hooks-unsupported`; `--harness <id>` filters targets; JSON output is available for every subcommand.
+- **Codex hooks capability metadata:** `harnesses --json` now reports `codex` hooks as `hooks` (was `none`).
+- **Hub validation/scanning/snapshots:** `doctor` reports invalid `hooks/*.json` definitions as `hook.invalid` errors; `security scan` scans hook definition string values for risky command/URL patterns; snapshots include the `hooks/` root.
+- Design spec `docs/specs/2026-12-21-hooks-design.md`, updated README/README.tr, SKILL.md/SKILL.tr.md, report.md/report.tr.md, and tests (total 292).
+
 ## [1.3.0] - 2026-12-21
 
 ### Added

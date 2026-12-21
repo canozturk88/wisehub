@@ -20,6 +20,10 @@ If `wise-skill-hub` is not available on PATH, invoke the same commands as `npx -
 | `wise-skill-hub mcp list [--json]` | Lists hub MCP definitions (transport, command/redacted URL, env variable names only — values never shown) | To discover configured MCP servers |
 | `wise-skill-hub mcp doctor [--json]` | Static MCP health report (hub definitions + enabled harness configs; offline, no processes) | To validate MCP setup before/after hub edits |
 | `wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]` | Tests one hub MCP server: static check by default; `--live` runs `initialize` + `tools/list` (secret-safe) | To verify one MCP server; **`--live` only on user request/approval** |
+| `wise-skill-hub hooks list [--json]` | Lists hub hook definitions (`hooks/*.json`) and validation errors | To inspect managed hooks |
+| `wise-skill-hub hooks status [--harness <id>] [--json]` | Shows installed/missing hook entries per harness (read-only) | To check hook drift |
+| `wise-skill-hub hooks install [name...] [--harness <id>] [--apply] [--json]` | Default is **preview**; `--apply` writes hook configs with backups + state tracking (Claude/Codex/Cursor) | **`--apply` only with user approval** |
+| `wise-skill-hub hooks remove [name...] [--harness <id>] [--apply] [--json]` | Default is **preview**; `--apply` removes exact hub-managed hook entries | **`--apply` only with user approval** |
 | `wise-skill-hub security scan [--strict] [--json]` | Static risk-pattern scan of hub content (skills, agents, MCP definitions; secret-safe, read-only, offline; findings are heuristics, not a guarantee) | When asked "is my hub safe?" or before sharing hub content |
 | `wise-skill-hub snapshot create [label] [--json]` | Local snapshot of hub content (manifest + content under `~/.wise-skill-hub/snapshots/<id>/`; no network, no processes) | Before risky hub edits |
 | `wise-skill-hub snapshot list [--json]` | Lists local snapshots (newest first) | To pick a snapshot |

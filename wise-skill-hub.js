@@ -32,6 +32,7 @@ const versioningMod = require('./src/versioning.js');
 const envMod = require('./src/env.js');
 const projectMod = require('./src/project.js');
 const toml = require('./src/toml.js');
+const hooksMod = require('./src/hooks.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -48,7 +49,7 @@ const AGENTS = [
 ];
 const PROTECTED = new Set(config.LEGACY_PROTECTED);
 
-const VALUE_FLAGS = new Set(['dir', 'harnesses', 'lang', 'md', 'source', 'out', 'port', 'update', 'timeout', 'min-score', 'model']);
+const VALUE_FLAGS = new Set(['dir', 'harnesses', 'harness', 'lang', 'md', 'source', 'out', 'port', 'update', 'timeout', 'min-score', 'model']);
 
 /**
  * Komut sonrası argümanları ayrıştırır.
@@ -95,6 +96,10 @@ Usage:
   wise-skill-hub mcp list [--json]       List hub MCP definitions (env names only; values never shown)
   wise-skill-hub mcp doctor [--json]     Static MCP health report (hub definitions + harness configs)
   wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]  Test one MCP server (--live: initialize + tools/list; secret-safe)
+  wise-skill-hub hooks list [--json]     List hub hook definitions (hooks/*.json)
+  wise-skill-hub hooks status [--harness <id>] [--json]  Show hook installation status per harness
+  wise-skill-hub hooks install [name...] [--harness <id>] [--apply] [--json]  Install hub hooks (preview by default; --apply backs up + writes)
+  wise-skill-hub hooks remove [name...] [--harness <id>] [--apply] [--json]  Remove hub-managed hooks (preview by default; --apply backs up + writes)
   wise-skill-hub security scan [--strict] [--json]  Scan hub content for risky patterns (static heuristics; not a guarantee)
   wise-skill-hub snapshot create [label] [--json]  Create a local snapshot of hub content
   wise-skill-hub snapshot list [--json]  List snapshots (newest first)
@@ -148,6 +153,10 @@ Kullanım:
   wise-skill-hub mcp list [--json]       Hub MCP tanımlarını listeler (yalnız env adları; değerler asla gösterilmez)
   wise-skill-hub mcp doctor [--json]     Statik MCP sağlık raporu (hub tanımları + harness config'leri)
   wise-skill-hub mcp test <ad> [--live] [--timeout <ms>] [--json]  Tek MCP sunucusunu test eder (--live: initialize + tools/list; secret-güvenli)
+  wise-skill-hub hooks list [--json]     Hub hook tanımlarını listeler (hooks/*.json)
+  wise-skill-hub hooks status [--harness <id>] [--json]  Harness başına hook kurulum durumunu gösterir
+  wise-skill-hub hooks install [ad...] [--harness <id>] [--apply] [--json]  Hub hook'larını kurar (varsayılan önizleme; --apply yedekleyip yazar)
+  wise-skill-hub hooks remove [ad...] [--harness <id>] [--apply] [--json]  Hub tarafından kurulan hook'ları kaldırır (varsayılan önizleme)
   wise-skill-hub security scan [--strict] [--json]  Hub içeriğini risk desenlerine göre tara (statik sezgisel; garanti değil)
   wise-skill-hub snapshot create [etiket] [--json]  Hub içeriğinin yerel anlık görüntüsünü oluşturur
   wise-skill-hub snapshot list [--json]  Snapshot'ları listeler (en yeni önce)
@@ -205,7 +214,7 @@ function uiLang() {
 
 const RESOLVED_COMMANDS = new Set([
   'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
-  'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp', 'security', 'snapshot',
+  'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp', 'hooks', 'security', 'snapshot',
   'version', 'deps', 'profile', 'eval', 'registry', 'lock', 'outdated', 'env', 'project',
 ]);
 
@@ -350,6 +359,32 @@ async function main(argv = []) {
           });
         }
         usage('wise-skill-hub mcp <list|doctor|test> ...');
+        return 1;
+      }
+      case 'hooks': {
+        const sub = rest[0];
+        if (flags.harness === false || flags.harness === '') {
+          usage('wise-skill-hub hooks <list|status|install|remove> ...');
+          return 1;
+        }
+        const harnessIds = flags.harness === undefined ? null : String(flags.harness);
+        if (sub === 'list') {
+          return hooksMod.cmdHooksList({ resolved, json: !!flags.json });
+        }
+        if (sub === 'status') {
+          return hooksMod.cmdHooksStatus({ resolved, harnessIds, json: !!flags.json });
+        }
+        if (sub === 'install') {
+          return hooksMod.cmdHooksInstall({
+            names: rest.slice(1), harnessIds, apply: !!flags.apply, resolved, json: !!flags.json,
+          });
+        }
+        if (sub === 'remove') {
+          return hooksMod.cmdHooksRemove({
+            names: rest.slice(1), harnessIds, apply: !!flags.apply, resolved, json: !!flags.json,
+          });
+        }
+        usage('wise-skill-hub hooks <list|status|install|remove> ...');
         return 1;
       }
       case 'security':
@@ -572,6 +607,18 @@ module.exports = {
   formatTomlTablePath: toml.formatTomlTablePath, serializeTomlValue: toml.serializeTomlValue,
   toTomlMcpServer: toml.toTomlMcpServer, parseTomlMcpServers: toml.parseTomlMcpServers,
   readTomlMcpConfig: toml.readTomlMcpConfig, mergeTomlMcpServer: toml.mergeTomlMcpServer,
+  // Hooks modülü
+  HOOKS_STATE_VERSION: hooksMod.HOOKS_STATE_VERSION,
+  HOOK_EVENTS: hooksMod.HOOK_EVENTS,
+  MANAGED_HARNESS_IDS: hooksMod.MANAGED_HARNESS_IDS,
+  validateHookDefinition: hooksMod.validateHookDefinition,
+  collectHookDefinitions: hooksMod.collectHookDefinitions,
+  buildHooksPlan: hooksMod.buildHooksPlan,
+  applyHooksPlan: hooksMod.applyHooksPlan,
+  cmdHooksList: hooksMod.cmdHooksList,
+  cmdHooksStatus: hooksMod.cmdHooksStatus,
+  cmdHooksInstall: hooksMod.cmdHooksInstall,
+  cmdHooksRemove: hooksMod.cmdHooksRemove,
   // Setup install modülü
   FAILURE_KINDS: setupInstall.FAILURE_KINDS, loadSetupPlan: setupInstall.loadSetupPlan,
   buildInstallPlan: setupInstall.buildInstallPlan, applyInstallPlan: setupInstall.applyInstallPlan,

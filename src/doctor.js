@@ -10,6 +10,7 @@ const { resolveHarnesses } = require('./harnesses.js');
 const { parseAgentMarkdown } = require('./agents.js');
 const { stripMcpDef } = require('./mcp.js');
 const { readSetupFile } = require('./setups.js');
+const { collectHookDefinitions } = require('./hooks.js');
 const { t } = require('./messages.js');
 
 const KEY_RE = /^([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/;
@@ -430,6 +431,13 @@ function runDoctor({ resolved = resolveConfig() } = {}) {
       stripMcpDef(read.value);
     } catch (e) {
       push('error', 'mcp.invalid', 'mcp', base, { detail: e && e.message ? e.message : String(e) });
+    }
+  }
+
+  // --- Hook definitions ---
+  for (const entry of collectHookDefinitions({ resolved })) {
+    if (!entry.valid) {
+      push('error', 'hook.invalid', 'hook', entry.name, { detail: entry.error });
     }
   }
 

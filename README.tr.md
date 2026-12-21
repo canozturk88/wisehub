@@ -34,22 +34,22 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.3.0`.
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.4.0`.
 
 > Aşağıdaki örnekler kısa biçim olan `wise-skill-hub <komut>` kullanır. CLI PATH'te değilse `wise-skill-hub` yerine `npx -y github:canozturk88/wise-skill-hub` yazın.
 
 ## Desteklenen harness'lar
 
-| Harness | Skill'ler | Agent'lar | MCP |
-|---|---|---|---|
-| Claude Code (`claude`) | ✓ | Markdown (`~/.claude/agents`) | JSON (`~/.claude.json`) |
-| opencode | ✓ | Markdown (`~/.config/opencode/agent`) | — |
-| pi | ✓ | — | — |
-| Codex | ✓ | TOML (`~/.codex/agents`) | — |
-| Cursor | ✓ | — | JSON (`~/.cursor/mcp.json`) |
-| GitHub Copilot (`copilot`) | ✓ | — | — |
+| Harness | Skill'ler | Agent'lar | MCP | Hooks |
+|---|---|---|---|---|
+| Claude Code (`claude`) | ✓ | Markdown (`~/.claude/agents`) | JSON (`~/.claude.json`) | `hooks` (`~/.claude/settings.json`) |
+| opencode | ✓ | Markdown (`~/.config/opencode/agent`) | — | `plugins` (yalnız metadata) |
+| pi | ✓ | — | — | `extensions` (yalnız metadata) |
+| Codex | ✓ | TOML (`~/.codex/agents`) | TOML (`~/.codex/config.toml`) | `hooks` (`~/.codex/hooks.json`) |
+| Cursor | ✓ | — | JSON (`~/.cursor/mcp.json`) | `hooks` (`~/.cursor/hooks.json`) |
+| GitHub Copilot (`copilot`) | ✓ | — | — | — |
 
-Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta symlink olarak oluşturulur. Özel harness'lar `~/.wise-skill-hub/config.json` içinde `id`, `skillsDir` ve isteğe bağlı `agentsDir`/`mcp` ile tanımlanabilir. Harness tanımları ayrıca `harnesses --json` ile dışa açılan bilgilendirici bir `hooks` yetenek tanımlayıcısı taşır (`claude`: `hooks`, `opencode`: `plugins`, `pi`: `extensions`, `cursor`: `hooks`, `codex`/`copilot`: `none`; özel harness'lar varsayılan olarak `unknown` veya config `hooks` override'ı kullanır) — yalnız metadata'dır, hook kurulumu değildir.
+Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta symlink olarak oluşturulur. Özel harness'lar `~/.wise-skill-hub/config.json` içinde `id`, `skillsDir` ve isteğe bağlı `agentsDir`/`mcp` ile tanımlanabilir. Harness tanımları ayrıca `harnesses --json` ile dışa açılan bir `hooks` yetenek tanımlayıcısı taşır (`claude`/`codex`/`cursor`: `hooks`, `opencode`: `plugins`, `pi`: `extensions`, `copilot`: `none`; özel harness'lar varsayılan olarak `unknown` veya config `hooks` override'ı kullanır). Yönetilen hook yazımı `claude`, `codex` ve `cursor` için desteklenir; diğer harness'lar `hooks-unsupported` raporlar.
 
 ## Komutlar
 
@@ -61,7 +61,11 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 | `wise-skill-hub mcp list [--json]` | Hub MCP tanımlarını listeler (yalnız ortam değişkeni adları; değerler asla gösterilmez; URL'ler redakte) |
 | `wise-skill-hub mcp doctor [--json]` | Statik MCP sağlık raporu (hub tanımları + etkin harness config'leri; çevrimdışı, süreç başlatmaz) |
 | `wise-skill-hub mcp test <ad> [--live] [--timeout <ms>] [--json]` | Tek hub MCP sunucusunu test eder (varsayılan statik; `--live` `initialize` + `tools/list`; secret-güvenli) |
-| `wise-skill-hub security scan [--strict] [--json]` | Hub içeriğinde statik sezgisel risk taraması (skill, agent, MCP tanımları); secret-güvenli, çevrimdışı; bulgular güvenlik garantisi değil |
+| `wise-skill-hub hooks list [--json]` | Hub hook tanımlarını listeler (`hooks/*.json`) |
+| `wise-skill-hub hooks status [--harness <id>] [--json]` | Harness başına hook kurulum durumunu gösterir (salt-okunur) |
+| `wise-skill-hub hooks install [ad...] [--harness <id>] [--apply] [--json]` | Hub hook'larını Claude/Codex/Cursor config'lerine kurar (varsayılan önizleme; `--apply` yedekleyip yazar) |
+| `wise-skill-hub hooks remove [ad...] [--harness <id>] [--apply] [--json]` | Hub tarafından kurulan hook'ları kaldırır (varsayılan önizleme; `--apply` yedekleyip yazar) |
+| `wise-skill-hub security scan [--strict] [--json]` | Hub içeriğinde statik sezgisel risk taraması (skill, agent, MCP ve hook tanımları); secret-güvenli, çevrimdışı; bulgular güvenlik garantisi değil |
 | `wise-skill-hub snapshot create [etiket] [--json]` | Hub içeriğinin yerel anlık görüntüsünü oluşturur (manifest + içerik, `~/.wise-skill-hub/snapshots/<id>/` altında) |
 | `wise-skill-hub snapshot list [--json]` | Yerel snapshot'ları listeler (en yeni önce) |
 | `wise-skill-hub snapshot show <id> [--json]` | Bir snapshot manifestini ve özetini gösterir |
@@ -362,6 +366,36 @@ wise-skill-hub mcp test pgbot --live --timeout 5000  # canlı initialize + tools
 - **`mcp test <ad> [--live] [--timeout <ms>] [--json]`** tek hub tanımını aynı kurallarla kontrol eder. `--live` yoksa tamamen statiktir (`live: null`). `--live` varsa ve statik kontrolde hata yoksa `${VAR}` yer tutucularını genişletip sunucuyu problar: stdio `initialize` → `notifications/initialized` → `tools/list` (satır bazlı JSON-RPC); HTTP Streamable HTTP kullanır (JSON veya SSE yanıtı, `Mcp-Session-Id`). Başarısız prob `mcp.live-failed` hata issue'ı ekler, `live: { ok: false, tools: [] }` yapar ve durumu `failed` yapar; başarılıysa `live: { ok: true, tools: [...] }` olur. `--timeout` pozitif tam sayı milisaniyedir (varsayılan `10000`); geçersizse hata yazdırır ve çıkış `1` olur. Eksik ad, geçersiz ad ve bilinmeyen alt komutlar da `1` döner. JSON sözleşmesi: `{ name, source: "hub", transport, status, issues, live: { ok, tools } | null }`.
 - **Secret güvenliği:** ortam değişkeni değerleri, header değerleri ve sunucu stderr'i asla yazdırılmaz; env yalnız adıyla görünür, URL'ler userinfo/query/fragment olmadan gösterilir ve prob hata mesajlarındaki bilinen hassas değerler (uzunluk ≥ 3) `***` olarak maskelenir. Statik komutlar hiçbir soket açmaz veya süreç başlatmaz; yalnız `mcp test --live` yapılandırılmış sunucuyu başlatır ya da HTTP isteği yapar.
 
+## Yönetilen hook'lar (`hooks ...`)
+
+```bash
+wise-skill-hub hooks list                         # hub hook tanımları (hooks/*.json)
+wise-skill-hub hooks status [--harness claude]    # harness başına kurulu/eksik
+wise-skill-hub hooks install                      # önizleme: hiçbir şey yazılmaz
+wise-skill-hub hooks install guard --apply        # yedek + durum takibiyle yazar
+wise-skill-hub hooks remove guard --apply         # hub tarafından kurulan kayıtları kaldırır
+```
+
+Hub hook tanımları `<hubRoot>/hooks/<ad>.json` altında tutulur:
+
+```json
+{
+  "name": "guard",
+  "description": "Block destructive shell commands",
+  "event": "PreToolUse",
+  "matcher": "Bash",
+  "command": "node /absolute/path/to/guard.js",
+  "timeout": 10,
+  "harnesses": ["claude", "codex", "cursor"]
+}
+```
+
+- `event` kanonik bir olaydır (`SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PreCompact`, `SubagentStart`, `SubagentStop`, `Stop` vb.); her adaptör kendi yerel adına çevirir (`cursor` camelCase kullanır, ör. `preToolUse`). İsteğe bağlı `matcher`, `timeout` (pozitif tam sayı saniye, en fazla 3600) ve `harnesses` filtresi doğrulanır; bilinmeyen alanlar reddedilir.
+- **Yazıcılar:** `claude` → `~/.claude/settings.json` (`hooks.<Event>` iç içe matcher grupları), `codex` → `~/.codex/hooks.json` (aynı iç içe grup şekli), `cursor` → `~/.cursor/hooks.json` (`version: 1`, camelCase olaylı düz kayıtlar). Diğer harness'lar `hooks-unsupported` raporlar; bir harness'ın desteklemediği olay `hooks-unsupported` + `event-unsupported` nedeniyle raporlanır.
+- **Güvenlik:** varsayılan önizleme; `--apply` mevcut config'i ilk değişiklikten önce `~/wise-skill-hub-backup-<tarih>/hooks/<harness>/<dosya>` altına yedekler; diğer ayarlar ve kullanıcı hook'ları korunur; symlink config/durum hedeflerine asla yazılmaz; bozuk config/durum dosyalarına dokunulmadan reddedilir.
+- **Sahiplik ve güncelleme:** hub tarafından kurulan kayıtlar tam üretilen girdiyle birlikte `~/.wise-skill-hub/hooks-state.json` içinde izlenir. Tanım güncellenince önceki birebir kayıt kaldırılıp yenisi yazılır; `remove` yalnız birebir hub kayıtlarını (durum yoksa mevcut tanımla eşleşenleri) kaldırır. Kullanıcı bir girdiyi düzenlediyse dokunulmaz ve eksik/absent olarak raporlanır.
+- **Codex güveni:** Codex yeni hook'ların çalışması için `/hooks` üzerinden incelenip güvenilmesini ister; `hooks install` Codex hedeflenmişse hatırlatma yazar. Hook'lar harness'ların otomatik çalıştırdığı komutlardır — uygulamadan önce tanımları inceleyin.
+
 ## Güvenlik taraması (`security scan`)
 
 ```bash
@@ -370,7 +404,7 @@ wise-skill-hub security scan --strict       # orta bulgular da çıkış 1 yapar
 wise-skill-hub security scan --json         # makine-okunur rapor
 ```
 
-`security scan`, hub içeriğini riskli desenlere karşı statik olarak tarar: `skills/` ve `agents/` özyinelemeli (tüm düzenli metin dosyaları) ve `mcp/*.json` (env/header literal secret'lar). Salt-okunurdur ve çevrimdışıdır: hiçbir dosya yazmaz, ağa çıkmaz, süreç başlatmaz ve **`.env*` dosyalarını asla okumaz**. Gizli (`.`) öğeler, symlink'ler, 512 KB'tan büyük dosyalar ve binary dosyalar (NUL baytı içeren) atlanır.
+`security scan`, hub içeriğini riskli desenlere karşı statik olarak tarar: `skills/` ve `agents/` özyinelemeli (tüm düzenli metin dosyaları), `mcp/*.json` (env/header literal secret'lar ve string değerler) ve `hooks/*.json` (hook komut/string değerleri). Salt-okunurdur ve çevrimdışıdır: hiçbir dosya yazmaz, ağa çıkmaz, süreç başlatmaz ve **`.env*` dosyalarını asla okumaz**. Gizli (`.`) öğeler, symlink'ler, 512 KB'tan büyük dosyalar ve binary dosyalar (NUL baytı içeren) atlanır.
 
 > **Güvenlik garantisi değildir.** Bu, statik sezgisel bir desen taramasıdır; bulgu olmaması hub'ın güvenli olduğu anlamına gelmez ve her bulgu insan incelemesi gerektirir. Uyarı insan çıktısında basılır ve JSON'da `disclaimer` alanı olarak yer alır.
 
@@ -683,6 +717,7 @@ Güvenlik testleri (`node --test test/safety.test.js`) CLI'ı bir preload dosya 
 - **Kalite katmanı** tamamlandı: statik hub sağlık kontrolü (`doctor`), MCP sağlığı (`mcp list|doctor|test`), `harnesses --json` (`hooks` yetenek metadata'sı ile), statik güvenlik taraması (`security scan`), yerel hub snapshot'ları (`snapshot`), bağımlılık bildirimleri + sürüm kontrolü (`deps`, `version`), proje profilleri (`profile`), statik skill değerlendirmesi (`eval`) ve registry (`registry index|serve`; dashboard + isteğe bağlı token'lı yayınlama).
 - **İleri seviye eklentiler** tamamlandı: skill frontmatter sürümleri + semver `skillRanges` kısıtları, deterministik `hub.lock.json` + `outdated` sapma kontrolü, secret içermeyen ortam snapshot'ları (`env snapshot|compare`), proje bazlı `.wise/profile.json` (`project detect|apply|report`) ve isteğe bağlı OpenAI uyumlu model incelemesi (`eval --model`).
 - MCP yazımı JSON yapılandırmalı harness'larda (`claude`, `cursor`) ve Codex TOML'de (`~/.codex/config.toml`, `[mcp_servers.<ad>]` tabloları) desteklenir; diğer harness'lar `harness-mcp-unsupported` raporlar.
+- **Yönetilen hook'lar:** hub tanımlı hook'lar (`hooks/*.json`) `hooks list|status|install|remove` ile kurulur/kaldırılır (varsayılan önizleme, yedekler, birebir kayıt durum takibi, symlink reddi, Claude/Codex/Cursor adaptörleri). `harnesses --json` `hooks` yetenek metadata'sını sunar; `doctor` hook tanımlarını doğrular, `security scan` hook komutlarını tarar.
 - Şirket hub'ında skill güncellemeleri `hub pull` ile yapılır; `apply` skills CLI adımını atlar.
 
 ## Lisans

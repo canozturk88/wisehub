@@ -77,6 +77,9 @@ function mkHome() {
   writeJson(path.join(hub, 'mcp', 'pgbot.json'), {
     command: 'npx', args: ['-y', 'pkg'], description: 'Postgres MCP', env: { API_TOKEN: '${API_TOKEN}' },
   });
+  writeJson(path.join(hub, 'hooks', 'guard.json'), {
+    name: 'guard', description: 'Guard shell', event: 'PreToolUse', matcher: 'Bash', command: 'node guard.js', timeout: 10,
+  });
   writeJson(path.join(hub, 'setups', 'web.json'), {
     name: 'web', description: 'Web setup', recommendedBy: 'ali', tags: ['react', 'node'], skills: ['alpha'], agents: [], mcp: [],
   });
@@ -127,6 +130,7 @@ test('safety: preview ve salt-okunur komutlar tüm HOME ağacını bayt-bayt kor
     ['profile', 'create', 'newprof', project, '--json'],
     ['project', 'apply', 'frontend', project, '--json'],
     ['lock', '--json'],
+    ['hooks', 'install', 'guard', '--json'],
   ];
   for (const args of previews) {
     const res = runCli(args, home);
@@ -154,6 +158,8 @@ test('safety: preview ve salt-okunur komutlar tüm HOME ağacını bayt-bayt kor
     ['snapshot', 'verify', snapId, '--json'],
     ['mcp', 'list', '--json'],
     ['mcp', 'doctor', '--json'],
+    ['hooks', 'list', '--json'],
+    ['hooks', 'status', '--json'],
     ['harnesses', '--json'],
     ['version', '--json'],
     ['config'],
@@ -311,4 +317,34 @@ test('safety: kötü niyetli symlink ve path traversal girdileri dışarı taşm
   assert.equal(fs.readFileSync(path.join(hub, 'skills', 'alpha', 'SKILL.md'), 'utf8'), 'changed after snapshot\n');
 
   assert.deepEqual(treeState(canary), canaryBefore, 'canary dizini hiç değişmemeli');
+});
+
+test('safety: hooks apply yalnız geçici HOME içinde yazar/yedekler; symlink hedefe dokunmaz (canary)', () => {
+  const { home } = mkHome();
+  const canary = tmpdir('wsh-canary-');
+  write(path.join(canary, 'sentinel.txt'), 'canary hooks\n');
+  const canaryBefore = treeState(canary);
+  const settingsFile = path.join(home, '.claude', 'settings.json');
+  const original = { model: 'keep', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'user-stop' }] }] } };
+  writeJson(settingsFile, original);
+  const res = runCli(['hooks', 'install', 'guard', '--apply', '--json'], home);
+  assert.equal(res.status, 0, res.stderr);
+  const cfg = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+  assert.equal(cfg.model, 'keep');
+  assert.ok(cfg.hooks.Stop && cfg.hooks.PreToolUse.length === 1);
+  const backupDir = path.join(home, `wise-skill-hub-backup-${new Date().toISOString().slice(0, 10)}`);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(backupDir, 'hooks', 'claude', 'settings.json'), 'utf8')), original);
+  assert.ok(fs.existsSync(path.join(home, '.wise-skill-hub', 'hooks-state.json')));
+
+  const home2 = mkHome();
+  const outside = path.join(home2.home, 'outside-hooks-settings.json');
+  writeJson(outside, { model: 'outside' });
+  fs.mkdirSync(path.join(home2.home, '.claude'), { recursive: true });
+  fs.symlinkSync(outside, path.join(home2.home, '.claude', 'settings.json'), 'file');
+  const res2 = runCli(['hooks', 'install', 'guard', '--apply', '--json'], home2.home);
+  assert.equal(res2.status, 0, res2.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(outside, 'utf8')), { model: 'outside' });
+  assert.ok(fs.lstatSync(path.join(home2.home, '.claude', 'settings.json')).isSymbolicLink());
+  assert.ok(!fs.existsSync(path.join(home2.home, '.wise-skill-hub', 'hooks-state.json')));
+  assert.deepEqual(treeState(canary), canaryBefore, 'canary dizini değişmemeli');
 });

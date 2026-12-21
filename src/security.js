@@ -216,7 +216,9 @@ function scanSecurity({ resolved = resolveConfig() } = {}) {
   walkTextDir(paths.agentsDir, hubRoot, textFiles);
   const mcpFiles = [];
   collectMcpFiles(paths.mcpDir, hubRoot, mcpFiles);
-  const filesScanned = textFiles.length + mcpFiles.length;
+  const hookFiles = [];
+  collectMcpFiles(paths.hooksDir, hubRoot, hookFiles);
+  const filesScanned = textFiles.length + mcpFiles.length + hookFiles.length;
 
   const findings = [];
   const seen = new Set();
@@ -273,6 +275,26 @@ function scanSecurity({ resolved = resolveConfig() } = {}) {
     // String değerlerde (command/args/description/url...) riskli komut ve URL desenleri.
     const values = [];
     collectStringValues(def, values);
+    for (const value of values) {
+      for (const pattern of MCP_TEXT_PATTERNS) {
+        if (!pattern.regex.test(value)) continue;
+        pushFinding({
+          severity: pattern.severity,
+          code: pattern.code,
+          file: file.rel,
+          line: findValueLine(file.text, value),
+          message: messageFor(pattern.code),
+        });
+      }
+    }
+  }
+
+  // Hook tanımları (hooks/*.json): komut/metin değerlerinde riskli desen taraması.
+  for (const file of hookFiles) {
+    const read = loadJsonFile(file.full);
+    if (read.error || !isPlainObject(read.value)) continue;
+    const values = [];
+    collectStringValues(read.value, values);
     for (const value of values) {
       for (const pattern of MCP_TEXT_PATTERNS) {
         if (!pattern.regex.test(value)) continue;

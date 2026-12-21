@@ -9,7 +9,7 @@ const { resolveConfig } = require('./config.js');
 const { t } = require('./messages.js');
 
 const SNAPSHOT_VERSION = 1;
-const SNAPSHOT_ROOTS = ['skills', 'agents', 'mcp', 'setups', 'profiles'];
+const SNAPSHOT_ROOTS = ['skills', 'agents', 'mcp', 'hooks', 'setups', 'profiles'];
 const SNAPSHOT_ROOT_FILES = ['hub.json', '.skill-lock.json', 'hub.lock.json'];
 
 const ID_RE = /^\d{8}-\d{6}(?:-\d+)?$/;

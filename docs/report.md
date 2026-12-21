@@ -175,18 +175,26 @@ Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - `project apply <profile> [dir] [--apply] [--json]` writes `<dir>/.wise/profile.json` (`{ version: 1, profile, tags, setups, skills, agents, mcp }`) from a hub profile; preview by default, `--apply` backs up a differing existing file under `~/wise-skill-hub-backup-<date>/projects/<hash>/profile.json`, refuses symlink `.wise`/profile targets, and returns `{ project, profile, file, applied, backup, data }`.
 - `project report [dir] [--json]` returns tags, local profile state, `profileStatus` (`none|invalid|not-found|ok`), hub profile with missing references, matches, and recommended setups. Symlinked/non-regular local profile files are treated as invalid and never read.
 
+### 19. Managed hooks (`hooks`)
+
+- Hub hook definitions live in `<hubRoot>/hooks/<name>.json`: `{ name, description?, event, matcher?, command, timeout?, harnesses? }`; `name` must match the file name, `event` is a canonical event, `timeout` is a positive integer in seconds (max 3600), and unknown fields are rejected. `hooks list --json` outputs `{ hooks: [{ name, file, valid, error, description, event, matcher, command, timeout, harnesses }] }`.
+- `hooks status [--harness <id>] [--json]` is read-only and reports per-harness `supported`, `status` (`ok|partial|missing|invalid|unsupported`), `configPath`, `installed`, `missing`, and `error`.
+- `hooks install [name...] [--harness <id>] [--apply] [--json]` and `hooks remove [...]` plan first (preview writes nothing); `--apply` writes JSON configs and backs up an existing config on the first modification under `~/wise-skill-hub-backup-<date>/hooks/<harness>/<file>`. Adapters: `claude` → `~/.claude/settings.json` (nested `hooks.<Event>` matcher groups), `codex` → `~/.codex/hooks.json` (same nested shape; Codex requires reviewing/trusting new hooks via `/hooks` before they run), `cursor` → `~/.cursor/hooks.json` (`version: 1`, flat entries, camelCase events). Other harnesses/events report `hooks-unsupported`; symlinked configs are skipped; corrupt config/state files fail with `hooks-config-invalid`/state error without writes.
+- Hub-managed entries are tracked with their exact generated entry in `~/.wise-skill-hub/hooks-state.json`; updates replace the prior exact entry, removal only removes exact hub-owned entries from state (or entries matching the current definition when state is absent), and user-modified entries are never touched. The state file is removed when no managed entries remain.
+- `doctor` validates `hooks/*.json` (`hook.invalid` error issues) and `security scan` scans hook string values for risky command/URL patterns; snapshots include the `hooks/` root; `harnesses --json` reports `codex` hooks capability as `hooks`.
+
 ## Supported harnesses
 
-| Harness | Skills | Agents | MCP |
-|---|---|---|---|
-| Claude Code (`claude`) | ✓ | Markdown | JSON (`~/.claude.json`) |
-| opencode | ✓ | Markdown | — |
-| pi | ✓ | — | — |
-| Codex | ✓ | TOML | TOML (`~/.codex/config.toml`) |
-| Cursor | ✓ | — | JSON (`~/.cursor/mcp.json`) |
-| GitHub Copilot (`copilot`) | ✓ | — | — |
+| Harness | Skills | Agents | MCP | Hooks |
+|---|---|---|---|---|
+| Claude Code (`claude`) | ✓ | Markdown | JSON (`~/.claude.json`) | `hooks` (`~/.claude/settings.json`) |
+| opencode | ✓ | Markdown | — | `plugins` (metadata only) |
+| pi | ✓ | — | — | `extensions` (metadata only) |
+| Codex | ✓ | TOML | TOML (`~/.codex/config.toml`) | `hooks` (`~/.codex/hooks.json`) |
+| Cursor | ✓ | — | JSON (`~/.cursor/mcp.json`) | `hooks` (`~/.cursor/hooks.json`) |
+| GitHub Copilot (`copilot`) | ✓ | — | — | — |
 
-MCP writes are implemented for JSON-config harnesses (`claude`, `cursor`) and Codex TOML (`mcp_servers` tables); other harnesses report `harness-mcp-unsupported`.
+MCP writes are implemented for JSON-config harnesses (`claude`, `cursor`) and Codex TOML (`mcp_servers` tables); other harnesses report `harness-mcp-unsupported`. Managed hook writes are implemented for `claude`, `codex`, and `cursor`; other harnesses report `hooks-unsupported`.
 
 ## Architecture
 
@@ -206,6 +214,7 @@ wise-skill-hub/
 │   ├── agents.js            # agent Markdown parsing, Codex TOML rendering
 │   ├── mcp.js               # MCP definitions, ${VAR} expansion, JSON merge
 │   ├── toml.js              # Codex MCP TOML table reader/writer (zero-dependency)
+│   ├── hooks.js             # hub hook definitions + managed hook writers (Claude/Codex/Cursor)
 │   ├── setup-install.js     # install plan/apply, backups, lockfile, show/install
 │   ├── scan.js              # deterministic project detectors + recommendations
 │   ├── doctor.js            # static hub health engine, tolerant frontmatter, scoring
@@ -234,16 +243,16 @@ wise-skill-hub/
 ## Distribution and usage
 
 - Distributed directly from GitHub; no npm publication required. Run `npx -y github:canozturk88/wise-skill-hub <command>`.
-- Version pinning: `github:canozturk88/wise-skill-hub#v1.3.0`.
+- Version pinning: `github:canozturk88/wise-skill-hub#v1.4.0`.
 - License: MIT. Package metadata (`repository`, `homepage`, `bugs`, `files`, `keywords`) is configured for a future npm release if desired. See `CHANGELOG.md` for release history.
 
 ## Quality and current state
 
-- **280 tests passing** (`node --test`, including the FS-guard safety suite), covering config resolution, harness detection (including `hooks` capability metadata), sync planning, setup installation (JSON + Codex TOML MCP merge), MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore, symlink hardening), dependency declarations, semver `skillRanges` constraints, version compatibility (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`, project profiles (`profile list/show/match/create`) and project-scoped `.wise/profile.json` (`project detect/apply/report`), static skill evaluation (`eval` + opt-in model review), environment snapshots (`env snapshot/compare`), registry index/API/dashboard + token-gated publish (`registry`), site generation, HTTP serving, and CLI subprocess behavior.
+- **292 tests passing** (`node --test`, including the FS-guard safety suite), covering config resolution, harness detection (including `hooks` capability metadata), sync planning, setup installation (JSON + Codex TOML MCP merge), MCP merging, managed hooks (schema validation, preview/apply, backups, exact-entry updates/removals, state tracking, symlink/corrupt-config refusal), scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore, symlink hardening), dependency declarations, semver `skillRanges` constraints, version compatibility (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`, project profiles (`profile list/show/match/create`) and project-scoped `.wise/profile.json` (`project detect/apply/report`), static skill evaluation (`eval` + opt-in model review), environment snapshots (`env snapshot/compare`), registry index/API/dashboard + token-gated publish (`registry`), site generation, HTTP serving, and CLI subprocess behavior.
 - **CI:** `.github/workflows/ci.yml` runs `npm test` on Ubuntu, Windows, and macOS with Node 22, 24, and 26 (9-cell matrix); `engines.node` requires `>=22` (Node 18 and 20 are end-of-life).
 - **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog), and the full quality layer: static `doctor` health check, MCP health (`mcp list|doctor|test`), `harnesses --json` (with `hooks` capability metadata), static security scan (`security scan`), local hub snapshots (`snapshot`), dependency declarations + version check (`deps`, `version`), project profiles (`profile`), static skill evaluation (`eval`), and registry (`registry index|serve`) with dashboard and optional token-gated publishing.
 - **Advanced extensions:** skill frontmatter versions + semver `skillRanges`, deterministic `hub.lock.json` + `outdated`, secret-free environment snapshots (`env snapshot|compare`), project-scoped `.wise/profile.json` (`project detect|apply|report`), and opt-in OpenAI-compatible model review (`eval --model`).
-- **Release:** `1.3.0` (see `CHANGELOG.md`).
+- **Release:** `1.4.0` (see `CHANGELOG.md`).
 
 ## Known limitations
 
@@ -259,7 +268,7 @@ wise-skill-hub/
 - Model review (`eval --model`) is opt-in network access to an OpenAI-compatible chat completions endpoint; it is advisory and does not replace the deterministic static rubric.
 - Environment snapshots are file-based JSON documents compared on demand; there is no remote sync or automatic scheduling, and MCP configs contribute server names only.
 - `hub.lock.json` covers hub skills (versions + content hashes) only; it is not a package-manager lockfile for external tools.
-- The `hooks` field in `harnesses --json` is informational capability metadata only, not hook installation or validation.
+- Managed hook writes support `claude` (`~/.claude/settings.json`), `codex` (`~/.codex/hooks.json`), and `cursor` (`~/.cursor/hooks.json`); `opencode` plugins, `pi` extensions, and `copilot` are capability metadata only and report `hooks-unsupported`. Codex requires `/hooks` review/trust before new hooks run; hub ownership state lives in `~/.wise-skill-hub/hooks-state.json` and removal matches exact generated entries only.
 - `project apply` writes `.wise/profile.json` and does not automatically install the profile's setups/skills/agents/MCP.
 
 ## Documentation
@@ -272,4 +281,5 @@ wise-skill-hub/
 - `docs/specs/2026-12-18-eval-design.md`: skill evaluation rubric design.
 - `docs/specs/2026-12-18-registry-design.md`: read-only registry design.
 - `docs/specs/2026-12-18-advanced-extensions-design.md`: versioning/lock, environment snapshots, project-scoped profiles, model review, registry publishing/dashboard, and hooks metadata design.
+- `docs/specs/2026-12-21-hooks-design.md`: managed hooks schema, adapters, state tracking, and safety rules.
 - `docs/plans/`: implementation plans for M1, M2, M2.5, Skill Doctor, MCP Doctor, Security Scanner, Snapshot, and Dependency Management.

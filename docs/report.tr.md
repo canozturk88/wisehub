@@ -175,18 +175,26 @@ Komutlar: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - `project apply <profil> [dizin] [--apply] [--json]` hub profilinden `<dizin>/.wise/profile.json` (`{ version: 1, profile, tags, setups, skills, agents, mcp }`) yazar; varsayılan önizleme, `--apply` farklı mevcut dosyayı `~/wise-skill-hub-backup-<tarih>/projects/<hash>/profile.json` altına yedekler, symlink `.wise`/profil hedeflerini reddeder ve `{ project, profile, file, applied, backup, data }` döner.
 - `project report [dizin] [--json]` etiketleri, yerel profil durumunu, `profileStatus` (`none|invalid|not-found|ok`), eksik referanslı hub profilini, eşleşmeleri ve önerilen setup'ları döner. Symlink/düzenli olmayan yerel profil dosyaları geçersiz sayılır ve hiç okunmaz.
 
+### 19. Yönetilen hook'lar (`hooks`)
+
+- Hub hook tanımları `<hubRoot>/hooks/<ad>.json` altında tutulur: `{ name, description?, event, matcher?, command, timeout?, harnesses? }`; `name` dosya adıyla eşleşmeli, `event` kanonik bir olay olmalı, `timeout` pozitif tam sayı saniyedir (en fazla 3600), bilinmeyen alanlar reddedilir. `hooks list --json` çıktısı `{ hooks: [{ name, file, valid, error, description, event, matcher, command, timeout, harnesses }] }` şeklindedir.
+- `hooks status [--harness <id>] [--json]` salt-okunurdur ve harness başına `supported`, `status` (`ok|partial|missing|invalid|unsupported`), `configPath`, `installed`, `missing`, `error` raporlar.
+- `hooks install [ad...] [--harness <id>] [--apply] [--json]` ve `hooks remove [...]` önce plan üretir (önizleme hiçbir şey yazmaz); `--apply` JSON config'lerini yazar ve mevcut config'i ilk değişiklikte `~/wise-skill-hub-backup-<tarih>/hooks/<harness>/<dosya>` altına yedekler. Adaptörler: `claude` → `~/.claude/settings.json` (iç içe `hooks.<Event>` matcher grupları), `codex` → `~/.codex/hooks.json` (aynı iç içe şekil; Codex yeni hook'ların çalışması için `/hooks` üzerinden incelenip güvenilmesini ister), `cursor` → `~/.cursor/hooks.json` (`version: 1`, düz kayıtlar, camelCase olaylar). Diğer harness'lar/olaylar `hooks-unsupported` raporlar; symlink config'ler atlanır; bozuk config/durum dosyaları yazmadan `hooks-config-invalid`/durum hatası verir.
+- Hub tarafından kurulan kayıtlar tam üretilen girdiyle `~/.wise-skill-hub/hooks-state.json` içinde izlenir; güncelleme önceki birebir kaydı değiştirir, kaldırma yalnız durumdaki birebir hub kayıtlarını (durum yoksa mevcut tanımla eşleşenleri) siler ve kullanıcı tarafından düzenlenmiş girdilere dokunulmaz. Yönetilen kayıt kalmadığında durum dosyası silinir.
+- `doctor` `hooks/*.json` tanımlarını doğrular (`hook.invalid` hata issue'ları), `security scan` hook string değerlerini riskli komut/URL desenleriyle tarar; snapshot'lar `hooks/` kökünü içerir; `harnesses --json` Codex `hooks` yeteneğini `hooks` olarak raporlar.
+
 ## Desteklenen harness'lar
 
-| Harness | Skill'ler | Agent'lar | MCP |
-|---|---|---|---|
-| Claude Code (`claude`) | ✓ | Markdown | JSON (`~/.claude.json`) |
-| opencode | ✓ | Markdown | — |
-| pi | ✓ | — | — |
-| Codex | ✓ | TOML | TOML (`~/.codex/config.toml`) |
-| Cursor | ✓ | — | JSON (`~/.cursor/mcp.json`) |
-| GitHub Copilot (`copilot`) | ✓ | — | — |
+| Harness | Skill'ler | Agent'lar | MCP | Hooks |
+|---|---|---|---|---|
+| Claude Code (`claude`) | ✓ | Markdown | JSON (`~/.claude.json`) | `hooks` (`~/.claude/settings.json`) |
+| opencode | ✓ | Markdown | — | `plugins` (yalnız metadata) |
+| pi | ✓ | — | — | `extensions` (yalnız metadata) |
+| Codex | ✓ | TOML | TOML (`~/.codex/config.toml`) | `hooks` (`~/.codex/hooks.json`) |
+| Cursor | ✓ | — | JSON (`~/.cursor/mcp.json`) | `hooks` (`~/.cursor/hooks.json`) |
+| GitHub Copilot (`copilot`) | ✓ | — | — | — |
 
-MCP yazımı JSON yapılandırmalı harness'larda (`claude`, `cursor`) ve Codex TOML'de (`mcp_servers` tabloları) uygulanmıştır; diğerleri `harness-mcp-unsupported` raporlar.
+MCP yazımı JSON yapılandırmalı harness'larda (`claude`, `cursor`) ve Codex TOML'de (`mcp_servers` tabloları) uygulanmıştır; diğerleri `harness-mcp-unsupported` raporlar. Yönetilen hook yazımı `claude`, `codex` ve `cursor` için uygulanmıştır; diğerleri `hooks-unsupported` raporlar.
 
 ## Mimari
 
@@ -206,6 +214,7 @@ wise-skill-hub/
 │   ├── agents.js            # agent Markdown ayrıştırma, Codex TOML üretimi
 │   ├── mcp.js               # MCP tanımları, ${VAR} genişletme, JSON merge
 │   ├── toml.js              # Codex MCP TOML tablo okuyucu/yazıcı (sıfır bağımlılık)
+│   ├── hooks.js             # hub hook tanımları + yönetilen hook yazıcıları (Claude/Codex/Cursor)
 │   ├── setup-install.js     # kurulum planı/uygulama, yedekler, lockfile, show/install
 │   ├── scan.js              # deterministik proje dedektörleri + öneriler
 │   ├── doctor.js            # statik hub sağlık motoru, toleranslı frontmatter, skorlama
@@ -234,16 +243,16 @@ wise-skill-hub/
 ## Dağıtım ve kullanım
 
 - Doğrudan GitHub üzerinden dağıtılır; npm yayını gerekmez: `npx -y github:canozturk88/wise-skill-hub <komut>`.
-- Sürüm sabitleme: `github:canozturk88/wise-skill-hub#v1.3.0`.
+- Sürüm sabitleme: `github:canozturk88/wise-skill-hub#v1.4.0`.
 - Lisans: MIT. Paket metadata'sı (`repository`, `homepage`, `bugs`, `files`, `keywords`) ileride npm yayını istenirse hazırdır. Sürüm geçmişi için `CHANGELOG.md`'ye bakın.
 
 ## Kalite ve mevcut durum
 
-- **280 test geçiyor** (`node --test`, FS-guard güvenlik test paketi dahil): config çözümleme, harness tespiti (`hooks` yetenek metadata'sı dahil), senkron planlama, setup kurulumu (JSON + Codex TOML MCP merge), MCP birleştirme, tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular ve CLI sözleşmesi), yerel hub snapshot'ları (manifest bütünlüğü, path traversal, diff/verify, önizleme + yedekli restore, symlink sertleştirmesi), bağımlılık bildirimleri, semver `skillRanges` kısıtları, sürüm uyumluluğu (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`, proje profilleri (`profile list/show/match/create`) ve proje bazlı `.wise/profile.json` (`project detect/apply/report`), statik skill değerlendirmesi (`eval` + isteğe bağlı model incelemesi), ortam snapshot'ları (`env snapshot/compare`), registry index/API/dashboard + token'lı yayınlama (`registry`), site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
+- **292 test geçiyor** (`node --test`, FS-guard güvenlik test paketi dahil): config çözümleme, harness tespiti (`hooks` yetenek metadata'sı dahil), senkron planlama, setup kurulumu (JSON + Codex TOML MCP merge), MCP birleştirme, yönetilen hook'lar (şema doğrulama, önizleme/uygulama, yedekler, birebir kayıt güncelleme/kaldırma, durum takibi, symlink/bozuk config reddi), tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular ve CLI sözleşmesi), yerel hub snapshot'ları (manifest bütünlüğü, path traversal, diff/verify, önizleme + yedekli restore, symlink sertleştirmesi), bağımlılık bildirimleri, semver `skillRanges` kısıtları, sürüm uyumluluğu (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`, proje profilleri (`profile list/show/match/create`) ve proje bazlı `.wise/profile.json` (`project detect/apply/report`), statik skill değerlendirmesi (`eval` + isteğe bağlı model incelemesi), ortam snapshot'ları (`env snapshot/compare`), registry index/API/dashboard + token'lı yayınlama (`registry`), site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
 - **CI:** `.github/workflows/ci.yml` `npm test` komutunu Ubuntu, Windows ve macOS üzerinde Node 22, 24 ve 26 ile çalıştırır (9 hücreli matris); `engines.node` `>=22` gerektirir (Node 18 ve 20 kullanım ömrünü tamamladı).
 - **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu) ve tam kalite katmanı: statik `doctor` sağlık kontrolü, MCP sağlığı (`mcp list|doctor|test`), `harnesses --json` (`hooks` yetenek metadata'sı ile), statik güvenlik taraması (`security scan`), yerel hub snapshot'ları (`snapshot`), bağımlılık bildirimleri + sürüm kontrolü (`deps`, `version`), proje profilleri (`profile`), statik skill değerlendirmesi (`eval`) ve registry (`registry index|serve`) (dashboard + isteğe bağlı token'lı yayınlama).
 - **İleri seviye eklentiler:** skill frontmatter sürümleri + semver `skillRanges`, deterministik `hub.lock.json` + `outdated`, secret içermeyen ortam snapshot'ları (`env snapshot|compare`), proje bazlı `.wise/profile.json` (`project detect|apply|report`) ve isteğe bağlı OpenAI uyumlu model incelemesi (`eval --model`).
-- **Sürüm:** `1.3.0` (`CHANGELOG.md`).
+- **Sürüm:** `1.4.0` (`CHANGELOG.md`).
 
 ## Bilinen sınırlar
 
@@ -259,7 +268,7 @@ wise-skill-hub/
 - Model incelemesi (`eval --model`) OpenAI uyumlu chat completions endpoint'ine isteğe bağlı ağ erişimidir; yol göstericidir ve deterministik statik rubriğin yerini almaz.
 - Ortam snapshot'ları dosya tabanlı JSON belgeleridir ve istek üzerine karşılaştırılır; uzak senkron veya otomatik zamanlama yoktur ve MCP config'leri yalnız sunucu adlarını verir.
 - `hub.lock.json` yalnız hub skill'lerini (sürümler + içerik hash'leri) kapsar; dış araçlar için paket yöneticisi lockfile'ı değildir.
-- `harnesses --json` içindeki `hooks` alanı yalnız bilgilendirici yetenek metadata'sıdır; hook kurulumu veya doğrulaması değildir.
+- Yönetilen hook yazımı `claude` (`~/.claude/settings.json`), `codex` (`~/.codex/hooks.json`) ve `cursor` (`~/.cursor/hooks.json`) için desteklenir; `opencode` plugin'leri, `pi` extension'ları ve `copilot` yalnız yetenek metadata'sıdır ve `hooks-unsupported` raporlar. Codex yeni hook'ların çalışması için `/hooks` incelemesi/güveni ister; hub sahiplik durumu `~/.wise-skill-hub/hooks-state.json` içinde tutulur ve kaldırma yalnız birebir üretilen kayıtlarla eşleşir.
 - `project apply` yalnız `.wise/profile.json` yazar; profilin setup/skill/agent/MCP'lerini otomatik kurmaz.
 
 ## Dokümantasyon
@@ -272,4 +281,5 @@ wise-skill-hub/
 - `docs/specs/2026-12-18-eval-design.md`: skill değerlendirme rubriği tasarımı.
 - `docs/specs/2026-12-18-registry-design.md`: salt-okunur registry tasarımı.
 - `docs/specs/2026-12-18-advanced-extensions-design.md`: sürümleme/lock, ortam snapshot'ları, proje bazlı profiller, model incelemesi, registry yayınlama/dashboard ve hooks metadata tasarımı.
+- `docs/specs/2026-12-21-hooks-design.md`: yönetilen hook şeması, adaptörler, durum takibi ve güvenlik kuralları.
 - `docs/plans/`: M1, M2, M2.5, Skill Doctor, MCP Doctor, Security Scanner, Snapshot ve Dependency Management uygulama planları.

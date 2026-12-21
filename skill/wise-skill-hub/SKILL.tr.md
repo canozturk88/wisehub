@@ -20,6 +20,10 @@ description: Kodlama ajanı harness'larının (Claude Code, opencode, pi, Codex,
 | `wise-skill-hub mcp list [--json]` | Hub MCP tanımlarını listeler (transport, komut/redakte URL, yalnız ortam değişkeni adları — değerler asla gösterilmez) | Tanımlı MCP sunucularını görmek için |
 | `wise-skill-hub mcp doctor [--json]` | Statik MCP sağlık raporu (hub tanımları + etkin harness config'leri; çevrimdışı, süreç başlatmaz) | Hub düzenlemeleri öncesi/sonrası MCP kurulumunu doğrulamak için |
 | `wise-skill-hub mcp test <ad> [--live] [--timeout <ms>] [--json]` | Tek hub MCP sunucusunu test eder: varsayılan statik kontrol; `--live` `initialize` + `tools/list` çalıştırır (secret-güvenli) | Tek MCP sunucusunu doğrulamak için; **`--live` yalnız kullanıcı isteği/onayıyla** |
+| `wise-skill-hub hooks list [--json]` | Hub hook tanımlarını (`hooks/*.json`) ve doğrulama hatalarını listeler | Yönetilen hook'ları incelemek için |
+| `wise-skill-hub hooks status [--harness <id>] [--json]` | Harness başına kurulu/eksik hook kayıtlarını gösterir (salt-okunur) | Hook sapmasını kontrol etmek için |
+| `wise-skill-hub hooks install [ad...] [--harness <id>] [--apply] [--json]` | Varsayılan **önizleme**; `--apply` hook config'lerini yedek + durum takibiyle yazar (Claude/Codex/Cursor) | **`--apply` yalnız kullanıcı onayıyla** |
+| `wise-skill-hub hooks remove [ad...] [--harness <id>] [--apply] [--json]` | Varsayılan **önizleme**; `--apply` birebir hub kayıtlı hook'ları kaldırır | **`--apply` yalnız kullanıcı onayıyla** |
 | `wise-skill-hub security scan [--strict] [--json]` | Hub içeriğinde statik risk deseni taraması (skill, agent, MCP tanımları; secret-güvenli, salt-okunur, çevrimdışı; bulgular sezgisel, garanti değil) | "Hub'ım güvenli mi?" sorusunda veya hub içeriğini paylaşmadan önce |
 | `wise-skill-hub snapshot create [etiket] [--json]` | Hub içeriğinin yerel anlık görüntüsü (manifest + içerik, `~/.wise-skill-hub/snapshots/<id>/` altında; ağ yok, süreç yok) | Riskli hub düzenlemeleri öncesi |
 | `wise-skill-hub snapshot list [--json]` | Yerel snapshot'ları listeler (en yeni önce) | Snapshot seçmek için |

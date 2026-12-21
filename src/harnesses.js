@@ -70,7 +70,7 @@ const BUILTIN_HARNESSES = [
     agentsDir: '~/.codex/agents',
     detectPath: '~/.codex',
     mcp: { format: 'toml', configPath: '~/.codex/config.toml', keyPath: ['mcp_servers'] },
-    hooks: 'none',
+    hooks: 'hooks',
   },
   {
     id: 'cursor',

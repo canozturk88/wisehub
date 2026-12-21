@@ -173,6 +173,6 @@ test('harness hooks yetenek alanı: builtin + custom override', () => {
   const hs = resolveHarnesses({ config: resolved.config, paths: resolved.paths, homeDir: home, legacy: false });
   const by = Object.fromEntries(hs.map((h) => [h.id, h]));
   assert.equal(by.claude.hooks, 'hooks');
-  assert.equal(by.codex.hooks, 'none');
+  assert.equal(by.codex.hooks, 'hooks');
   assert.equal(by.my.hooks, 'custom-hooks');
 });

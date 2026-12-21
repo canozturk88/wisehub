@@ -34,22 +34,22 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.3.0`.
+Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.4.0`.
 
 > Examples below use the short form `wise-skill-hub <command>`. If the CLI is not on your PATH, replace `wise-skill-hub` with `npx -y github:canozturk88/wise-skill-hub`.
 
 ## Supported harnesses
 
-| Harness | Skills | Agents | MCP |
-|---|---|---|---|
-| Claude Code (`claude`) | ✓ | Markdown (`~/.claude/agents`) | JSON (`~/.claude.json`) |
-| opencode | ✓ | Markdown (`~/.config/opencode/agent`) | — |
-| pi | ✓ | — | — |
-| Codex | ✓ | TOML (`~/.codex/agents`) | — |
-| Cursor | ✓ | — | JSON (`~/.cursor/mcp.json`) |
-| GitHub Copilot (`copilot`) | ✓ | — | — |
+| Harness | Skills | Agents | MCP | Hooks |
+|---|---|---|---|---|
+| Claude Code (`claude`) | ✓ | Markdown (`~/.claude/agents`) | JSON (`~/.claude.json`) | `hooks` (`~/.claude/settings.json`) |
+| opencode | ✓ | Markdown (`~/.config/opencode/agent`) | — | `plugins` (metadata only) |
+| pi | ✓ | — | — | `extensions` (metadata only) |
+| Codex | ✓ | TOML (`~/.codex/agents`) | TOML (`~/.codex/config.toml`) | `hooks` (`~/.codex/hooks.json`) |
+| Cursor | ✓ | — | JSON (`~/.cursor/mcp.json`) | `hooks` (`~/.cursor/hooks.json`) |
+| GitHub Copilot (`copilot`) | ✓ | — | — | — |
 
-Skill links use junctions on Windows (no administrator privileges required) and symlinks on macOS/Linux. Custom harnesses can be added in `~/.wise-skill-hub/config.json` with an `id`, `skillsDir`, and optional `agentsDir`/`mcp`. Harness definitions also carry an informational `hooks` capability descriptor (`claude`: `hooks`, `opencode`: `plugins`, `pi`: `extensions`, `cursor`: `hooks`, `codex`/`copilot`: `none`; custom harnesses default to `unknown` or a config `hooks` override) exposed by `harnesses --json` — it is metadata only, not hook installation.
+Skill links use junctions on Windows (no administrator privileges required) and symlinks on macOS/Linux. Custom harnesses can be added in `~/.wise-skill-hub/config.json` with an `id`, `skillsDir`, and optional `agentsDir`/`mcp`. Harness definitions also carry a `hooks` capability descriptor (`claude`/`codex`/`cursor`: `hooks`, `opencode`: `plugins`, `pi`: `extensions`, `copilot`: `none`; custom harnesses default to `unknown` or a config `hooks` override) exposed by `harnesses --json`. Managed hook writing is supported for `claude`, `codex`, and `cursor`; other harnesses report `hooks-unsupported`.
 
 ## Commands
 
@@ -61,7 +61,11 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub mcp list [--json]` | List hub MCP definitions (env variable names only; values never shown; URLs redacted) |
 | `wise-skill-hub mcp doctor [--json]` | Static MCP health report (hub definitions + enabled harness configs; offline, no processes) |
 | `wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]` | Test one hub MCP server (default static; `--live` runs `initialize` + `tools/list`; secret-safe) |
-| `wise-skill-hub security scan [--strict] [--json]` | Static heuristic risk scan of hub content (skills, agents, MCP definitions); secret-safe, offline; findings are not a security guarantee |
+| `wise-skill-hub hooks list [--json]` | List hub hook definitions (`hooks/*.json`) |
+| `wise-skill-hub hooks status [--harness <id>] [--json]` | Show hook installation status per harness (read-only) |
+| `wise-skill-hub hooks install [name...] [--harness <id>] [--apply] [--json]` | Install hub hooks into Claude/Codex/Cursor configs (default preview; `--apply` backs up and writes) |
+| `wise-skill-hub hooks remove [name...] [--harness <id>] [--apply] [--json]` | Remove hub-managed hooks (default preview; `--apply` backs up and writes) |
+| `wise-skill-hub security scan [--strict] [--json]` | Static heuristic risk scan of hub content (skills, agents, MCP and hook definitions); secret-safe, offline; findings are not a security guarantee |
 | `wise-skill-hub snapshot create [label] [--json]` | Create a local snapshot of hub content (manifest + content under `~/.wise-skill-hub/snapshots/<id>/`) |
 | `wise-skill-hub snapshot list [--json]` | List local snapshots (newest first) |
 | `wise-skill-hub snapshot show <id> [--json]` | Show a snapshot manifest and summary |
@@ -362,6 +366,36 @@ wise-skill-hub mcp test pgbot --live --timeout 5000  # live initialize + tools/l
 - **`mcp test <name> [--live] [--timeout <ms>] [--json]`** checks one hub definition with the same rules. Without `--live` it is purely static (`live: null`). With `--live`, and only when the static check has no errors, it expands `${VAR}` placeholders and probes the server: stdio runs `initialize` → `notifications/initialized` → `tools/list` over newline-delimited JSON-RPC; HTTP uses Streamable HTTP (JSON or SSE response, `Mcp-Session-Id`). A failed probe adds the error issue `mcp.live-failed`, sets `live: { ok: false, tools: [] }`, and yields status `failed`; success yields `live: { ok: true, tools: [...] }`. `--timeout` is a positive integer in milliseconds (default `10000`); anything else prints an error and exits `1`. Missing names, invalid names, and unknown subcommands also exit `1`. JSON contract: `{ name, source: "hub", transport, status, issues, live: { ok, tools } | null }`.
 - **Secret safety:** env values, header values, and server stderr are never printed; env appears by name only, URLs are shown without userinfo/query/fragment, and known sensitive values (length ≥ 3) in probe error messages are masked as `***`. Static commands never open sockets or start processes; only `mcp test --live` starts the configured server or makes HTTP requests.
 
+## Managed hooks (`hooks ...`)
+
+```bash
+wise-skill-hub hooks list                         # hub hook definitions (hooks/*.json)
+wise-skill-hub hooks status [--harness claude]    # installed/missing per harness
+wise-skill-hub hooks install                      # preview: nothing is written
+wise-skill-hub hooks install guard --apply        # write with backup + state tracking
+wise-skill-hub hooks remove guard --apply         # remove hub-managed hook entries
+```
+
+Hub hook definitions live in `<hubRoot>/hooks/<name>.json`:
+
+```json
+{
+  "name": "guard",
+  "description": "Block destructive shell commands",
+  "event": "PreToolUse",
+  "matcher": "Bash",
+  "command": "node /absolute/path/to/guard.js",
+  "timeout": 10,
+  "harnesses": ["claude", "codex", "cursor"]
+}
+```
+
+- `event` is a canonical event (`SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PreCompact`, `SubagentStart`, `SubagentStop`, `Stop`, etc.); each adapter maps it to its native name (`cursor` uses camelCase, e.g. `preToolUse`). Optional `matcher`, `timeout` (positive integer seconds, max 3600), and `harnesses` filter are validated; unknown fields are rejected.
+- **Writers:** `claude` → `~/.claude/settings.json` (`hooks.<Event>` nested matcher groups), `codex` → `~/.codex/hooks.json` (same nested group shape), `cursor` → `~/.cursor/hooks.json` (`version: 1`, flat entries with camelCase events). Other harnesses report `hooks-unsupported`; events not supported by a harness report `hooks-unsupported` with reason `event-unsupported`.
+- **Safety:** preview by default; `--apply` backs up an existing config to `~/wise-skill-hub-backup-<date>/hooks/<harness>/<file>` before its first modification; other settings and user hooks are preserved; symlinked config/state targets are never written; invalid config/state files are refused without touching them.
+- **Ownership & updates:** hub-managed entries are tracked in `~/.wise-skill-hub/hooks-state.json` with their exact generated entry. Updating a definition removes the previous exact entry and writes the new one; `remove` only removes exact hub-owned entries (or entries matching the current definition if state is missing). If a user edits an entry, it is left untouched and reported as missing/absent.
+- **Codex trust:** Codex requires reviewing and trusting new hooks via `/hooks` before they run; `hooks install` prints a reminder when Codex is targeted. Hooks are commands that harnesses execute automatically — review definitions before applying.
+
 ## Security scan (`security scan`)
 
 ```bash
@@ -370,7 +404,7 @@ wise-skill-hub security scan --strict       # medium findings also exit 1
 wise-skill-hub security scan --json         # machine-readable report
 ```
 
-`security scan` statically scans hub content for risky patterns: `skills/` and `agents/` recursively (all regular text files) and `mcp/*.json` (env/header literal secrets). It is read-only and offline: it never writes files, never accesses the network, never starts processes, and **never reads `.env*` files**. Hidden (`.`) entries, symlinks, files larger than 512 KB, and binary files (containing NUL bytes) are skipped.
+`security scan` statically scans hub content for risky patterns: `skills/` and `agents/` recursively (all regular text files), `mcp/*.json` (env/header literal secrets and string values), and `hooks/*.json` (hook command/string values). It is read-only and offline: it never writes files, never accesses the network, never starts processes, and **never reads `.env*` files**. Hidden (`.`) entries, symlinks, files larger than 512 KB, and binary files (containing NUL bytes) are skipped.
 
 > **Not a security guarantee.** This is a static heuristic pattern scan; the absence of findings does not mean the hub is safe, and every finding needs human review. The disclaimer is printed in human output and included as `disclaimer` in JSON.
 
@@ -683,6 +717,7 @@ Safety tests (`node --test test/safety.test.js`) run the CLI under a preload fil
 - **Quality layer** complete: static hub health check (`doctor`), MCP health (`mcp list|doctor|test`), `harnesses --json` (with `hooks` capability metadata), static security scan (`security scan`), local hub snapshots (`snapshot`), dependency declarations + version check (`deps`, `version`), project profiles (`profile`), static skill evaluation (`eval`), and registry (`registry index|serve`) with dashboard and optional token-gated publishing.
 - **Advanced extensions** complete: skill frontmatter versions + semver `skillRanges` constraints, deterministic `hub.lock.json` + `outdated` drift check, secret-free environment snapshots (`env snapshot|compare`), project-scoped `.wise/profile.json` (`project detect|apply|report`), and opt-in OpenAI-compatible model review (`eval --model`).
 - MCP writes are supported on JSON-config harnesses (`claude`, `cursor`) and Codex TOML (`~/.codex/config.toml`, `[mcp_servers.<name>]` tables); other harnesses report `harness-mcp-unsupported`.
+- **Managed hooks:** hub-defined hooks (`hooks/*.json`) are installed/removed with `hooks list|status|install|remove` (preview by default, backups, exact-entry state tracking, symlink refusal, Claude/Codex/Cursor adapters). `hooks` capability metadata is exposed by `harnesses --json`; `doctor` validates hook definitions and `security scan` scans hook commands.
 - In a company hub, skill updates are performed with `hub pull`; `apply` skips the skills CLI step.
 
 ## License
