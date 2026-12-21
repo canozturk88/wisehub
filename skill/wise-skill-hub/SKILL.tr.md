@@ -32,7 +32,7 @@ description: Kodlama ajanı harness'larının (Claude Code, opencode, pi, Codex,
 | `wise-skill-hub apply [--update <id>] [isim...]` | Güncellemeleri UYGULAR (skill güncellemesi ve `--update <id>` ile yapılandırılmış güncelleyici) | **Yalnız kullanıcı onayıyla** |
 | `wise-skill-hub setup list [--refresh] [--source <ad>]` | Hub + kaynaklardaki setup'ları listeler (`--refresh` kaynakları git ile günceller) | Setup keşfi |
 | `wise-skill-hub setup show <ad>` | Setup içeriği + kurulum önizlemesi (salt-önizleme) | Kullanıcı bir setup'ı incelemek istediğinde |
-| `wise-skill-hub setup install <ad> [--apply]` | Varsayılan **önizleme**; `--apply` yazar (skill/agent/MCP, backup, lockfile, sonunda sync) | **`--apply` yalnız kullanıcı onayıyla** |
+| `wise-skill-hub setup install <ad> [--apply]` | Varsayılan **önizleme**; `--apply` yazar (skill/agent/MCP; JSON veya Codex TOML config, backup, lockfile, sonunda sync) | **`--apply` yalnız kullanıcı onayıyla** |
 | `wise-skill-hub setup publish <dosya>` | Setup dosyasını doğrulayıp hub'a `setups/<ad>.json` olarak kopyalar | Kullanıcı setup yayınlamak istediğinde |
 | `wise-skill-hub scan [dizin] [--json]` | Projeyi tarar, teknoloji etiketleri + önerilen setup'ları raporlar (salt-okunur, ağsız) | "Bu projeye ne lazım?" sorusunda |
 | `wise-skill-hub site [--out <dizin>]` | Hub içeriğinden tek dosyalık statik HTML web kataloğu üretir (default: `./wise-skill-hub-site`) | Kataloğu paylaşmak için (GitHub Pages/intranet) |

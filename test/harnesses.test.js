@@ -14,6 +14,8 @@ function resolvedFor(home, userCfg = { version: 1, hub: { root: path.join(home, 
 test('BUILTIN_HARNESSES: 6 yerleşik harness, gerekli alanlar', () => {
   assert.deepEqual(BUILTIN_HARNESSES.map(h => h.id), ['claude', 'opencode', 'pi', 'codex', 'cursor', 'copilot']);
   for (const h of BUILTIN_HARNESSES) { assert.ok(h.skillsDir.startsWith('~/')); assert.ok(h.label); }
+  const codex = BUILTIN_HARNESSES.find(h => h.id === 'codex');
+  assert.deepEqual(codex.mcp, { format: 'toml', configPath: '~/.codex/config.toml', keyPath: ['mcp_servers'] });
 });
 
 test('resolveHarnesses (config modu): algılanan etkin, algılanmayan etkin değil', () => {

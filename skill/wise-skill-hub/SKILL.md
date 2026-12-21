@@ -32,7 +32,7 @@ If `wise-skill-hub` is not available on PATH, invoke the same commands as `npx -
 | `wise-skill-hub apply [--update <id>] [name...]` | APPLIES updates (skills update, and the configured updater with `--update <id>`) | **Only with user approval** |
 | `wise-skill-hub setup list [--refresh] [--source <name>]` | Lists setups in hub + sources (`--refresh` pulls sources via git) | Setup discovery |
 | `wise-skill-hub setup show <name>` | Setup content + install preview (read-only) | When the user wants to inspect a setup |
-| `wise-skill-hub setup install <name> [--apply]` | Default is **preview**; `--apply` writes (skill/agent/MCP, backup, lockfile, then sync) | **`--apply` only with user approval** |
+| `wise-skill-hub setup install <name> [--apply]` | Default is **preview**; `--apply` writes (skill/agent/MCP; JSON or Codex TOML config, backup, lockfile, then sync) | **`--apply` only with user approval** |
 | `wise-skill-hub setup publish <file>` | Validates the setup file and copies it to hub `setups/<name>.json` | When the user wants to publish a setup |
 | `wise-skill-hub scan [dir] [--json]` | Scans the project, reports technology tags + recommended setups (read-only, offline) | When asked "what does this project need?" |
 | `wise-skill-hub site [--out <dir>]` | Generates a single-file static HTML web catalog from hub content (default: `./wise-skill-hub-site`) | To share the catalog (GitHub Pages/intranet) |

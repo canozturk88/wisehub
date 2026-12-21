@@ -2,6 +2,19 @@
 
 All notable changes to `wise-skill-hub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-21
+
+### Added
+
+- **Codex TOML MCP support:** `setup install --apply` now writes Codex MCP servers as `[mcp_servers.<name>]` tables in `~/.codex/config.toml` (stdio: `command`/`args`/`env`; HTTP: `url`/`http_headers`) via the new zero-dependency `src/toml.js` reader/writer. Unrelated tables and comments are preserved; updates are backed up under the standard backup directory; symlink targets are skipped; `${VAR}` expansion and `env-missing` behavior match JSON harnesses. Inline/dotted `mcp_servers` definitions, malformed TOML, and unsupported field combinations (stdio `headers`, HTTP `env`) are refused with `mcp-config-invalid` without touching the file.
+- **Codex TOML health & inventory:** `mcp doctor` audits enabled Codex `config.toml` MCP servers (including HTTP `http_headers`), `env snapshot` reports Codex MCP server names/config status, and `doctor` recognizes TOML MCP support in harness compatibility checks. `harnesses --json` now shows Codex `mcp.format: "toml"`.
+
+### Fixed
+
+- **MCP Doctor hardening:** shared secret redaction masks env/header values (including `Bearer`/`Basic` token substrings) in live probe errors; `redactUrl` fallback strips query/fragment before userinfo cleanup; `mcp list` sorts servers and trims/omits empty descriptions; issue lines reuse severity icons consistently; bare/empty `--timeout` values fail cleanly; stdio probes wait for process `close` instead of racing `exit`.
+- **Security scan:** `mcp/*.json` string values (command/args/description/url) are now scanned for risky command, URL, remote-code-execution, credential-access, and exfiltration patterns (MCP prompt-injection text remains out of scope).
+- Tests: 280 passing (including new TOML parser/writer, Codex setup install, MCP doctor/env/doctor integration, and safety tests).
+
 ## [1.2.2] - 2026-12-19
 
 ### Added

@@ -7,7 +7,7 @@ const { expandHome } = require('./config.js');
 
 /**
  * @typedef {Object} McpConfig
- * @property {'json'} format
+ * @property {'json'|'toml'} format
  * @property {string} configPath
  * @property {string[]} keyPath
  */
@@ -69,7 +69,7 @@ const BUILTIN_HARNESSES = [
     skillsDir: '~/.codex/skills',
     agentsDir: '~/.codex/agents',
     detectPath: '~/.codex',
-    mcp: null,
+    mcp: { format: 'toml', configPath: '~/.codex/config.toml', keyPath: ['mcp_servers'] },
     hooks: 'none',
   },
   {

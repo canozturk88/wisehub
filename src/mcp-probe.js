@@ -2,34 +2,10 @@
 // wise-skill-hub — canlı MCP probu (stdio NDJSON JSON-RPC + HTTP/SSE Streamable HTTP).
 // Sıfır bağımlılık, Node >= 22. Sunucu stderr'i asla okunmaz/yazdırılmaz; hata metinleri redakte edilir.
 const { spawn } = require('child_process');
+const { makeRedactor } = require('./redact.js');
 
 const PROTOCOL_VERSION = '2024-11-05';
-const CLIENT_INFO = { name: 'wise-skill-hub', version: '0.1.0' };
-
-function makeRedactor(server) {
-  const secrets = [];
-  const collect = (obj) => {
-    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
-    try {
-      for (const value of Object.values(obj)) {
-        if (typeof value === 'string' && value.length >= 3) secrets.push(value);
-      }
-    } catch {
-      // Toplama başarısızsa redaksiyon yapılmaz.
-    }
-  };
-  collect(server && server.env);
-  collect(server && server.headers);
-  // Uzun sırlar önce maskelenir; kısa sır onların parçası olabilir.
-  secrets.sort((a, b) => b.length - a.length);
-  return (text) => {
-    let out = text == null ? '' : String(text);
-    for (const secret of secrets) {
-      if (secret) out = out.split(secret).join('***');
-    }
-    return out;
-  };
-}
+const CLIENT_INFO = { name: 'wise-skill-hub', version: '1.3.0' };
 
 function extractTools(result) {
   if (!result || typeof result !== 'object' || !Array.isArray(result.tools)) return [];
@@ -186,8 +162,9 @@ function probeStdio(server, { env, timeoutMs, platform, spawnImpl, redact }) {
 
     if (child && typeof child.on === 'function') {
       child.on('error', (err) => fail(err));
-      child.on('exit', (code) => {
-        if (!settled) fail(new Error(`process exited (code ${code})`));
+      // 'exit' yerine 'close': stdout'un son verisi işlenmeden süreç çıkışı yarışı oluşmasın.
+      child.on('close', (code) => {
+        if (!settled) fail(new Error(`process closed (code ${code})`));
       });
     }
     if (child && child.stdin) {

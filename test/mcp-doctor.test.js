@@ -63,6 +63,21 @@ test('redactUrl: parse edilemeyen ve authority olmayan URL\'lerde userinfo sızm
   }
 });
 
+test('redactUrl: parse edilemeyen URL query içindeki @ host\'u kısaltmaz (fallback sırası)', () => {
+  const out = redactUrl('http://h ost?x=a@b#frag@c');
+  assert.equal(out, 'http://h ost');
+  assert.ok(!out.includes('@'));
+  assert.ok(!out.includes('a@b'));
+});
+
+test('resolveExecutable: enjekte win32 platformu PATHEXT ile .EXE çözer', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-res-'));
+  const exe = path.join(dir, 'demo-tool.EXE');
+  fs.writeFileSync(exe, 'x');
+  assert.equal(resolveExecutable('demo-tool', { env: { PATH: dir, PATHEXT: '.COM;.EXE;.BAT;.CMD' }, platform: 'win32' }), exe);
+  assert.equal(resolveExecutable('demo-tool', { env: { PATH: dir, PATHEXT: '.COM' }, platform: 'win32' }), null);
+});
+
 test('redactUrl: protocol-relative ve çift @ fallback userinfo/secret sızdırmaz', () => {
   const protoRel = '//user:secret@host/mcp?token=x';
   const doubleAt = 'http://user:p@ss@mcp example.com/mcp?token=x';
@@ -330,6 +345,26 @@ test('cmdMcpList: boş hub listEmpty; http satırı url hedefini kullanır', () 
   assert.ok(text.includes('dual [http] https://mcp.example.com/v2'));
   assert.ok(!text.includes('node'), text);
   assert.ok(!text.includes('token=x'), text);
+
+  const sortedHome = mkHome({
+    mcp: {
+      zeta: { command: 'node', description: '  Zeta server  ' },
+      alpha: { command: 'node', description: '   ' },
+    },
+  });
+  const sortedJson = [];
+  assert.equal(cmdMcpList({ resolved: sortedHome, json: true, log: (...x) => sortedJson.push(x.join(' ')) }), 0);
+  const sortedServers = JSON.parse(sortedJson.join('\n')).servers;
+  assert.deepEqual(sortedServers.map((s) => s.name), ['alpha', 'zeta']);
+  assert.equal(sortedServers[1].description, 'Zeta server');
+  assert.equal(sortedServers[0].description, '');
+  const sortedHuman = [];
+  assert.equal(cmdMcpList({ resolved: sortedHome, log: (...x) => sortedHuman.push(x.join(' ')) }), 0);
+  const lines = sortedHuman.join('\n').split('\n');
+  const alphaLine = lines.find((l) => l.startsWith('alpha '));
+  const zetaLine = lines.find((l) => l.startsWith('zeta '));
+  assert.ok(alphaLine && !alphaLine.includes('—') && !alphaLine.trimEnd().endsWith('-'), `boş açıklama sarkmamalı: ${alphaLine}`);
+  assert.ok(zetaLine && zetaLine.includes('Zeta server'));
 });
 
 test('cmdMcpDoctor: insan çıktısı durum (büyük harf), [code] ve özet içerir', () => {
@@ -353,4 +388,51 @@ test('cmdMcpDoctor: insan çıktısı durum (büyük harf), [code] ve özet içe
   assert.ok(text.includes(t('en', 'mcp.doctorSummary', {
     healthy: 1, warning: 1, failed: 1, servers: 3,
   })), text);
+});
+
+test('runMcpDoctor: Codex TOML harness config (stdio/http/env/bozuk)', () => {
+  const r = mkHome({ homeDirs: ['.claude', '.codex'] });
+  const file = path.join(r.paths.home, '.codex', 'config.toml');
+  write(file, `model = "gpt"
+
+[mcp_servers.local]
+command = "node"
+env = { TOKEN = "\${MISSING_CODEX_TOK}" }
+
+[mcp_servers.http]
+url = "https://example.com/mcp"
+http_headers = { Authorization = "Bearer TOP_SECRET_TOKEN" }
+
+[mcp_servers.plain]
+url = "http://example.com/mcp"
+
+[mcp_servers.bad]
+description = "no command or url"
+
+[mcp_servers.empty]
+`);
+  const env = {
+    PATH: process.env.PATH || process.env.Path,
+    PATHEXT: process.env.PATHEXT,
+  };
+  const res = runMcpDoctor({ resolved: r, env });
+  const by = Object.fromEntries(res.servers.map(s => [`${s.source}:${s.name}`, s]));
+  assert.equal(by['codex:local'].status, 'failed');
+  assert.ok(by['codex:local'].issues.some(i => i.code === 'mcp.env-missing' && i.message.includes('MISSING_CODEX_TOK')));
+  assert.equal(by['codex:http'].status, 'healthy');
+  assert.equal(by['codex:plain'].status, 'warning');
+  assert.ok(by['codex:plain'].issues.some(i => i.code === 'mcp.insecure-url'));
+  assert.equal(by['codex:bad'].status, 'failed');
+  assert.ok(by['codex:bad'].issues.some(i => i.code === 'harness.mcp-server-invalid'));
+  assert.equal(by['codex:empty'].status, 'failed');
+  const text = JSON.stringify(res);
+  assert.ok(!text.includes('TOP_SECRET_TOKEN'));
+  assert.ok(!text.includes('Bearer'));
+
+  const r2 = mkHome({ homeDirs: ['.claude', '.codex'] });
+  write(path.join(r2.paths.home, '.codex', 'config.toml'), '[mcp_servers.x]\ncommand = npx\n');
+  const res2 = runMcpDoctor({ resolved: r2, env });
+  const cfg = res2.servers.find(s => s.source === 'codex' && s.transport === 'config');
+  assert.ok(cfg && cfg.status === 'failed');
+  assert.ok(cfg.issues.some(i => i.code === 'harness.mcp-config-invalid'));
 });

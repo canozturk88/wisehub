@@ -74,7 +74,7 @@ Komutlar: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - **Varsayılan önizleme:** `setup install` `--apply` olmadan hiçbir şey yazmaz.
 - **Skill kurulumu:** eksik öğeler hub'a kopyalanır; aynı içerikli öğeler atlanır; farklı hub öğeleri yedeklenip üzerine yazılır; korunan isimlere ve yerel symlink'lere dokunulmaz.
 - **Agent kurulumu:** kanonik Markdown tanımları Claude/opencode tarzı agent dizinlerine kopyalanır; Codex agent'ları TOML'a dönüştürülür.
-- **MCP kurulumu:** JSON yapılandırmaları (`~/.claude.json`, `~/.cursor/mcp.json`) diğer tüm anahtarlar korunarak birleştirilir; metadata ayıklanır; `${VAR}` ortam yer tutucuları genişletilir, eksik değişken o yazımı iptal eder (`env-missing`). Bozuk harness config'leri asla ezilmez (`mcp-config-invalid`).
+- **MCP kurulumu:** JSON yapılandırmaları (`~/.claude.json`, `~/.cursor/mcp.json`) diğer tüm anahtarlar korunarak birleştirilir; Codex MCP sunucuları `~/.codex/config.toml` içine `[mcp_servers.<ad>]` tabloları olarak birleştirilir (stdio: `command`/`args`/`env`; HTTP: `url`/`http_headers`) ve ilgisiz tablolar ile yorumlar korunur. Metadata ayıklanır; `${VAR}` ortam yer tutucuları genişletilir, eksik değişken o yazımı iptal eder (`env-missing`). Bozuk harness config'leri ve güvensiz inline/dotted Codex tanımları asla ezilmez (`mcp-config-invalid`).
 - **Kaynaklar:** `setupSources` ile ek Git depoları tanımlanabilir; yalnız `setup list --refresh` ağa çıkar, diğer her şey önbellekten çevrimdışı çalışır.
 - **Köken ve lockfile:** setup'tan kopyalanan öğeler `.skill-lock.json` içine `sourceType: "setup"` ile kaydedilir; güncelleme kontrolleri bu girdileri atlar.
 - **Yedekler:** tüm üzerine yazmalar `~/wise-skill-hub-backup-<tarih>/` altına yedeklenir.
@@ -109,7 +109,7 @@ Komutlar: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 ### 10. MCP sağlığı (`mcp list` / `mcp doctor` / `mcp test`)
 
 - `mcp list [--json]`, hub `mcp/<ad>.json` tanımlarını listeler: transport, komut veya redakte URL, yalnız ortam değişkeni **adları**, açıklama ve başvuran setup'lar. JSON sözleşmesi: `{ servers: [{ name, transport, command, url, envVars, description, referencedBy }] }`.
-- `mcp doctor [--json]`, hub MCP tanımları ve etkin harness'ların JSON MCP config'lerini (`claude`, `cursor`, özel) kararlı issue kodlarıyla (`mcp.invalid`, `mcp.env-missing`, `mcp.command-not-found`, `mcp.invalid-url`, `mcp.insecure-url`, `mcp.no-description`, `harness.mcp-config-invalid`, `harness.mcp-server-invalid`) statik ve çevrimdışı denetler; durumlar `failed`/`warning`/`healthy`'dir ve herhangi bir sunucu failed ise çıkış 1'dir. JSON sözleşmesi: `{ summary: { healthy, warning, failed, servers }, servers: [{ name, source, transport, status, issues }] }`.
+- `mcp doctor [--json]`, hub MCP tanımları ve etkin harness MCP config'lerini (`claude`/`cursor` JSON, `codex` TOML `~/.codex/config.toml`, özel) kararlı issue kodlarıyla (`mcp.invalid`, `mcp.env-missing`, `mcp.command-not-found`, `mcp.invalid-url`, `mcp.insecure-url`, `mcp.no-description`, `harness.mcp-config-invalid`, `harness.mcp-server-invalid`) statik ve çevrimdışı denetler; durumlar `failed`/`warning`/`healthy`'dir ve herhangi bir sunucu failed ise çıkış 1'dir. JSON sözleşmesi: `{ summary: { healthy, warning, failed, servers }, servers: [{ name, source, transport, status, issues }] }`.
 - `mcp test <ad> [--live] [--timeout <ms>] [--json]` aynı statik kuralları tek sunucu için uygular; `--live` (yalnız statik kontrolde hata yoksa) `${VAR}` yer tutucularını genişletip sunucuyu stdio NDJSON veya Streamable HTTP (JSON/SSE, `Mcp-Session-Id`) üzerinden `initialize` + `tools/list` ile problar; başarısızlıkta `mcp.live-failed` ekler. `--timeout` pozitif tam sayı milisaniye olmalıdır (varsayılan 10000). JSON sözleşmesi: `{ name, source: "hub", transport, status, issues, live: { ok, tools } | null }`.
 - **Secret-güvenli:** env/header değerleri ve sunucu stderr'i asla yazdırılmaz; env yalnız adıyla görünür, URL'ler redakte edilir (userinfo/query/fragment yok) ve prob hatalarındaki bilinen hassas değerler (uzunluk ≥ 3) `***` olarak maskelenir. Statik komutlar hiçbir soket açmaz veya süreç başlatmaz; yalnız `mcp test --live` yapılandırılmış sunucuyu çalıştırır ya da HTTP isteği yapar.
 
@@ -182,11 +182,11 @@ Komutlar: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 | Claude Code (`claude`) | ✓ | Markdown | JSON (`~/.claude.json`) |
 | opencode | ✓ | Markdown | — |
 | pi | ✓ | — | — |
-| Codex | ✓ | TOML | — |
+| Codex | ✓ | TOML | TOML (`~/.codex/config.toml`) |
 | Cursor | ✓ | — | JSON (`~/.cursor/mcp.json`) |
 | GitHub Copilot (`copilot`) | ✓ | — | — |
 
-MCP yazımı JSON yapılandırmalı harness'larda uygulanmıştır; diğerleri `harness-mcp-unsupported` raporlar. Codex TOML MCP yazıcısı sonraki bir milestone için planlanmıştır.
+MCP yazımı JSON yapılandırmalı harness'larda (`claude`, `cursor`) ve Codex TOML'de (`mcp_servers` tabloları) uygulanmıştır; diğerleri `harness-mcp-unsupported` raporlar.
 
 ## Mimari
 
@@ -205,6 +205,7 @@ wise-skill-hub/
 │   ├── setups.js            # setup şeması, kaynak önbelleği, katalog, list/publish
 │   ├── agents.js            # agent Markdown ayrıştırma, Codex TOML üretimi
 │   ├── mcp.js               # MCP tanımları, ${VAR} genişletme, JSON merge
+│   ├── toml.js              # Codex MCP TOML tablo okuyucu/yazıcı (sıfır bağımlılık)
 │   ├── setup-install.js     # kurulum planı/uygulama, yedekler, lockfile, show/install
 │   ├── scan.js              # deterministik proje dedektörleri + öneriler
 │   ├── doctor.js            # statik hub sağlık motoru, toleranslı frontmatter, skorlama
@@ -233,21 +234,21 @@ wise-skill-hub/
 ## Dağıtım ve kullanım
 
 - Doğrudan GitHub üzerinden dağıtılır; npm yayını gerekmez: `npx -y github:canozturk88/wise-skill-hub <komut>`.
-- Sürüm sabitleme: `github:canozturk88/wise-skill-hub#v1.2.0`.
+- Sürüm sabitleme: `github:canozturk88/wise-skill-hub#v1.3.0`.
 - Lisans: MIT. Paket metadata'sı (`repository`, `homepage`, `bugs`, `files`, `keywords`) ileride npm yayını istenirse hazırdır. Sürüm geçmişi için `CHANGELOG.md`'ye bakın.
 
 ## Kalite ve mevcut durum
 
-- **261 test geçiyor** (`node --test`, FS-guard güvenlik test paketi dahil): config çözümleme, harness tespiti (`hooks` yetenek metadata'sı dahil), senkron planlama, setup kurulumu, MCP birleştirme, tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular ve CLI sözleşmesi), yerel hub snapshot'ları (manifest bütünlüğü, path traversal, diff/verify, önizleme + yedekli restore, symlink sertleştirmesi), bağımlılık bildirimleri, semver `skillRanges` kısıtları, sürüm uyumluluğu (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`, proje profilleri (`profile list/show/match/create`) ve proje bazlı `.wise/profile.json` (`project detect/apply/report`), statik skill değerlendirmesi (`eval` + isteğe bağlı model incelemesi), ortam snapshot'ları (`env snapshot/compare`), registry index/API/dashboard + token'lı yayınlama (`registry`), site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
+- **280 test geçiyor** (`node --test`, FS-guard güvenlik test paketi dahil): config çözümleme, harness tespiti (`hooks` yetenek metadata'sı dahil), senkron planlama, setup kurulumu (JSON + Codex TOML MCP merge), MCP birleştirme, tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular ve CLI sözleşmesi), yerel hub snapshot'ları (manifest bütünlüğü, path traversal, diff/verify, önizleme + yedekli restore, symlink sertleştirmesi), bağımlılık bildirimleri, semver `skillRanges` kısıtları, sürüm uyumluluğu (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`, proje profilleri (`profile list/show/match/create`) ve proje bazlı `.wise/profile.json` (`project detect/apply/report`), statik skill değerlendirmesi (`eval` + isteğe bağlı model incelemesi), ortam snapshot'ları (`env snapshot/compare`), registry index/API/dashboard + token'lı yayınlama (`registry`), site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
 - **CI:** `.github/workflows/ci.yml` `npm test` komutunu Ubuntu, Windows ve macOS üzerinde Node 22, 24 ve 26 ile çalıştırır (9 hücreli matris); `engines.node` `>=22` gerektirir (Node 18 ve 20 kullanım ömrünü tamamladı).
 - **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu) ve tam kalite katmanı: statik `doctor` sağlık kontrolü, MCP sağlığı (`mcp list|doctor|test`), `harnesses --json` (`hooks` yetenek metadata'sı ile), statik güvenlik taraması (`security scan`), yerel hub snapshot'ları (`snapshot`), bağımlılık bildirimleri + sürüm kontrolü (`deps`, `version`), proje profilleri (`profile`), statik skill değerlendirmesi (`eval`) ve registry (`registry index|serve`) (dashboard + isteğe bağlı token'lı yayınlama).
 - **İleri seviye eklentiler:** skill frontmatter sürümleri + semver `skillRanges`, deterministik `hub.lock.json` + `outdated`, secret içermeyen ortam snapshot'ları (`env snapshot|compare`), proje bazlı `.wise/profile.json` (`project detect|apply|report`) ve isteğe bağlı OpenAI uyumlu model incelemesi (`eval --model`).
-- **Sürüm:** `1.2.0` (`CHANGELOG.md`).
+- **Sürüm:** `1.3.0` (`CHANGELOG.md`).
 
 ## Bilinen sınırlar
 
 - Eski komut çıktıları (`report`, `sync`, `check`, `apply`, `export-hub`, `import-hub`) Türkçedir; yeni komutlar ile yardım/kullanım iki dillidir (İngilizce/Türkçe, `lang` ile).
-- MCP yazımı yalnız JSON yapılandırmalı harness'larda (`claude`, `cursor`) desteklenir; Codex TOML MCP yazıcısı henüz yoktur.
+- MCP yazımı JSON yapılandırmalı harness'larda (`claude`, `cursor`) ve Codex TOML'de (`~/.codex/config.toml`) desteklenir; diğer harness'lar `harness-mcp-unsupported` raporlar. Codex TOML yazımı stdio (`command`, `args`, `env`) ve HTTP (`url`, `http_headers`) alanlarını eşler, ilgisiz ayar/yorumları korur, inline/dotted `mcp_servers` tanımlarını ve bozuk TOML'u reddeder; HTTP `env` veya stdio `headers` kombinasyonlarını kabul etmez.
 - Şirket hub'larında skill güncellemeleri Git tabanlıdır (`hub pull`); `apply` skills CLI adımını atlar.
 - Katalog bir anlık görüntüdür: hub güncellendikten sonra `site` yeniden çalıştırılmalıdır.
 - Hub snapshot'ları yalnız yereldir (`~/.wise-skill-hub/snapshots`); zamanlama veya bulut depolama yoktur ve `diff` yalnız bir snapshot'ı güncel hub ile (iki snapshot'ı değil) karşılaştırır.

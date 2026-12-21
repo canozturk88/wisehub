@@ -71,6 +71,33 @@ const SECURITY_PATTERNS = [
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
 const MCP_SECRET_KEY_RE = /(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|AUTH)/i;
 const MCP_SECRET_VALUE_RE = /^(?:ghp_|github_pat_|sk-|AKIA)|^Bearer\s+\S{16,}|\b[A-Za-z0-9_\-]{32,}\b/;
+// MCP JSON string değerlerinde taranan kodlar (secret'lar yapısal kontrolle, prompt injection kapsam dışı).
+const MCP_TEXT_CODES = new Set([
+  'security.destructive-command',
+  'security.remote-code-exec',
+  'security.credential-access',
+  'security.data-exfil',
+  'security.suspicious-url',
+  'security.plain-http-url',
+]);
+const MCP_TEXT_PATTERNS = SECURITY_PATTERNS.filter((p) => MCP_TEXT_CODES.has(p.code));
+
+function collectStringValues(value, out) {
+  if (typeof value === 'string') {
+    if (value.trim() !== '') out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectStringValues(item, out);
+  } else if (isPlainObject(value)) {
+    for (const item of Object.values(value)) collectStringValues(item, out);
+  }
+}
+
+function findValueLine(text, value) {
+  if (typeof value !== 'string' || value === '') return 1;
+  const idx = text.indexOf(value);
+  if (idx === -1) return 1;
+  return text.slice(0, idx).split(/\r?\n/).length;
+}
 
 function isPlainObject(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -240,6 +267,21 @@ function scanSecurity({ resolved = resolveConfig() } = {}) {
           file: file.rel,
           line,
           message: `${messageFor('security.hardcoded-secret')} (${field})`,
+        });
+      }
+    }
+    // String değerlerde (command/args/description/url...) riskli komut ve URL desenleri.
+    const values = [];
+    collectStringValues(def, values);
+    for (const value of values) {
+      for (const pattern of MCP_TEXT_PATTERNS) {
+        if (!pattern.regex.test(value)) continue;
+        pushFinding({
+          severity: pattern.severity,
+          code: pattern.code,
+          file: file.rel,
+          line: findValueLine(file.text, value),
+          message: messageFor(pattern.code),
         });
       }
     }

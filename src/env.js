@@ -6,6 +6,7 @@ const path = require('path');
 const { resolveConfig, loadJsonFile } = require('./config.js');
 const { resolveHarnesses } = require('./harnesses.js');
 const { readMcpConfig } = require('./mcp.js');
+const { readTomlMcpConfig } = require('./toml.js');
 const { collectCatalogData } = require('./site.js');
 const { collectProfiles } = require('./profiles.js');
 const { getVersionInfo } = require('./version.js');
@@ -47,9 +48,19 @@ function listDirNames(dir, { filesExt = null } = {}) {
 }
 
 function readHarnessMcpNames(mcp) {
-  if (!mcp || mcp.format !== 'json' || typeof mcp.configPath !== 'string') {
+  if (!mcp || typeof mcp.configPath !== 'string') {
     return { names: [], status: 'unsupported' };
   }
+  if (mcp.format === 'toml') {
+    const st = lstatOrNull(mcp.configPath);
+    if (!st) return { names: [], status: 'missing' };
+    if (st.isSymbolicLink() || !st.isFile()) return { names: [], status: 'invalid' };
+    const read = readTomlMcpConfig(mcp.configPath, mcp.keyPath);
+    if (!read.ok) return { names: [], status: 'invalid' };
+    if (!read.exists) return { names: [], status: 'missing' };
+    return { names: isPlainObject(read.servers) ? Object.keys(read.servers).sort(compareStrings) : [], status: 'ok' };
+  }
+  if (mcp.format !== 'json') return { names: [], status: 'unsupported' };
   const st = lstatOrNull(mcp.configPath);
   if (!st) return { names: [], status: 'missing' };
   if (st.isSymbolicLink() || !st.isFile()) return { names: [], status: 'invalid' };

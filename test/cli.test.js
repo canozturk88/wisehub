@@ -695,6 +695,24 @@ More detail to ensure the body is comfortably longer than three hundred characte
   assert.ok(help.stdout.includes('eval [skill...]'));
 });
 
+test('CLI mcp test: çıplak/boş --timeout invalid mesajı ve exit 1', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-mcpto-'));
+  const company = path.join(home, 'company');
+  const w = (rel, c) => { const f = path.join(company, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
+  fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: company }, lang: 'en' }));
+  w('mcp/good.json', JSON.stringify({ command: 'node', description: 'Good' }));
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env });
+  const bare = run('mcp', 'test', 'good', '--timeout');
+  assert.equal(bare.status, 1);
+  assert.ok(bare.stderr.includes('Invalid timeout'), bare.stderr);
+  const empty = run('mcp', 'test', 'good', '--timeout=');
+  assert.equal(empty.status, 1);
+  assert.ok(empty.stderr.includes('Invalid timeout'), empty.stderr);
+  assert.equal(run('mcp', 'test', 'good', '--timeout', 'abc').status, 1);
+});
+
 test('CLI registry: index --json, bilinmeyen alt komut, help', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-reg-'));
   const hub = path.join(home, 'hub');

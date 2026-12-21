@@ -10,6 +10,7 @@ const { dirHash, cmdSync } = require('./sync.js');
 const { loadCatalog, findCatalogEntry } = require('./setups.js');
 const { validateAgentFile, agentFileForHarness, sameText } = require('./agents.js');
 const { stripMcpDef, expandMcpEnv, mergeMcpServer, readMcpConfig } = require('./mcp.js');
+const { readTomlMcpConfig, mergeTomlMcpServer, toTomlMcpServer } = require('./toml.js');
 const { t } = require('./messages.js');
 
 const FAILURE_KINDS = new Set(['item-missing', 'item-invalid', 'env-missing', 'mcp-config-invalid']);
@@ -201,7 +202,7 @@ function buildInstallPlan({ entry, resolved, env = process.env } = {}) {
     }
 
     for (const h of harnesses) {
-      if (!h.mcp || h.mcp.format !== 'json') {
+      if (!h.mcp || (h.mcp.format !== 'json' && h.mcp.format !== 'toml')) {
         actions.push({ kind: 'harness-mcp-unsupported', harness: h.id, name });
         continue;
       }
@@ -216,14 +217,46 @@ function buildInstallPlan({ entry, resolved, env = process.env } = {}) {
       }
       let cfgState = pendingMcp.get(h.mcp.configPath);
       if (!cfgState) {
-        const cfg = readMcpConfig(h.mcp.configPath);
-        cfgState = cfg.ok ? { ok: true, value: cfg.value } : { ok: false, error: cfg.error };
+        if (h.mcp.format === 'toml') {
+          const cfg = readTomlMcpConfig(h.mcp.configPath, h.mcp.keyPath);
+          cfgState = cfg.ok
+            ? { ok: true, format: 'toml', content: cfg.exists ? cfg.text : '' }
+            : { ok: false, format: 'toml', error: cfg.error };
+        } else {
+          const cfg = readMcpConfig(h.mcp.configPath);
+          cfgState = cfg.ok
+            ? { ok: true, format: 'json', value: cfg.value }
+            : { ok: false, format: 'json', error: cfg.error };
+        }
         pendingMcp.set(h.mcp.configPath, cfgState);
       }
       if (!cfgState.ok) {
         actions.push({
           kind: 'mcp-config-invalid', harness: h.id, name, file: h.mcp.configPath, error: cfgState.error,
         });
+        continue;
+      }
+      if (h.mcp.format === 'toml') {
+        let merged;
+        try {
+          const fields = toTomlMcpServer(ex.server);
+          merged = mergeTomlMcpServer(cfgState.content || '', h.mcp.keyPath, name, fields);
+          cfgState.content = merged.content;
+        } catch (e) {
+          actions.push({
+            kind: 'mcp-config-invalid', harness: h.id, name, file: h.mcp.configPath,
+            error: e && e.message ? e.message : String(e),
+          });
+          continue;
+        }
+        if (merged.status === 'identical') {
+          actions.push({ kind: 'harness-mcp-identical', harness: h.id, name, file: h.mcp.configPath });
+        } else {
+          actions.push({
+            kind: merged.status === 'added' ? 'harness-mcp-add' : 'harness-mcp-update',
+            harness: h.id, name, file: h.mcp.configPath, format: 'toml', content: merged.content,
+          });
+        }
         continue;
       }
       let merged;
@@ -242,7 +275,7 @@ function buildInstallPlan({ entry, resolved, env = process.env } = {}) {
       } else {
         actions.push({
           kind: merged.status === 'added' ? 'harness-mcp-add' : 'harness-mcp-update',
-          harness: h.id, name, file: h.mcp.configPath, config: merged.config,
+          harness: h.id, name, file: h.mcp.configPath, format: 'json', config: merged.config,
         });
       }
     }
@@ -399,14 +432,16 @@ function applyInstallPlan(plan, { resolved, now = new Date(), log = () => {} } =
           break;
         case 'harness-mcp-add':
           fs.mkdirSync(path.dirname(a.file), { recursive: true });
-          fs.writeFileSync(a.file, JSON.stringify(a.config, null, 2) + '\n', 'utf8');
+          if (a.format === 'toml') fs.writeFileSync(a.file, a.content, 'utf8');
+          else fs.writeFileSync(a.file, JSON.stringify(a.config, null, 2) + '\n', 'utf8');
           break;
         case 'harness-mcp-update':
           if (fs.existsSync(a.file)) {
             copyFileToBackup(a.file, path.join(backupRoot, 'mcp', a.harness, path.basename(a.file)));
           }
           fs.mkdirSync(path.dirname(a.file), { recursive: true });
-          fs.writeFileSync(a.file, JSON.stringify(a.config, null, 2) + '\n', 'utf8');
+          if (a.format === 'toml') fs.writeFileSync(a.file, a.content, 'utf8');
+          else fs.writeFileSync(a.file, JSON.stringify(a.config, null, 2) + '\n', 'utf8');
           break;
         default:
           failed.push(a);

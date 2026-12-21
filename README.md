@@ -34,7 +34,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.2.0`.
+Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.3.0`.
 
 > Examples below use the short form `wise-skill-hub <command>`. If the CLI is not on your PATH, replace `wise-skill-hub` with `npx -y github:canozturk88/wise-skill-hub`.
 
@@ -215,7 +215,8 @@ wise-skill-hub setup publish ./postgres.json   # publish to hub as setups/postgr
 
 - **Preview by default:** `setup install <name>` prints the plan and exits 0. Files are written only with `--apply`.
 - **`--apply`:** installs missing items, skips identical content, backs up differing hub items under `~/wise-skill-hub-backup-<date>/` before overwriting, and never touches protected names or local symlinks. An automatic `sync` runs at the end.
-- **Errors:** an MCP definition with a missing `${VAR}` environment variable is not written (`env-missing`, exit 1); a corrupt harness config JSON is never overwritten (`mcp-config-invalid`, exit 1); missing or invalid items are reported (`item-missing` / `item-invalid`).
+- **Errors:** an MCP definition with a missing `${VAR}` environment variable is not written (`env-missing`, exit 1); a corrupt harness MCP config (JSON or TOML) is never overwritten (`mcp-config-invalid`, exit 1); missing or invalid items are reported (`item-missing` / `item-invalid`).
+- **Codex MCP (TOML):** `codex` receives `[mcp_servers.<name>]` tables in `~/.codex/config.toml` (stdio: `command`, `args`, `env`; HTTP: `url`, `http_headers`). Unrelated config and comments are preserved; inline/dotted `mcp_servers` definitions and malformed TOML are refused (`mcp-config-invalid`) instead of rewritten; differing configs are backed up before update.
 - **Lockfile:** skills copied into or overwritten in the hub from a setup are recorded in `.skill-lock.json` with `source: "setup:<name>"` and `sourceType: "setup"`. `check` skips these entries for upstream checks.
 
 ### Sources (`setupSources`)
@@ -324,7 +325,7 @@ Checks:
 - **Agents:** invalid agent file, name ≠ file name.
 - **MCP:** invalid MCP definition.
 - **Setups:** invalid setup file, missing referenced skill/agent/MCP, empty `description` or `recommendedBy`, no tags.
-- **Hub/harness:** no enabled harness, agents defined without an enabled harness supporting agents, MCP defined without an enabled harness supporting JSON MCP config.
+- **Hub/harness:** no enabled harness, agents defined without an enabled harness supporting agents, MCP defined without an enabled harness supporting MCP config (JSON or Codex TOML).
 
 Scoring is deterministic: `score = max(0, 100 - 10×errors - 3×warnings - 1×infos)`; grade `A ≥ 90`, `B ≥ 80`, `C ≥ 70`, `D ≥ 60`, otherwise `F`.
 
@@ -357,7 +358,7 @@ wise-skill-hub mcp test pgbot --live --timeout 5000  # live initialize + tools/l
 ```
 
 - **`mcp list [--json]`** lists hub `mcp/<name>.json` definitions: transport, command or redacted URL, referenced setups, and env variable **names** only. Invalid definitions are omitted (reported by `mcp doctor`). JSON contract: `{ "servers": [{ name, transport, command, url, envVars, description, referencedBy }] }`.
-- **`mcp doctor [--json]`** is static, offline, and spawns nothing. It audits hub definitions and enabled harness JSON MCP configs (`claude`, `cursor`, custom) with stable issue codes: `mcp.invalid`, `mcp.env-missing`, `mcp.command-not-found`, `mcp.invalid-url`, `mcp.insecure-url` (warn), `mcp.no-description` (warn), `harness.mcp-config-invalid`, `harness.mcp-server-invalid`. Per-server status is `failed` (any error), `warning` (any warn), or `healthy`; records sort by status, source, name and issues by severity. Exit `1` when any server is `failed`, otherwise `0`. JSON contract: `{ summary: { healthy, warning, failed, servers }, servers: [{ name, source, transport, status, issues }] }` with issues shaped `{ severity, code, message }`.
+- **`mcp doctor [--json]`** is static, offline, and spawns nothing. It audits hub definitions and enabled harness MCP configs (`claude`/`cursor` JSON, `codex` TOML `~/.codex/config.toml`, custom) with stable issue codes: `mcp.invalid`, `mcp.env-missing`, `mcp.command-not-found`, `mcp.invalid-url`, `mcp.insecure-url` (warn), `mcp.no-description` (warn), `harness.mcp-config-invalid`, `harness.mcp-server-invalid`. Per-server status is `failed` (any error), `warning` (any warn), or `healthy`; records sort by status, source, name and issues by severity. Exit `1` when any server is `failed`, otherwise `0`. JSON contract: `{ summary: { healthy, warning, failed, servers }, servers: [{ name, source, transport, status, issues }] }` with issues shaped `{ severity, code, message }`.
 - **`mcp test <name> [--live] [--timeout <ms>] [--json]`** checks one hub definition with the same rules. Without `--live` it is purely static (`live: null`). With `--live`, and only when the static check has no errors, it expands `${VAR}` placeholders and probes the server: stdio runs `initialize` → `notifications/initialized` → `tools/list` over newline-delimited JSON-RPC; HTTP uses Streamable HTTP (JSON or SSE response, `Mcp-Session-Id`). A failed probe adds the error issue `mcp.live-failed`, sets `live: { ok: false, tools: [] }`, and yields status `failed`; success yields `live: { ok: true, tools: [...] }`. `--timeout` is a positive integer in milliseconds (default `10000`); anything else prints an error and exits `1`. Missing names, invalid names, and unknown subcommands also exit `1`. JSON contract: `{ name, source: "hub", transport, status, issues, live: { ok, tools } | null }`.
 - **Secret safety:** env values, header values, and server stderr are never printed; env appears by name only, URLs are shown without userinfo/query/fragment, and known sensitive values (length ≥ 3) in probe error messages are masked as `***`. Static commands never open sockets or start processes; only `mcp test --live` starts the configured server or makes HTTP requests.
 
@@ -677,11 +678,11 @@ Safety tests (`node --test test/safety.test.js`) run the CLI under a preload fil
 ## Scope and roadmap
 
 - **M1** complete: config layers, multi-harness adapters, Git hub root, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
-- **M2** complete: setup schema/sources, `setup list/show/install/publish`, agent (Markdown + Codex TOML) and MCP (JSON merge) installation, `scan`, `init` default setups.
+- **M2** complete: setup schema/sources, `setup list/show/install/publish`, agent (Markdown + Codex TOML) and MCP (JSON merge + Codex `[mcp_servers.<name>]` TOML table merge) installation, `scan`, `init` default setups.
 - **M2.5** complete: static/local web catalog (`site` / `serve`).
 - **Quality layer** complete: static hub health check (`doctor`), MCP health (`mcp list|doctor|test`), `harnesses --json` (with `hooks` capability metadata), static security scan (`security scan`), local hub snapshots (`snapshot`), dependency declarations + version check (`deps`, `version`), project profiles (`profile`), static skill evaluation (`eval`), and registry (`registry index|serve`) with dashboard and optional token-gated publishing.
 - **Advanced extensions** complete: skill frontmatter versions + semver `skillRanges` constraints, deterministic `hub.lock.json` + `outdated` drift check, secret-free environment snapshots (`env snapshot|compare`), project-scoped `.wise/profile.json` (`project detect|apply|report`), and opt-in OpenAI-compatible model review (`eval --model`).
-- MCP writes are supported on JSON-config harnesses (`claude`, `cursor`); other harnesses report `harness-mcp-unsupported`. No Codex TOML MCP writer yet.
+- MCP writes are supported on JSON-config harnesses (`claude`, `cursor`) and Codex TOML (`~/.codex/config.toml`, `[mcp_servers.<name>]` tables); other harnesses report `harness-mcp-unsupported`.
 - In a company hub, skill updates are performed with `hub pull`; `apply` skips the skills CLI step.
 
 ## License

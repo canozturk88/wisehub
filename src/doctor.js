@@ -480,7 +480,7 @@ function runDoctor({ resolved = resolveConfig() } = {}) {
   if (agentFiles.length > 0 && !enabledHarnesses.some((h) => typeof h.agentsDir === 'string' && h.agentsDir.length > 0)) {
     push('warn', 'harness.agent-unsupported', 'harness', null, {});
   }
-  if (mcpFiles.length > 0 && !enabledHarnesses.some((h) => h.mcp && h.mcp.format === 'json')) {
+  if (mcpFiles.length > 0 && !enabledHarnesses.some((h) => h.mcp && (h.mcp.format === 'json' || h.mcp.format === 'toml'))) {
     push('warn', 'harness.mcp-unsupported', 'harness', null, {});
   }
 

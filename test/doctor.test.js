@@ -293,3 +293,12 @@ test('runDoctor: grade sınırları — A/B/C/D/F', () => {
   const f = runDoctor({ resolved: missingSkillHub(5) });
   assert.equal(f.score, 50); assert.equal(f.grade, 'F');
 });
+
+test('runDoctor: Codex TOML MCP destekler (mcp-unsupported uyarısı yok)', () => {
+  const codexOnly = mkHub({
+    'skills/ok/SKILL.md': skillMd('ok'),
+    'mcp/m.json': JSON.stringify({ command: 'npx', args: ['-y', 'x'] }),
+  }, { homeDirs: ['.codex'] });
+  const res = runDoctor({ resolved: codexOnly });
+  assert.ok(!res.issues.some(i => i.code === 'harness.mcp-unsupported'));
+});

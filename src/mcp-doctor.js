@@ -6,7 +6,9 @@ const path = require('path');
 const { resolveConfig, loadJsonFile } = require('./config.js');
 const { resolveHarnesses } = require('./harnesses.js');
 const { stripMcpDef, expandMcpEnv, readMcpConfig } = require('./mcp.js');
+const { readTomlMcpConfig } = require('./toml.js');
 const { probeMcpServer } = require('./mcp-probe.js');
+const { redactServerSecrets } = require('./redact.js');
 const { readSetupFile, isValidName } = require('./setups.js');
 const { t } = require('./messages.js');
 
@@ -140,12 +142,13 @@ function redactUrl(raw) {
     if (u.host) return `${u.protocol}//${u.host}${u.pathname}`;
     return `${u.protocol}${stripLeadingUserinfo(u.pathname)}`;
   } catch {
-    let out = stripFallbackUserinfo(s);
+    // Query/fragment'ı userinfo temizliğinden ÖNCE kes: query içindeki '@' host'u kısaltmasın.
+    let out = s;
     const q = out.indexOf('?');
     if (q !== -1) out = out.slice(0, q);
     const h = out.indexOf('#');
     if (h !== -1) out = out.slice(0, h);
-    return out;
+    return stripFallbackUserinfo(out);
   }
 }
 
@@ -361,7 +364,31 @@ function runMcpDoctor({ resolved = resolveConfig(), env = process.env } = {}) {
     legacy: resolved.legacy,
   });
   for (const h of harnessList) {
-    if (!h || !h.enabled || !h.mcp || h.mcp.format !== 'json') continue;
+    if (!h || !h.enabled || !h.mcp) continue;
+    if (h.mcp.format === 'toml') {
+      const read = readTomlMcpConfig(h.mcp.configPath, h.mcp.keyPath);
+      if (!read.ok) {
+        records.push(makeRecord({
+          name: h.id, source: h.id, transport: 'config',
+          issues: [issue(lang, 'error', 'harness.mcp-config-invalid', { detail: read.error || 'invalid config' })],
+        }));
+        continue;
+      }
+      if (!read.exists) continue;
+      const entries = Object.entries(read.servers).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+      for (const [name, rawEntry] of entries) {
+        let entry = rawEntry;
+        if (isPlainObject(entry) && entry.http_headers !== undefined && entry.headers === undefined) {
+          entry = { ...entry, headers: entry.http_headers };
+        }
+        const inspected = inspectHarnessEntry(name, entry, { lang, env: safeEnv });
+        records.push(makeRecord({
+          name, source: h.id, transport: inspected.transport, issues: inspected.issues,
+        }));
+      }
+      continue;
+    }
+    if (h.mcp.format !== 'json') continue;
     const read = readMcpConfig(h.mcp.configPath);
     if (!read.ok) {
       records.push(makeRecord({
@@ -458,7 +485,7 @@ function collectHubMcpCatalog(resolved) {
       continue;
     }
     const description = isPlainObject(read.value) && typeof read.value.description === 'string'
-      ? read.value.description
+      ? read.value.description.trim()
       : '';
     const referencedBy = setups
       .filter((setup) => Array.isArray(setup.mcp) && setup.mcp.includes(name))
@@ -474,6 +501,7 @@ function collectHubMcpCatalog(resolved) {
       referencedBy,
     });
   }
+  servers.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return servers;
 }
 
@@ -520,8 +548,7 @@ function cmdMcpDoctor({ resolved = resolveConfig(), json = false, log = console.
         status: server.status.toUpperCase(),
       }));
       for (const item of server.issues) {
-        const icon = item.severity === 'error' ? '✗' : item.severity === 'warn' ? '⚠' : 'ℹ';
-        log(t(lang, 'mcp.issueLine', { icon, code: item.code, message: item.message }));
+        log(t(lang, 'mcp.issueLine', { icon: severityIcon(item.severity), code: item.code, message: item.message }));
       }
     }
   }
@@ -532,22 +559,6 @@ function cmdMcpDoctor({ resolved = resolveConfig(), json = false, log = console.
     servers: res.summary.servers,
   }));
   return res.summary.failed > 0 ? 1 : 0;
-}
-
-function redactServerSecrets(text, server) {
-  let out = text == null ? '' : String(text);
-  const secrets = [];
-  for (const obj of [server && server.env, server && server.headers]) {
-    if (!isPlainObject(obj)) continue;
-    for (const value of Object.values(obj)) {
-      if (typeof value === 'string' && value.length >= 3) secrets.push(value);
-    }
-  }
-  secrets.sort((a, b) => b.length - a.length);
-  for (const secret of secrets) {
-    if (secret) out = out.split(secret).join('***');
-  }
-  return out;
 }
 
 function severityIcon(severity) {

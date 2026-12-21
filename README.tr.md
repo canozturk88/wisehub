@@ -34,7 +34,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.2.0`.
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.3.0`.
 
 > Aşağıdaki örnekler kısa biçim olan `wise-skill-hub <komut>` kullanır. CLI PATH'te değilse `wise-skill-hub` yerine `npx -y github:canozturk88/wise-skill-hub` yazın.
 
@@ -215,7 +215,8 @@ wise-skill-hub setup publish ./postgres.json   # hub'a setups/postgres.json olar
 
 - **Varsayılan önizleme:** `setup install <ad>` planı yazdırır ve 0 ile çıkar. Dosyalar yalnız `--apply` ile yazılır.
 - **`--apply`:** eksik öğeleri kurar, aynı içerikli öğeleri atlar, farklı içerikli hub öğelerini `~/wise-skill-hub-backup-<tarih>/` altına yedekleyip üzerine yazar; korunan isimlere ve yerel symlink'lere dokunmaz. Sonunda otomatik `sync` çalışır.
-- **Hatalar:** `${VAR}` ortam değişkeni eksik MCP tanımı yazılmaz (`env-missing`, çıkış 1); bozuk harness config JSON'u asla ezilmez (`mcp-config-invalid`, çıkış 1); eksik/geçersiz öğeler raporlanır (`item-missing` / `item-invalid`).
+- **Hatalar:** `${VAR}` ortam değişkeni eksik MCP tanımı yazılmaz (`env-missing`, çıkış 1); bozuk harness MCP config'i (JSON veya TOML) asla ezilmez (`mcp-config-invalid`, çıkış 1); eksik/geçersiz öğeler raporlanır (`item-missing` / `item-invalid`).
+- **Codex MCP (TOML):** `codex` için `~/.codex/config.toml` içine `[mcp_servers.<ad>]` tabloları yazılır (stdio: `command`, `args`, `env`; HTTP: `url`, `http_headers`). İlgisiz ayarlar ve yorumlar korunur; inline/dotted `mcp_servers` tanımları ve bozuk TOML yeniden yazılmak yerine reddedilir (`mcp-config-invalid`); farklı config'ler güncellemeden önce yedeklenir.
 - **Lockfile:** setup'tan hub'a kopyalanan veya üzerine yazılan skill'ler `.skill-lock.json` içinde `source: "setup:<ad>"` ve `sourceType: "setup"` ile kaydedilir. `check` bu girdileri upstream kontrolünde atlar.
 
 ### Kaynaklar (`setupSources`)
@@ -324,7 +325,7 @@ Kontroller:
 - **Agent'lar:** geçersiz agent dosyası, ad ≠ dosya adı.
 - **MCP:** geçersiz MCP tanımı.
 - **Setup'lar:** geçersiz setup dosyası, hub'da bulunmayan skill/agent/MCP başvurusu, boş `description` veya `recommendedBy`, etiketsiz setup.
-- **Hub/harness:** etkin harness yok, agent tanımlı ama agent destekleyen etkin harness yok, MCP tanımlı ama JSON MCP yapılandırması destekleyen etkin harness yok.
+- **Hub/harness:** etkin harness yok, agent tanımlı ama agent destekleyen etkin harness yok, MCP tanımlı ama MCP yapılandırması (JSON veya Codex TOML) destekleyen etkin harness yok.
 
 Skor deterministiktir: `skor = max(0, 100 - 10×hata - 3×uyarı - 1×bilgi)`; grad `A ≥ 90`, `B ≥ 80`, `C ≥ 70`, `D ≥ 60`, aksi halde `F`.
 
@@ -357,7 +358,7 @@ wise-skill-hub mcp test pgbot --live --timeout 5000  # canlı initialize + tools
 ```
 
 - **`mcp list [--json]`** hub `mcp/<ad>.json` tanımlarını listeler: transport, komut veya redakte edilmiş URL, başvuran setup'lar ve yalnız ortam değişkeni **adları**. Geçersiz tanımlar listeye girmez (`mcp doctor` raporlar). JSON sözleşmesi: `{ "servers": [{ name, transport, command, url, envVars, description, referencedBy }] }`.
-- **`mcp doctor [--json]`** statiktir, çevrimdışıdır, süreç başlatmaz. Hub tanımlarını ve etkin harness'ların JSON MCP config'lerini (`claude`, `cursor`, özel) kararlı issue kodlarıyla denetler: `mcp.invalid`, `mcp.env-missing`, `mcp.command-not-found`, `mcp.invalid-url`, `mcp.insecure-url` (uyarı), `mcp.no-description` (uyarı), `harness.mcp-config-invalid`, `harness.mcp-server-invalid`. Sunucu durumu `failed` (en az bir hata), `warning` (en az bir uyarı) veya `healthy`'dir; kayıtlar durum, kaynak, ada göre; issue'lar önem düzeyine göre sıralanır. Herhangi bir sunucu `failed` ise çıkış `1`, aksi halde `0`'dır. JSON sözleşmesi: `{ summary: { healthy, warning, failed, servers }, servers: [{ name, source, transport, status, issues }] }`; issue şekli `{ severity, code, message }`.
+- **`mcp doctor [--json]`** statiktir, çevrimdışıdır, süreç başlatmaz. Hub tanımlarını ve etkin harness MCP config'lerini (`claude`/`cursor` JSON, `codex` TOML `~/.codex/config.toml`, özel) kararlı issue kodlarıyla denetler: `mcp.invalid`, `mcp.env-missing`, `mcp.command-not-found`, `mcp.invalid-url`, `mcp.insecure-url` (uyarı), `mcp.no-description` (uyarı), `harness.mcp-config-invalid`, `harness.mcp-server-invalid`. Sunucu durumu `failed` (en az bir hata), `warning` (en az bir uyarı) veya `healthy`'dir; kayıtlar durum, kaynak, ada göre; issue'lar önem düzeyine göre sıralanır. Herhangi bir sunucu `failed` ise çıkış `1`, aksi halde `0`'dır. JSON sözleşmesi: `{ summary: { healthy, warning, failed, servers }, servers: [{ name, source, transport, status, issues }] }`; issue şekli `{ severity, code, message }`.
 - **`mcp test <ad> [--live] [--timeout <ms>] [--json]`** tek hub tanımını aynı kurallarla kontrol eder. `--live` yoksa tamamen statiktir (`live: null`). `--live` varsa ve statik kontrolde hata yoksa `${VAR}` yer tutucularını genişletip sunucuyu problar: stdio `initialize` → `notifications/initialized` → `tools/list` (satır bazlı JSON-RPC); HTTP Streamable HTTP kullanır (JSON veya SSE yanıtı, `Mcp-Session-Id`). Başarısız prob `mcp.live-failed` hata issue'ı ekler, `live: { ok: false, tools: [] }` yapar ve durumu `failed` yapar; başarılıysa `live: { ok: true, tools: [...] }` olur. `--timeout` pozitif tam sayı milisaniyedir (varsayılan `10000`); geçersizse hata yazdırır ve çıkış `1` olur. Eksik ad, geçersiz ad ve bilinmeyen alt komutlar da `1` döner. JSON sözleşmesi: `{ name, source: "hub", transport, status, issues, live: { ok, tools } | null }`.
 - **Secret güvenliği:** ortam değişkeni değerleri, header değerleri ve sunucu stderr'i asla yazdırılmaz; env yalnız adıyla görünür, URL'ler userinfo/query/fragment olmadan gösterilir ve prob hata mesajlarındaki bilinen hassas değerler (uzunluk ≥ 3) `***` olarak maskelenir. Statik komutlar hiçbir soket açmaz veya süreç başlatmaz; yalnız `mcp test --live` yapılandırılmış sunucuyu başlatır ya da HTTP isteği yapar.
 
@@ -677,11 +678,11 @@ Güvenlik testleri (`node --test test/safety.test.js`) CLI'ı bir preload dosya 
 ## Kapsam ve yol haritası
 
 - **M1** tamamlandı: config katmanları, çoklu harness adaptörleri, Git hub kökü, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
-- **M2** tamamlandı: setup şeması/kaynaklar, `setup list/show/install/publish`, agent (Markdown + Codex TOML) ve MCP (JSON merge) kurulumu, `scan`, `init` varsayılan setup'ları.
+- **M2** tamamlandı: setup şeması/kaynaklar, `setup list/show/install/publish`, agent (Markdown + Codex TOML) ve MCP (JSON merge + Codex `[mcp_servers.<ad>]` TOML tablo birleştirme) kurulumu, `scan`, `init` varsayılan setup'ları.
 - **M2.5** tamamlandı: statik/yerel web kataloğu (`site` / `serve`).
 - **Kalite katmanı** tamamlandı: statik hub sağlık kontrolü (`doctor`), MCP sağlığı (`mcp list|doctor|test`), `harnesses --json` (`hooks` yetenek metadata'sı ile), statik güvenlik taraması (`security scan`), yerel hub snapshot'ları (`snapshot`), bağımlılık bildirimleri + sürüm kontrolü (`deps`, `version`), proje profilleri (`profile`), statik skill değerlendirmesi (`eval`) ve registry (`registry index|serve`; dashboard + isteğe bağlı token'lı yayınlama).
 - **İleri seviye eklentiler** tamamlandı: skill frontmatter sürümleri + semver `skillRanges` kısıtları, deterministik `hub.lock.json` + `outdated` sapma kontrolü, secret içermeyen ortam snapshot'ları (`env snapshot|compare`), proje bazlı `.wise/profile.json` (`project detect|apply|report`) ve isteğe bağlı OpenAI uyumlu model incelemesi (`eval --model`).
-- MCP yazımı JSON yapılandırmalı harness'larda (`claude`, `cursor`) desteklenir; diğer harness'lar `harness-mcp-unsupported` raporlar. Codex TOML MCP yazıcısı henüz yok.
+- MCP yazımı JSON yapılandırmalı harness'larda (`claude`, `cursor`) ve Codex TOML'de (`~/.codex/config.toml`, `[mcp_servers.<ad>]` tabloları) desteklenir; diğer harness'lar `harness-mcp-unsupported` raporlar.
 - Şirket hub'ında skill güncellemeleri `hub pull` ile yapılır; `apply` skills CLI adımını atlar.
 
 ## Lisans

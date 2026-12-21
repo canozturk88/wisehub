@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const {
   buildInstallPlan, applyInstallPlan, loadSetupPlan, cmdSetupShow, cmdSetupInstall,
-  resolveConfig, resolveHarnesses, scanDir,
+  resolveConfig, resolveHarnesses, scanDir, parseTomlMcpServers,
 } = require('../wise-skill-hub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-install-')); }
@@ -54,6 +54,14 @@ test('hub setup plan: hub item skip, harness agent/mcp yazımı, unsupported sat
   assert.ok(claudeMcp && claudeMcp.file === path.join(home, '.claude.json'));
   assert.equal(JSON.stringify(claudeMcp.config.mcpServers.pgbot.env), JSON.stringify({ DATABASE_URL: 'postgres://x' }));
   assert.ok(!claudeMcp.config.mcpServers.pgbot.description, 'metadata harness configine yazılmadı');
+  const codexMcp = res.plan.actions.find(a => a.kind === 'harness-mcp-add' && a.harness === 'codex');
+  assert.ok(codexMcp && codexMcp.file === path.join(home, '.codex', 'config.toml'));
+  assert.equal(codexMcp.format, 'toml');
+  assert.ok(codexMcp.content.includes('[mcp_servers.pgbot]'));
+  assert.ok(codexMcp.content.includes('command = "npx"'));
+  assert.ok(codexMcp.content.includes('args = ["-y", "@pgbot/cli", "mcp"]'));
+  assert.ok(codexMcp.content.includes('env = { DATABASE_URL = "postgres://x" }'));
+  assert.ok(!codexMcp.content.includes('description') && !codexMcp.content.includes('sourceUrl'));
   assert.ok(res.plan.actions.some(a => a.kind === 'harness-agent-unsupported' && a.harness === 'pi'));
   assert.ok(res.plan.actions.some(a => a.kind === 'harness-mcp-unsupported' && a.harness === 'pi'));
   assert.ok(res.plan.actions.some(a => a.kind === 'harness-mcp-add' && a.harness === 'cursor'));
@@ -72,6 +80,9 @@ test('hub setup apply: agent + mcp yazılır, lock değişmez; ikinci install id
   assert.equal(claudeCfg.mcpServers.pgbot.command, 'npx');
   const cursorCfg = JSON.parse(fs.readFileSync(path.join(home, '.cursor', 'mcp.json'), 'utf8'));
   assert.ok(cursorCfg.mcpServers.pgbot);
+  const codexCfgText = fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8');
+  assert.ok(codexCfgText.includes('[mcp_servers.pgbot]\ncommand = "npx"'));
+  assert.ok(codexCfgText.includes('env = { DATABASE_URL = "postgres://x" }'));
   assert.ok(!fs.existsSync(path.join(r.paths.lockFile)), 'hub skill dokunulmadı → lock yok');
   const plan2 = loadSetupPlan({ input: 'postgres', resolved: r, env }).plan;
   const mut = plan2.actions.filter(a => ['harness-agent-write','harness-agent-overwrite','harness-mcp-add','harness-mcp-update','hub-skill-copy','hub-skill-overwrite'].includes(a.kind));
@@ -111,6 +122,7 @@ test('source setup: itemlar hub\'a kopyalanır, lock sourceType setup, sync link
   assert.equal(lock.skills['expo-skill'].source, 'setup:expo');
   assert.equal(fs.readFileSync(path.join(home, '.claude', 'skills', 'expo-skill', 'SKILL.md'), 'utf8'), 'EXPO', 'apply sonunda sync linki kuruldu');
   assert.ok(fs.existsSync(path.join(home, '.claude', 'agents', 'reviewer.md')));
+  assert.ok(fs.existsSync(path.join(home, '.codex', 'config.toml')), 'codex MCP config yazıldı');
   // ikinci apply: mutasyon yok
   const plan2 = loadSetupPlan({ input: 'public:expo', resolved: r, env }).plan;
   const mutKinds = plan2.actions.map(a => a.kind).filter(k => ['hub-skill-copy','hub-skill-overwrite','hub-agent-copy','hub-agent-overwrite','hub-mcp-copy','hub-mcp-overwrite'].includes(k));
@@ -331,6 +343,15 @@ test('çoklu MCP: aynı harness configine iki sunucu birikir, apply ikisini de y
   assert.ok(cfg.mcpServers.beta, 'beta yazıldı');
   assert.deepEqual(cfg.mcpServers.alpha.args, ['-y', 'alpha-mcp']);
   assert.deepEqual(cfg.mcpServers.beta.args, ['-y', 'beta-mcp']);
+  const codexMcp = plan.actions.filter(a => (a.kind === 'harness-mcp-add' || a.kind === 'harness-mcp-update') && a.harness === 'codex');
+  assert.equal(codexMcp.length, 2);
+  const lastCodex = codexMcp[codexMcp.length - 1];
+  assert.equal(lastCodex.format, 'toml');
+  assert.ok(lastCodex.content.includes('[mcp_servers.alpha]') && lastCodex.content.includes('[mcp_servers.beta]'));
+  const codexCfg = parseTomlMcpServers(fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8'), ['mcp_servers']);
+  assert.equal(codexCfg.ok, true, codexCfg.error);
+  assert.deepEqual(codexCfg.servers.alpha.args, ['-y', 'alpha-mcp']);
+  assert.deepEqual(codexCfg.servers.beta.args, ['-y', 'beta-mcp']);
   const fresh = loadSetupPlan({ input: 'multi', resolved: r }).plan;
   const mut = fresh.actions.filter(a => a.kind === 'harness-mcp-add' || a.kind === 'harness-mcp-update');
   assert.deepEqual(mut, [], 'taze plan add/update içermez');
@@ -447,4 +468,81 @@ test('bozuk lock dosyası: hub skill kopyalanırken yedeklenir, yeni lock yazıl
   const lock = JSON.parse(fs.readFileSync(r.paths.lockFile, 'utf8'));
   assert.equal(lock.skills['fresh-skill'].sourceType, 'setup');
   assert.equal(lock.skills['fresh-skill'].source, 'setup:s7');
+});
+
+test('codex TOML MCP: mevcut config/yorum korunur, update yedeklenir, ikinci plan idempotent', () => {
+  const home = makeHome();
+  const r = hubFixture(home);
+  const codexConfig = path.join(home, '.codex', 'config.toml');
+  const original = `# user settings
+model = "gpt-5"
+
+[mcp_servers.other]
+command = "other"
+
+[mcp_servers.pgbot]
+command = "old"
+
+[mcp_servers.pgbot.env]
+OLD = "1"
+
+# keep me
+[profiles.default]
+model = "gpt"
+`;
+  fs.writeFileSync(codexConfig, original, 'utf8');
+  const env = { DATABASE_URL: 'postgres://x' };
+  const plan = loadSetupPlan({ input: 'postgres', resolved: r, env }).plan;
+  const update = plan.actions.find(a => a.kind === 'harness-mcp-update' && a.harness === 'codex');
+  assert.ok(update && update.format === 'toml');
+  assert.ok(update.content.includes('# user settings'));
+  assert.ok(update.content.includes('[mcp_servers.other]\ncommand = "other"'));
+  assert.ok(update.content.includes('# keep me\n[profiles.default]\nmodel = "gpt"'));
+  assert.ok(!update.content.includes('command = "old"') && !update.content.includes('OLD = "1"'));
+  const applied = applyInstallPlan(plan, { resolved: r });
+  assert.equal(applied.failed.length, 0);
+  assert.equal(fs.readFileSync(path.join(r.paths.backupDir, 'mcp', 'codex', 'config.toml'), 'utf8'), original);
+  const updatedText = fs.readFileSync(codexConfig, 'utf8');
+  const parsed = parseTomlMcpServers(updatedText, ['mcp_servers']);
+  assert.equal(parsed.ok, true, parsed.error);
+  assert.deepEqual(parsed.servers.other, { command: 'other' });
+  assert.deepEqual(parsed.servers.pgbot, {
+    command: 'npx', args: ['-y', '@pgbot/cli', 'mcp'], env: { DATABASE_URL: 'postgres://x' },
+  });
+  const plan2 = loadSetupPlan({ input: 'postgres', resolved: r, env }).plan;
+  assert.ok(plan2.actions.some(a => a.kind === 'harness-mcp-identical' && a.harness === 'codex'));
+  assert.ok(!plan2.actions.some(a => (a.kind === 'harness-mcp-add' || a.kind === 'harness-mcp-update') && a.harness === 'codex'));
+});
+
+test('codex TOML MCP: env eksikse yazmaz, symlink atlanır, bozuk config dokunulmaz', () => {
+  const home1 = makeHome();
+  const r1 = hubFixture(home1);
+  const p1 = loadSetupPlan({ input: 'postgres', resolved: r1, env: {} }).plan;
+  assert.ok(p1.actions.some(a => a.kind === 'env-missing' && a.harness === 'codex' && a.name === 'pgbot' && a.vars.includes('DATABASE_URL')));
+  const a1 = applyInstallPlan(p1, { resolved: r1 });
+  assert.ok(a1.failed.some(a => a.kind === 'env-missing' && a.harness === 'codex'));
+  assert.ok(!fs.existsSync(path.join(home1, '.codex', 'config.toml')));
+
+  const home2 = makeHome();
+  const r2 = hubFixture(home2);
+  const outside = path.join(home2, 'outside-codex.toml');
+  fs.writeFileSync(outside, 'model = "outside"\n');
+  fs.symlinkSync(outside, path.join(home2, '.codex', 'config.toml'), 'file');
+  const p2 = loadSetupPlan({ input: 'postgres', resolved: r2, env: { DATABASE_URL: 'postgres://x' } }).plan;
+  assert.ok(p2.actions.some(a => a.kind === 'harness-mcp-skip-link' && a.harness === 'codex' && a.name === 'pgbot'));
+  assert.ok(!p2.actions.some(a => a.harness === 'codex' && ['harness-mcp-add', 'harness-mcp-update', 'harness-mcp-identical', 'mcp-config-invalid'].includes(a.kind)));
+  const a2 = applyInstallPlan(p2, { resolved: r2 });
+  assert.equal(a2.failed.length, 0);
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'model = "outside"\n');
+  assert.ok(fs.lstatSync(path.join(home2, '.codex', 'config.toml')).isSymbolicLink());
+
+  const home3 = makeHome();
+  const r3 = hubFixture(home3);
+  const broken = path.join(home3, '.codex', 'config.toml');
+  fs.writeFileSync(broken, '[mcp_servers.pgbot]\ncommand = npx\n', 'utf8');
+  const p3 = loadSetupPlan({ input: 'postgres', resolved: r3, env: { DATABASE_URL: 'postgres://x' } }).plan;
+  assert.ok(p3.actions.some(a => a.kind === 'mcp-config-invalid' && a.harness === 'codex'));
+  const a3 = applyInstallPlan(p3, { resolved: r3 });
+  assert.ok(a3.failed.some(a => a.kind === 'mcp-config-invalid' && a.harness === 'codex'));
+  assert.equal(fs.readFileSync(broken, 'utf8'), '[mcp_servers.pgbot]\ncommand = npx\n');
 });

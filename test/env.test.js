@@ -59,7 +59,7 @@ test('collectEnvSnapshot: harness envanteri + hub adları, secret değerleri yok
   assert.deepEqual(cursor.mcp, ['cur']);
   const codex = snap.harnesses.find((h) => h.id === 'codex');
   assert.equal(codex.enabled, false);
-  assert.equal(codex.mcpConfig, 'unsupported');
+  assert.equal(codex.mcpConfig, 'missing');
   const text = JSON.stringify(snap);
   for (const secret of ['ENV_SECRET_VALUE', 'claude-secret-value', 'user:pass']) {
     assert.ok(!text.includes(secret), `secret sızmamalı: ${secret}`);
@@ -125,4 +125,36 @@ test('cmdEnvSnapshot + cmdEnvCompare: dosyaya yazma, canlı fark, dosya↔dosya,
   fs.writeFileSync(badFile, 'not json');
   assert.equal(cmdEnvCompare({ fileA: badFile, resolved, errorLog: (...a) => errors.push(a.join(' ')) }), 1);
   assert.equal(errors.length, 2);
+});
+
+test('collectEnvSnapshot: Codex TOML MCP config adları secret-safe', () => {
+  const { resolved, home } = mkWorld();
+  write(path.join(home, '.codex', 'config.toml'), `# comment
+model = "x"
+
+[mcp_servers.exa]
+command = "npx"
+
+[mcp_servers."my.srv"]
+url = "https://mcp.example/mcp"
+http_headers = { Authorization = "Bearer CODEX_SECRET_VALUE" }
+`);
+  const snap = collectEnvSnapshot({ resolved, now: NOW });
+  const codex = snap.harnesses.find((h) => h.id === 'codex');
+  assert.equal(codex.enabled, true);
+  assert.equal(codex.detected, true);
+  assert.equal(codex.mcpConfig, 'ok');
+  assert.deepEqual(codex.mcp, ['exa', 'my.srv']);
+  const text = JSON.stringify(snap);
+  assert.ok(!text.includes('CODEX_SECRET_VALUE'));
+  assert.ok(!text.includes('Bearer'));
+});
+
+test('collectEnvSnapshot: bozuk Codex TOML mcpConfig invalid', () => {
+  const { resolved, home } = mkWorld();
+  write(path.join(home, '.codex', 'config.toml'), '[mcp_servers.x]\ncommand = npx\n');
+  const snap = collectEnvSnapshot({ resolved, now: NOW });
+  const codex = snap.harnesses.find((h) => h.id === 'codex');
+  assert.equal(codex.mcpConfig, 'invalid');
+  assert.deepEqual(codex.mcp, []);
 });

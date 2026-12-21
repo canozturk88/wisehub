@@ -31,6 +31,7 @@ const registryMod = require('./src/registry.js');
 const versioningMod = require('./src/versioning.js');
 const envMod = require('./src/env.js');
 const projectMod = require('./src/project.js');
+const toml = require('./src/toml.js');
 const messages = require('./src/messages.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
@@ -331,9 +332,15 @@ async function main(argv = []) {
             usage('wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]');
             return 1;
           }
-          const timeoutMs = flags.timeout === undefined || flags.timeout === false
-            ? 10000
-            : Number(flags.timeout);
+          let timeoutMs = 10000;
+          if (flags.timeout !== undefined) {
+            if (flags.timeout === false || flags.timeout === '') {
+              const bad = flags.timeout === false ? '--timeout' : '--timeout=';
+              console.error(messages.t(lang, 'mcp.invalidTimeout', { value: bad }));
+              return 1;
+            }
+            timeoutMs = Number(flags.timeout);
+          }
           return await mcpDoctor.cmdMcpTest({
             name: rest[1],
             live: !!flags.live,
@@ -560,6 +567,11 @@ module.exports = {
   SERVER_FIELDS: mcp.SERVER_FIELDS, stripMcpDef: mcp.stripMcpDef,
   expandMcpEnv: mcp.expandMcpEnv, mergeMcpServer: mcp.mergeMcpServer,
   readMcpConfig: mcp.readMcpConfig,
+  // TOML modülü (Codex MCP)
+  formatTomlString: toml.formatTomlString, formatTomlKey: toml.formatTomlKey,
+  formatTomlTablePath: toml.formatTomlTablePath, serializeTomlValue: toml.serializeTomlValue,
+  toTomlMcpServer: toml.toTomlMcpServer, parseTomlMcpServers: toml.parseTomlMcpServers,
+  readTomlMcpConfig: toml.readTomlMcpConfig, mergeTomlMcpServer: toml.mergeTomlMcpServer,
   // Setup install modülü
   FAILURE_KINDS: setupInstall.FAILURE_KINDS, loadSetupPlan: setupInstall.loadSetupPlan,
   buildInstallPlan: setupInstall.buildInstallPlan, applyInstallPlan: setupInstall.applyInstallPlan,

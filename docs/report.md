@@ -74,7 +74,7 @@ Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 - **Preview by default:** `setup install` never writes without `--apply`.
 - **Skill installation:** missing items are copied into the hub; identical items are skipped; differing hub items are backed up and overwritten; protected names and local symlinks are never touched.
 - **Agent installation:** canonical Markdown definitions are copied to Claude/opencode-style agent directories; Codex agents are converted to TOML.
-- **MCP installation:** JSON configurations (`~/.claude.json`, `~/.cursor/mcp.json`) are merged while preserving all other keys; metadata is stripped; `${VAR}` environment placeholders are expanded and missing variables abort that write (`env-missing`). Corrupt harness configs are never overwritten (`mcp-config-invalid`).
+- **MCP installation:** JSON configurations (`~/.claude.json`, `~/.cursor/mcp.json`) are merged while preserving all other keys; Codex MCP servers are merged as `[mcp_servers.<name>]` tables in `~/.codex/config.toml` (stdio: `command`/`args`/`env`; HTTP: `url`/`http_headers`) while preserving unrelated tables and comments. Metadata is stripped; `${VAR}` environment placeholders are expanded and missing variables abort that write (`env-missing`). Corrupt harness configs and unsafe inline/dotted Codex definitions are never overwritten (`mcp-config-invalid`).
 - **Sources:** additional Git repositories can be declared in `setupSources`; only `setup list --refresh` accesses the network, everything else works from a local cache offline.
 - **Provenance and lockfile:** items copied from a setup are recorded in `.skill-lock.json` with `sourceType: "setup"` so update checks skip them.
 - **Backups:** all overwrites go under `~/wise-skill-hub-backup-<date>/`.
@@ -109,7 +109,7 @@ Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 ### 10. MCP health (`mcp list` / `mcp doctor` / `mcp test`)
 
 - `mcp list [--json]` catalogs hub `mcp/<name>.json` definitions: transport, command or redacted URL, env variable **names** only, description, and referencing setups. JSON contract: `{ servers: [{ name, transport, command, url, envVars, description, referencedBy }] }`.
-- `mcp doctor [--json]` is a static, offline audit of hub MCP definitions and enabled harness JSON MCP configs (`claude`, `cursor`, custom) using stable issue codes (`mcp.invalid`, `mcp.env-missing`, `mcp.command-not-found`, `mcp.invalid-url`, `mcp.insecure-url`, `mcp.no-description`, `harness.mcp-config-invalid`, `harness.mcp-server-invalid`); statuses are `failed`/`warning`/`healthy`, exit 1 when any server failed. JSON contract: `{ summary: { healthy, warning, failed, servers }, servers: [{ name, source, transport, status, issues }] }`.
+- `mcp doctor [--json]` is a static, offline audit of hub MCP definitions and enabled harness MCP configs (`claude`/`cursor` JSON, `codex` TOML `~/.codex/config.toml`, custom) using stable issue codes (`mcp.invalid`, `mcp.env-missing`, `mcp.command-not-found`, `mcp.invalid-url`, `mcp.insecure-url`, `mcp.no-description`, `harness.mcp-config-invalid`, `harness.mcp-server-invalid`); statuses are `failed`/`warning`/`healthy`, exit 1 when any server failed. JSON contract: `{ summary: { healthy, warning, failed, servers }, servers: [{ name, source, transport, status, issues }] }`.
 - `mcp test <name> [--live] [--timeout <ms>] [--json]` runs the same static rules for one server; `--live` (only when static checks have no errors) expands `${VAR}` placeholders and probes the server with `initialize` + `tools/list` over stdio NDJSON or Streamable HTTP (JSON/SSE, `Mcp-Session-Id`), adding `mcp.live-failed` on failure. `--timeout` must be a positive integer in ms (default 10000). JSON contract: `{ name, source: "hub", transport, status, issues, live: { ok, tools } | null }`.
 - **Secret-safe:** env/header values and server stderr are never printed; env appears by name only, URLs are redacted (no userinfo/query/fragment), and known sensitive values (length ≥ 3) in probe errors are masked as `***`. Static commands never open sockets or spawn processes; only `mcp test --live` executes the configured server or makes HTTP requests.
 
@@ -182,11 +182,11 @@ Commands: `setup list [--refresh] [--source]`, `setup show`, `setup install [--a
 | Claude Code (`claude`) | ✓ | Markdown | JSON (`~/.claude.json`) |
 | opencode | ✓ | Markdown | — |
 | pi | ✓ | — | — |
-| Codex | ✓ | TOML | — |
+| Codex | ✓ | TOML | TOML (`~/.codex/config.toml`) |
 | Cursor | ✓ | — | JSON (`~/.cursor/mcp.json`) |
 | GitHub Copilot (`copilot`) | ✓ | — | — |
 
-MCP writes are implemented for JSON-config harnesses; others report `harness-mcp-unsupported`. Codex TOML MCP writing is planned for a later milestone.
+MCP writes are implemented for JSON-config harnesses (`claude`, `cursor`) and Codex TOML (`mcp_servers` tables); other harnesses report `harness-mcp-unsupported`.
 
 ## Architecture
 
@@ -205,6 +205,7 @@ wise-skill-hub/
 │   ├── setups.js            # setup schema, sources cache, catalog, list/publish
 │   ├── agents.js            # agent Markdown parsing, Codex TOML rendering
 │   ├── mcp.js               # MCP definitions, ${VAR} expansion, JSON merge
+│   ├── toml.js              # Codex MCP TOML table reader/writer (zero-dependency)
 │   ├── setup-install.js     # install plan/apply, backups, lockfile, show/install
 │   ├── scan.js              # deterministic project detectors + recommendations
 │   ├── doctor.js            # static hub health engine, tolerant frontmatter, scoring
@@ -233,21 +234,21 @@ wise-skill-hub/
 ## Distribution and usage
 
 - Distributed directly from GitHub; no npm publication required. Run `npx -y github:canozturk88/wise-skill-hub <command>`.
-- Version pinning: `github:canozturk88/wise-skill-hub#v1.2.0`.
+- Version pinning: `github:canozturk88/wise-skill-hub#v1.3.0`.
 - License: MIT. Package metadata (`repository`, `homepage`, `bugs`, `files`, `keywords`) is configured for a future npm release if desired. See `CHANGELOG.md` for release history.
 
 ## Quality and current state
 
-- **261 tests passing** (`node --test`, including the FS-guard safety suite), covering config resolution, harness detection (including `hooks` capability metadata), sync planning, setup installation, MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore, symlink hardening), dependency declarations, semver `skillRanges` constraints, version compatibility (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`, project profiles (`profile list/show/match/create`) and project-scoped `.wise/profile.json` (`project detect/apply/report`), static skill evaluation (`eval` + opt-in model review), environment snapshots (`env snapshot/compare`), registry index/API/dashboard + token-gated publish (`registry`), site generation, HTTP serving, and CLI subprocess behavior.
+- **280 tests passing** (`node --test`, including the FS-guard safety suite), covering config resolution, harness detection (including `hooks` capability metadata), sync planning, setup installation (JSON + Codex TOML MCP merge), MCP merging, scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore, symlink hardening), dependency declarations, semver `skillRanges` constraints, version compatibility (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`, project profiles (`profile list/show/match/create`) and project-scoped `.wise/profile.json` (`project detect/apply/report`), static skill evaluation (`eval` + opt-in model review), environment snapshots (`env snapshot/compare`), registry index/API/dashboard + token-gated publish (`registry`), site generation, HTTP serving, and CLI subprocess behavior.
 - **CI:** `.github/workflows/ci.yml` runs `npm test` on Ubuntu, Windows, and macOS with Node 22, 24, and 26 (9-cell matrix); `engines.node` requires `>=22` (Node 18 and 20 are end-of-life).
 - **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog), and the full quality layer: static `doctor` health check, MCP health (`mcp list|doctor|test`), `harnesses --json` (with `hooks` capability metadata), static security scan (`security scan`), local hub snapshots (`snapshot`), dependency declarations + version check (`deps`, `version`), project profiles (`profile`), static skill evaluation (`eval`), and registry (`registry index|serve`) with dashboard and optional token-gated publishing.
 - **Advanced extensions:** skill frontmatter versions + semver `skillRanges`, deterministic `hub.lock.json` + `outdated`, secret-free environment snapshots (`env snapshot|compare`), project-scoped `.wise/profile.json` (`project detect|apply|report`), and opt-in OpenAI-compatible model review (`eval --model`).
-- **Release:** `1.2.0` (see `CHANGELOG.md`).
+- **Release:** `1.3.0` (see `CHANGELOG.md`).
 
 ## Known limitations
 
 - Legacy command output (`report`, `sync`, `check`, `apply`, `export-hub`, `import-hub`) is Turkish; newer commands and help/usage are bilingual (English/Turkish via `lang`).
-- MCP writing supports JSON-config harnesses only (`claude`, `cursor`); no Codex TOML MCP writer yet.
+- MCP writing supports JSON-config harnesses (`claude`, `cursor`) and Codex TOML (`~/.codex/config.toml`); other harnesses report `harness-mcp-unsupported`. Codex TOML writes map stdio (`command`, `args`, `env`) and HTTP (`url`, `http_headers`) fields, preserve unrelated config/comments, refuse inline/dotted `mcp_servers` definitions and malformed TOML, and reject HTTP `env` or stdio `headers` combinations.
 - In company hubs, skill updates are Git-based (`hub pull`); `apply` skips the skills CLI step.
 - The catalog is a snapshot: re-run `site` after hub updates.
 - Hub snapshots are local-only (`~/.wise-skill-hub/snapshots`); there is no scheduling or cloud storage, and `diff` compares a snapshot only against the current hub (not two snapshots).
