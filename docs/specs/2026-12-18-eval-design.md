@@ -31,4 +31,4 @@ Hub skill'lerini deterministik, çevrimdışı ve LLM'siz bir statik rubrikle 0�
 
 ## Modüller
 
-`src/eval.js` (+ `messages.js` `eval.*`, `wise-skill-hub.js` CLI/export, `test/eval.test.js`, `test/cli.test.js`). `doctor.parseSkillFrontmatter` ve `security.scanSecurity` yeniden kullanılır. Dokümanlar: README/README.tr, SKILL.md/SKILL.tr.md, docs/report*.
+`src/eval.js` (+ `messages.js` `eval.*`, `wisehub.js` CLI/export, `test/eval.test.js`, `test/cli.test.js`). `doctor.parseSkillFrontmatter` ve `security.scanSecurity` yeniden kullanılır. Dokümanlar: README/README.tr, SKILL.md/SKILL.tr.md, docs/report*.

@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — salt-okunur registry + isteğe bağlı token'lı publish API'si ve portal/dashboard.
+// wisehub — salt-okunur registry + isteğe bağlı token'lı publish API'si ve portal/dashboard.
 // Sıfır bağımlılık, Node >= 22. Sunucu yalnız 127.0.0.1'e bağlanır; token yoksa yazma kapalıdır.
 const http = require('node:http');
 const path = require('path');
@@ -98,7 +98,7 @@ function buildRegistry({ resolved = resolveConfig(), now = new Date() } = {}) {
   return {
     schemaVersion: REGISTRY_SCHEMA_VERSION,
     generatedAt: catalogData.generatedAt,
-    generator: { name: 'wise-skill-hub', version: versionInfo.version },
+    generator: { name: 'wisehub', version: versionInfo.version },
     counts,
     items,
     catalog,
@@ -530,7 +530,7 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>wise-skill-hub · Registry dashboard</title>
+<title>wisehub · Registry dashboard</title>
 <style>
 :root{color-scheme:light dark;--bg:#f3f5fb;--surface:#ffffff;--surface-2:#f8fafc;--border:#e2e8f0;--text:#0f172a;--muted:#64748b;--accent:#2563eb;--accent-2:#7c3aed;--ok:#047857;--ok-bg:#ecfdf5;--ok-border:#a7f3d0;--warn:#b45309;--warn-bg:#fffbeb;--warn-border:#fde68a;--err:#b91c1c;--err-bg:#fef2f2;--err-border:#fecaca;--muted-bg:#f1f5f9;--muted-border:#cbd5e1;--shadow:0 1px 2px rgba(15,23,42,.04),0 16px 40px -24px rgba(15,23,42,.25);--radius:16px}
 @media (prefers-color-scheme: dark){:root{--bg:#0b1120;--surface:#111827;--surface-2:#0f172a;--border:#1f2937;--text:#e5e7eb;--muted:#94a3b8;--accent:#60a5fa;--accent-2:#a78bfa;--ok:#34d399;--ok-bg:rgba(16,185,129,.12);--ok-border:rgba(52,211,153,.35);--warn:#fbbf24;--warn-bg:rgba(245,158,11,.12);--warn-border:rgba(251,191,36,.35);--err:#f87171;--err-bg:rgba(239,68,68,.12);--err-border:rgba(248,113,113,.35);--muted-bg:#1e293b;--muted-border:#334155;--shadow:0 1px 2px rgba(0,0,0,.3),0 18px 50px -24px rgba(0,0,0,.6)}}
@@ -639,7 +639,7 @@ a{color:inherit;text-decoration:none}
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M12 7.2 6.4 16M12 7.2 17.6 16M7.2 18h9.6"/></svg>
       </div>
       <div>
-        <div class="brand-title">wise-skill-hub</div>
+        <div class="brand-title">wisehub</div>
         <div class="brand-sub">Registry dashboard · hub: ${escapeHtml(hubLabel)}</div>
       </div>
     </div>
@@ -688,7 +688,7 @@ a{color:inherit;text-decoration:none}
   </section>
 
   <footer class="footer">
-    <span>wise-skill-hub ${escapeHtml(registry.generator.version)} · localhost only</span>
+    <span>wisehub ${escapeHtml(registry.generator.version)} · localhost only</span>
     <span>No secrets are shown on this page — names and counts only.</span>
   </footer>
 </div>
@@ -1119,7 +1119,7 @@ function createRegistryServer({
 
       if (pathname === '/api/v1/health') {
         const info = getVersionInfo({ resolved });
-        send(res, method, 200, JSON_HEADERS, JSON.stringify({ ok: true, name: 'wise-skill-hub', version: info.version }));
+        send(res, method, 200, JSON_HEADERS, JSON.stringify({ ok: true, name: 'wisehub', version: info.version }));
         return;
       }
 

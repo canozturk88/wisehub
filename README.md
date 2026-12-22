@@ -1,8 +1,8 @@
-# wise-skill-hub
+# wisehub
 
 **Hub-based skill, agent, and MCP setup management for AI coding harnesses.**
 
-wise-skill-hub gives teams a single source of truth for their AI development environment. Skills, agents, MCP server definitions, and recommended setups live in one Git-based hub and are distributed to every supported coding harness on Windows, macOS, and Linux — with zero npm dependencies (Node.js ≥ 18).
+wisehub gives teams a single source of truth for their AI development environment. Skills, agents, MCP server definitions, and recommended setups live in one Git-based hub and are distributed to every supported coding harness on Windows, macOS, and Linux — with zero npm dependencies (Node.js ≥ 22).
 
 _[English](README.md) · [Türkçe](README.tr.md)_
 
@@ -31,13 +31,15 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 Run directly from GitHub — no npm publication or local installation required (repository must be public):
 
 ```bash
-npx -y github:canozturk88/wise-skill-hub --help
-npx -y github:canozturk88/wise-skill-hub init <hub-url>
+npx -y github:canozturk88/wisehub --help
+npx -y github:canozturk88/wisehub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.11.0`.
+Pin a version with a tag or commit, for example `github:canozturk88/wisehub#v1.12.0`.
 
-> Examples below use the short form `wise-skill-hub <command>`. If the CLI is not on your PATH, replace `wise-skill-hub` with `npx -y github:canozturk88/wise-skill-hub`.
+> Examples below use the primary command `wisehub <command>`. `wsh` is a short alias, and the previous `wise-skill-hub` command remains available as a legacy alias. If the CLI is not on your PATH, replace `wisehub` with `npx -y github:canozturk88/wisehub`.
+>
+> Upgrading from `wise-skill-hub`? The internal state directory (`~/.wise-skill-hub/`), backup directory prefix (`~/wise-skill-hub-backup-<date>/`), and `WISE_SKILL_HUB_*` environment variables keep their legacy names so existing installations continue to work without migration.
 
 ## Supported harnesses
 
@@ -56,69 +58,69 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 
 | Command | Description |
 |---|---|
-| `wise-skill-hub init [hub-url] [--dir dir] [--harnesses a,b] [--lang tr\|en] [--yes]` | Onboarding: clones the company hub or adopts the personal hub; writes config and syncs after approval |
-| `wise-skill-hub report [--md file]` | Inventory matrix plus drift, orphan, and broken-link findings |
-| `wise-skill-hub doctor [--strict] [--json]` | Static, read-only hub health report (skills, agents, MCP, setups; score/grade) |
-| `wise-skill-hub mcp list [--json]` | List hub MCP definitions (env variable names only; values never shown; URLs redacted) |
-| `wise-skill-hub mcp doctor [--json]` | Static MCP health report (hub definitions + enabled harness configs; offline, no processes) |
-| `wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]` | Test one hub MCP server (default static; `--live` runs `initialize` + `tools/list`; secret-safe) |
-| `wise-skill-hub hooks list [--json]` | List hub hook definitions (`hooks/*.json`) |
-| `wise-skill-hub hooks status [--harness <id>] [--json]` | Show hook installation status per harness (read-only) |
-| `wise-skill-hub hooks install [name...] [--harness <id>] [--apply] [--json]` | Install hub hooks into Claude/Codex/Cursor configs (default preview; `--apply` backs up and writes) |
-| `wise-skill-hub hooks remove [name...] [--harness <id>] [--apply] [--json]` | Remove hub-managed hooks (default preview; `--apply` backs up and writes) |
-| `wise-skill-hub security scan [--strict] [--json]` | Static heuristic risk scan of hub content (skills, agents, MCP and hook definitions); secret-safe, offline; findings are not a security guarantee |
-| `wise-skill-hub snapshot create [label] [--json]` | Create a local snapshot of hub content (manifest + content under `~/.wise-skill-hub/snapshots/<id>/`) |
-| `wise-skill-hub snapshot list [--json]` | List local snapshots (newest first) |
-| `wise-skill-hub snapshot show <id> [--json]` | Show a snapshot manifest and summary |
-| `wise-skill-hub snapshot diff [<id>] [--json]` | Diff a snapshot (default: latest) against the current hub |
-| `wise-skill-hub snapshot verify <id> [--json]` | Verify snapshot content against its manifest (SHA-256, size, presence) |
-| `wise-skill-hub snapshot restore <id> [--apply] [--json]` | Restore the hub from a snapshot (default preview; `--apply` backs up differing files and writes) |
-| `wise-skill-hub check` | Read-only update report (GitHub API date/SHA + npm version) |
-| `wise-skill-hub sync [--dry-run]` | Hub → enabled harness synchronization (links, copy→link conversion, moves, dead-link cleanup) |
-| `wise-skill-hub apply [--update <id>] [name...]` | Applies approved updates (hub backup, skills CLI update on legacy root, configured update command with `--update <id>`, automatic sync) |
-| `wise-skill-hub export-hub [file]` | Export hub + lockfile as `tar.gz` |
-| `wise-skill-hub import-hub <file> [--apply]` | Compare an archive against the hub (default read-only report; `--apply` backs up and writes) |
-| `wise-skill-hub harnesses [--json]` | Harness table: built-ins and custom, enabled/detected state, capabilities (`--json` for machine-readable output) |
-| `wise-skill-hub config` | Print the effective (merged) configuration as JSON |
-| `wise-skill-hub hub pull [--no-sync] [--verify-signature] [--key <file>]` | `git pull --ff-only` in the company hub, optional Ed25519 verification of `hub.signatures.json` (no sync on failure), then sync |
-| `wise-skill-hub setup list [--refresh] [--source name]` | List setups in the hub and configured sources (`--refresh` updates sources via git) |
-| `wise-skill-hub setup show <name>` | Setup content and installation plan preview (read-only, offline) |
-| `wise-skill-hub setup install <name> [--apply] [--locked]` | Install a setup (default: preview; `--apply` writes with backup, lockfile, and sync; `--locked` requires exact `hub.lock.json` match) |
-| `wise-skill-hub setup publish <file>` | Validate a setup file and publish it to the hub as `setups/<name>.json` |
-| `wise-skill-hub scan [dir] [--json]` | Scan a project directory and recommend setups by technology (read-only, offline) |
-| `wise-skill-hub site [--out dir]` | Generate a single-file static HTML web catalog from hub content |
-| `wise-skill-hub serve [--port port]` | Serve the catalog locally on `127.0.0.1` (read-only; default port 4173) |
-| `wise-skill-hub version [--json]` | Print CLI version and check `hub.json` `minCliVersion` compatibility (strict `X.Y.Z`; incompatible/invalid exits 1) |
-| `wise-skill-hub deps list [--json]` | List skill dependency declarations (`skills/<name>/deps.json`; valid and invalid) |
-| `wise-skill-hub deps check [--strict] [--json]` | Check hub skill/agent/MCP refs, cycles, PATH commands, and env variable names (`--strict` fails on warnings; values never printed) |
-| `wise-skill-hub deps tree <skill> [--json]` | Show transitive dependencies for a skill (missing, cycles, or invalid files exit 1) |
-| `wise-skill-hub profile list [--json]` | List project profiles in `profiles/*.json` (valid and invalid) |
-| `wise-skill-hub profile show <name> [--json]` | Show one profile and any missing hub references |
-| `wise-skill-hub profile match [dir] [--json]` | Match a project's detected technology tags against hub profiles |
-| `wise-skill-hub profile create <name> [dir] [--apply] [--json]` | Capture a profile from a project (default preview; `--apply` writes with backup) |
-| `wise-skill-hub eval [skill...] [--min-score <n>] [--model <name[,name...]>] [--scenarios] [--json]` | Static skill quality rubric (score and grade; `--min-score` exits 1 when any skill is below; optional opt-in model review, behavioral scenarios, and multi-model comparison) |
-| `wise-skill-hub registry index [--json]` | Print the machine-readable registry catalog (read-only) |
-| `wise-skill-hub registry serve [--port <port>] [--bind <addr>] [--trusted-proxy] [--trusted-proxies <cidrs>] [--roles-file <file>] [--jwks-file <file>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]` | Serve the catalog portal, `/dashboard`, and registry API (default `127.0.0.1:4180`; token-gated localhost publishing when `WISE_SKILL_HUB_REGISTRY_TOKEN` is set, or reverse-proxy SSO/roles/JWKS/rate-limit mode behind `--trusted-proxy`) |
-| `wise-skill-hub registry audit [--limit <n>] [--json]` | Print the local registry publish/queue audit log (read-only; default 50, max 200 entries) |
-| `wise-skill-hub registry gate [--min-score <n>] [--strict] [--json]` | CI gate: catalog metadata, doctor, security scan, eval threshold, deps, and `hub.lock.json` (read-only; exit 1 on failures) |
-| `wise-skill-hub registry submit <file> [--type setup\|profile] [--note <text>] [--by <name>] [--apply] [--json]` | Validate/security-scan a setup or profile submission and queue it as pending (default preview; `--apply` writes) |
-| `wise-skill-hub registry queue list [--status pending\|approved\|rejected] [--limit <n>] [--json]` | List queued submissions (read-only) |
-| `wise-skill-hub registry queue show <id> [--json]` | Show one queued submission including payload (read-only) |
-| `wise-skill-hub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]` | Revalidate/scan and write an approved submission into the hub (default preview; `--apply` backs up + writes) |
-| `wise-skill-hub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]` | Reject a pending submission with a required reason (default preview; `--apply` writes) |
-| `wise-skill-hub registry history <item> [--limit <n>] [--json]` | Show Git/snapshot/lock/metadata history for a catalog item with breaking-change warnings (read-only; limit 1-100, default 20) |
-| `wise-skill-hub registry keygen [--json]` | Generate a local Ed25519 signing keypair (`~/.wise-skill-hub/keys/`) and trust its public key locally (refuses overwrite; private key never printed) |
-| `wise-skill-hub registry sign [--apply] [--json]` | Sign `hub.lock.json` and the deterministic catalog summary into `<hubRoot>/hub.signatures.json` (default preview; `--apply` writes with backup) |
-| `wise-skill-hub registry trust-key <file> [--apply] [--json]` | Add an Ed25519 public key file to `~/.wise-skill-hub/trusted-keys.json` (default preview; `--apply` writes with backup) |
-| `wise-skill-hub registry verify-signature [--key <file>] [--json]` | Verify `hub.signatures.json` against local trusted keys or an explicit public-key file (read-only) |
-| `wise-skill-hub registry stats [--json]` | Show opt-in local usage/install counters from `~/.wise-skill-hub/stats.jsonl` (read-only) |
-| `wise-skill-hub lock [--apply] [--json]` | Create/update `hub.lock.json` with skill versions and content hashes (default preview; `--apply` writes) |
-| `wise-skill-hub outdated [--upstream] [--json]` | Compare current hub skills against `hub.lock.json` (exit 1 on drift); `--upstream` adds opt-in GitHub skill and npm tool checks |
-| `wise-skill-hub env snapshot [--json] [--out <file>]` | Capture a secret-free AI harness environment snapshot (optionally write to a file) |
-| `wise-skill-hub env compare <file> [<file2>] [--json]` | Diff two environment snapshots, or one snapshot against the current environment |
-| `wise-skill-hub project detect [dir] [--json]` | Detect project tags, matching profiles, and the local `.wise/profile.json` |
-| `wise-skill-hub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]` | Write `.wise/profile.json` from a hub profile (preview by default; `--apply` writes with backup; `--install` also installs profile setups; `--locked` requires exact lock) |
-| `wise-skill-hub project report [dir] [--json]` | Report project tags, local profile, hub profile (with missing references), and recommended setups |
+| `wisehub init [hub-url] [--dir dir] [--harnesses a,b] [--lang tr\|en] [--yes]` | Onboarding: clones the company hub or adopts the personal hub; writes config and syncs after approval |
+| `wisehub report [--md file]` | Inventory matrix plus drift, orphan, and broken-link findings |
+| `wisehub doctor [--strict] [--json]` | Static, read-only hub health report (skills, agents, MCP, setups; score/grade) |
+| `wisehub mcp list [--json]` | List hub MCP definitions (env variable names only; values never shown; URLs redacted) |
+| `wisehub mcp doctor [--json]` | Static MCP health report (hub definitions + enabled harness configs; offline, no processes) |
+| `wisehub mcp test <name> [--live] [--timeout <ms>] [--json]` | Test one hub MCP server (default static; `--live` runs `initialize` + `tools/list`; secret-safe) |
+| `wisehub hooks list [--json]` | List hub hook definitions (`hooks/*.json`) |
+| `wisehub hooks status [--harness <id>] [--json]` | Show hook installation status per harness (read-only) |
+| `wisehub hooks install [name...] [--harness <id>] [--apply] [--json]` | Install hub hooks into Claude/Codex/Cursor configs (default preview; `--apply` backs up and writes) |
+| `wisehub hooks remove [name...] [--harness <id>] [--apply] [--json]` | Remove hub-managed hooks (default preview; `--apply` backs up and writes) |
+| `wisehub security scan [--strict] [--json]` | Static heuristic risk scan of hub content (skills, agents, MCP and hook definitions); secret-safe, offline; findings are not a security guarantee |
+| `wisehub snapshot create [label] [--json]` | Create a local snapshot of hub content (manifest + content under `~/.wise-skill-hub/snapshots/<id>/`) |
+| `wisehub snapshot list [--json]` | List local snapshots (newest first) |
+| `wisehub snapshot show <id> [--json]` | Show a snapshot manifest and summary |
+| `wisehub snapshot diff [<id>] [--json]` | Diff a snapshot (default: latest) against the current hub |
+| `wisehub snapshot verify <id> [--json]` | Verify snapshot content against its manifest (SHA-256, size, presence) |
+| `wisehub snapshot restore <id> [--apply] [--json]` | Restore the hub from a snapshot (default preview; `--apply` backs up differing files and writes) |
+| `wisehub check` | Read-only update report (GitHub API date/SHA + npm version) |
+| `wisehub sync [--dry-run]` | Hub → enabled harness synchronization (links, copy→link conversion, moves, dead-link cleanup) |
+| `wisehub apply [--update <id>] [name...]` | Applies approved updates (hub backup, skills CLI update on legacy root, configured update command with `--update <id>`, automatic sync) |
+| `wisehub export-hub [file]` | Export hub + lockfile as `tar.gz` |
+| `wisehub import-hub <file> [--apply]` | Compare an archive against the hub (default read-only report; `--apply` backs up and writes) |
+| `wisehub harnesses [--json]` | Harness table: built-ins and custom, enabled/detected state, capabilities (`--json` for machine-readable output) |
+| `wisehub config` | Print the effective (merged) configuration as JSON |
+| `wisehub hub pull [--no-sync] [--verify-signature] [--key <file>]` | `git pull --ff-only` in the company hub, optional Ed25519 verification of `hub.signatures.json` (no sync on failure), then sync |
+| `wisehub setup list [--refresh] [--source name]` | List setups in the hub and configured sources (`--refresh` updates sources via git) |
+| `wisehub setup show <name>` | Setup content and installation plan preview (read-only, offline) |
+| `wisehub setup install <name> [--apply] [--locked]` | Install a setup (default: preview; `--apply` writes with backup, lockfile, and sync; `--locked` requires exact `hub.lock.json` match) |
+| `wisehub setup publish <file>` | Validate a setup file and publish it to the hub as `setups/<name>.json` |
+| `wisehub scan [dir] [--json]` | Scan a project directory and recommend setups by technology (read-only, offline) |
+| `wisehub site [--out dir]` | Generate a single-file static HTML web catalog from hub content |
+| `wisehub serve [--port port]` | Serve the catalog locally on `127.0.0.1` (read-only; default port 4173) |
+| `wisehub version [--json]` | Print CLI version and check `hub.json` `minCliVersion` compatibility (strict `X.Y.Z`; incompatible/invalid exits 1) |
+| `wisehub deps list [--json]` | List skill dependency declarations (`skills/<name>/deps.json`; valid and invalid) |
+| `wisehub deps check [--strict] [--json]` | Check hub skill/agent/MCP refs, cycles, PATH commands, and env variable names (`--strict` fails on warnings; values never printed) |
+| `wisehub deps tree <skill> [--json]` | Show transitive dependencies for a skill (missing, cycles, or invalid files exit 1) |
+| `wisehub profile list [--json]` | List project profiles in `profiles/*.json` (valid and invalid) |
+| `wisehub profile show <name> [--json]` | Show one profile and any missing hub references |
+| `wisehub profile match [dir] [--json]` | Match a project's detected technology tags against hub profiles |
+| `wisehub profile create <name> [dir] [--apply] [--json]` | Capture a profile from a project (default preview; `--apply` writes with backup) |
+| `wisehub eval [skill...] [--min-score <n>] [--model <name[,name...]>] [--scenarios] [--json]` | Static skill quality rubric (score and grade; `--min-score` exits 1 when any skill is below; optional opt-in model review, behavioral scenarios, and multi-model comparison) |
+| `wisehub registry index [--json]` | Print the machine-readable registry catalog (read-only) |
+| `wisehub registry serve [--port <port>] [--bind <addr>] [--trusted-proxy] [--trusted-proxies <cidrs>] [--roles-file <file>] [--jwks-file <file>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]` | Serve the catalog portal, `/dashboard`, and registry API (default `127.0.0.1:4180`; token-gated localhost publishing when `WISE_SKILL_HUB_REGISTRY_TOKEN` is set, or reverse-proxy SSO/roles/JWKS/rate-limit mode behind `--trusted-proxy`) |
+| `wisehub registry audit [--limit <n>] [--json]` | Print the local registry publish/queue audit log (read-only; default 50, max 200 entries) |
+| `wisehub registry gate [--min-score <n>] [--strict] [--json]` | CI gate: catalog metadata, doctor, security scan, eval threshold, deps, and `hub.lock.json` (read-only; exit 1 on failures) |
+| `wisehub registry submit <file> [--type setup\|profile] [--note <text>] [--by <name>] [--apply] [--json]` | Validate/security-scan a setup or profile submission and queue it as pending (default preview; `--apply` writes) |
+| `wisehub registry queue list [--status pending\|approved\|rejected] [--limit <n>] [--json]` | List queued submissions (read-only) |
+| `wisehub registry queue show <id> [--json]` | Show one queued submission including payload (read-only) |
+| `wisehub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]` | Revalidate/scan and write an approved submission into the hub (default preview; `--apply` backs up + writes) |
+| `wisehub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]` | Reject a pending submission with a required reason (default preview; `--apply` writes) |
+| `wisehub registry history <item> [--limit <n>] [--json]` | Show Git/snapshot/lock/metadata history for a catalog item with breaking-change warnings (read-only; limit 1-100, default 20) |
+| `wisehub registry keygen [--json]` | Generate a local Ed25519 signing keypair (`~/.wise-skill-hub/keys/`) and trust its public key locally (refuses overwrite; private key never printed) |
+| `wisehub registry sign [--apply] [--json]` | Sign `hub.lock.json` and the deterministic catalog summary into `<hubRoot>/hub.signatures.json` (default preview; `--apply` writes with backup) |
+| `wisehub registry trust-key <file> [--apply] [--json]` | Add an Ed25519 public key file to `~/.wise-skill-hub/trusted-keys.json` (default preview; `--apply` writes with backup) |
+| `wisehub registry verify-signature [--key <file>] [--json]` | Verify `hub.signatures.json` against local trusted keys or an explicit public-key file (read-only) |
+| `wisehub registry stats [--json]` | Show opt-in local usage/install counters from `~/.wise-skill-hub/stats.jsonl` (read-only) |
+| `wisehub lock [--apply] [--json]` | Create/update `hub.lock.json` with skill versions and content hashes (default preview; `--apply` writes) |
+| `wisehub outdated [--upstream] [--json]` | Compare current hub skills against `hub.lock.json` (exit 1 on drift); `--upstream` adds opt-in GitHub skill and npm tool checks |
+| `wisehub env snapshot [--json] [--out <file>]` | Capture a secret-free AI harness environment snapshot (optionally write to a file) |
+| `wisehub env compare <file> [<file2>] [--json]` | Diff two environment snapshots, or one snapshot against the current environment |
+| `wisehub project detect [dir] [--json]` | Detect project tags, matching profiles, and the local `.wise/profile.json` |
+| `wisehub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]` | Write `.wise/profile.json` from a hub profile (preview by default; `--apply` writes with backup; `--install` also installs profile setups; `--locked` requires exact lock) |
+| `wisehub project report [dir] [--json]` | Report project tags, local profile, hub profile (with missing references), and recommended setups |
 
 ### Custom update checks
 
@@ -137,7 +139,7 @@ Any external tool can be tracked through the generic `updates` map in the user c
 }
 ```
 
-`check` reads the local version from `versionFile` (any text containing a `version` key in TOML `version = "x.y.z"` or YAML `version: x.y.z` form; falls back to `manifestFile`), compares it with the npm `latest` version, and prints an `apply --update <id>` hint when outdated. `wise-skill-hub apply --update <id>` runs the configured `cmd` (only with user approval, like every `apply`).
+`check` reads the local version from `versionFile` (any text containing a `version` key in TOML `version = "x.y.z"` or YAML `version: x.y.z` form; falls back to `manifestFile`), compares it with the npm `latest` version, and prints an `apply --update <id>` hint when outdated. `wisehub apply --update <id>` runs the configured `cmd` (only with user approval, like every `apply`).
 
 ## Configuration
 
@@ -146,7 +148,7 @@ Two layers are merged; CLI flags always take precedence:
 1. **User config:** `~/.wise-skill-hub/config.json` — `hub.root`, `hub.remote`/`branch`, `harnesses`, `protected`, `updates`, `lang`.
 2. **Company hub config:** `<hubRoot>/hub.json` — `defaultSetups`, `protected`, `updates`, `lang`, `setupSources`.
 
-Precedence: CLI flag > user config > `<hubRoot>/hub.json` > built-in defaults. `protected` is merged as a union; `updates` merge per key (user wins); `harnesses` are defined in user config and merge per field against built-in adapter defaults. `wise-skill-hub config` prints the effective result. Invalid JSON or an unsupported `lang` fails with a clear error and exit code 1 — never silently.
+Precedence: CLI flag > user config > `<hubRoot>/hub.json` > built-in defaults. `protected` is merged as a union; `updates` merge per key (user wins); `harnesses` are defined in user config and merge per field against built-in adapter defaults. `wisehub config` prints the effective result. Invalid JSON or an unsupported `lang` fails with a clear error and exit code 1 — never silently.
 
 **Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. Messages for `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, `mcp`, `security`, `snapshot`, `deps`, `version`, `profile`, `eval`, `registry`, `lock`, `outdated`, `env`, and `project` commands, together with `--help` and usage errors, are fully localized. Legacy command output (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) remains Turkish.
 
@@ -177,8 +179,8 @@ Precedence: CLI flag > user config > `<hubRoot>/hub.json` > built-in defaults. `
 ## Company onboarding
 
 ```bash
-npx -y github:canozturk88/wise-skill-hub init <hub-url>
-wise-skill-hub hub pull
+npx -y github:canozturk88/wisehub init <hub-url>
+wisehub hub pull
 ```
 
 `init` clones the company hub to `~/.wise-skill-hub/hub`, writes the user config, and syncs detected harnesses after approval (`--yes` for non-interactive use). An existing personal hub at `~/.agents` is never modified, and an existing config is never overwritten.
@@ -220,14 +222,14 @@ A setup is a named recommendation package that installs skills, agents, and MCP 
 - **Tags:** normalized to lowercase; `scan` recommendations match on these tags.
 
 ```bash
-wise-skill-hub setup list                      # hub + cached sources (offline)
-wise-skill-hub setup list --refresh            # clone/pull sources via git (the only networked setup command)
-wise-skill-hub setup list --source <name>      # filter to one source
-wise-skill-hub setup show postgres             # content + install preview
-wise-skill-hub setup install postgres          # preview only — nothing is written
-wise-skill-hub setup install postgres --apply  # apply: write skill/agent/MCP, backup, lockfile, sync
-wise-skill-hub setup install postgres --locked --apply  # apply only if resulting hub matches hub.lock.json
-wise-skill-hub setup publish ./postgres.json   # publish to hub as setups/postgres.json
+wisehub setup list                      # hub + cached sources (offline)
+wisehub setup list --refresh            # clone/pull sources via git (the only networked setup command)
+wisehub setup list --source <name>      # filter to one source
+wisehub setup show postgres             # content + install preview
+wisehub setup install postgres          # preview only — nothing is written
+wisehub setup install postgres --apply  # apply: write skill/agent/MCP, backup, lockfile, sync
+wisehub setup install postgres --locked --apply  # apply only if resulting hub matches hub.lock.json
+wisehub setup publish ./postgres.json   # publish to hub as setups/postgres.json
 ```
 
 ### Installation semantics
@@ -289,9 +291,9 @@ If `DATABASE_URL` is not set, `setup install postgres --apply` does not write th
 ## Project scanning (`scan`)
 
 ```bash
-wise-skill-hub scan                 # current directory
-wise-skill-hub scan ./app           # specific directory
-wise-skill-hub scan --json          # machine-readable output
+wisehub scan                 # current directory
+wisehub scan ./app           # specific directory
+wisehub scan --json          # machine-readable output
 ```
 
 `scan` inspects only file-name and manifest signals (`package.json`, `tsconfig.json`, `pyproject.toml`, `requirements.txt`, `docker-compose.yml`, etc.). It never reads `.env*` files and performs no network access. Detected tags — `node`, `typescript`, `react`, `nextjs`, `react-native`, `expo`, `python`, `dotnet`, `go`, `rust`, `docker`, `github-actions`, `postgres`, `sql` — are intersected with setup `tags`; matches are ranked by score.
@@ -304,7 +306,7 @@ Recommended setups:
   postgres [hub] — matched: postgres, sql (score: 2) — by: ali
     skills: pgbot
     mcp: pgbot
-    install: wise-skill-hub setup install postgres
+    install: wisehub setup install postgres
 ```
 
 `--json` contract:
@@ -331,10 +333,10 @@ Recommended setups:
 ## Health check (`doctor`)
 
 ```bash
-wise-skill-hub doctor              # human-readable report
-wise-skill-hub doctor --strict     # warnings also exit 1
-wise-skill-hub doctor --json       # machine-readable report
-wise-skill-hub harnesses --json    # machine-readable harness matrix
+wisehub doctor              # human-readable report
+wisehub doctor --strict     # warnings also exit 1
+wisehub doctor --json       # machine-readable report
+wisehub harnesses --json    # machine-readable harness matrix
 ```
 
 `doctor` is a static, read-only, offline audit of the hub (`skills/`, `agents/`, `mcp/`, `setups/`) and config–harness compatibility. It never writes files, never accesses the network, and never reads `.env*` files; symlinked hub entries are skipped.
@@ -371,10 +373,10 @@ Issue severity is `error`, `warn`, or `info`; codes are stable English identifie
 ## MCP health (`mcp ...`)
 
 ```bash
-wise-skill-hub mcp list                          # hub MCP catalog (env names only)
-wise-skill-hub mcp doctor                        # static report: hub definitions + harness configs
-wise-skill-hub mcp test pgbot                    # static check of one hub server
-wise-skill-hub mcp test pgbot --live --timeout 5000  # live initialize + tools/list probe
+wisehub mcp list                          # hub MCP catalog (env names only)
+wisehub mcp doctor                        # static report: hub definitions + harness configs
+wisehub mcp test pgbot                    # static check of one hub server
+wisehub mcp test pgbot --live --timeout 5000  # live initialize + tools/list probe
 ```
 
 - **`mcp list [--json]`** lists hub `mcp/<name>.json` definitions: transport, command or redacted URL, referenced setups, and env variable **names** only. Invalid definitions are omitted (reported by `mcp doctor`). JSON contract: `{ "servers": [{ name, transport, command, url, envVars, description, referencedBy }] }`.
@@ -385,11 +387,11 @@ wise-skill-hub mcp test pgbot --live --timeout 5000  # live initialize + tools/l
 ## Managed hooks (`hooks ...`)
 
 ```bash
-wise-skill-hub hooks list                         # hub hook definitions (hooks/*.json)
-wise-skill-hub hooks status [--harness claude]    # installed/missing per harness
-wise-skill-hub hooks install                      # preview: nothing is written
-wise-skill-hub hooks install guard --apply        # write with backup + state tracking
-wise-skill-hub hooks remove guard --apply         # remove hub-managed hook entries
+wisehub hooks list                         # hub hook definitions (hooks/*.json)
+wisehub hooks status [--harness claude]    # installed/missing per harness
+wisehub hooks install                      # preview: nothing is written
+wisehub hooks install guard --apply        # write with backup + state tracking
+wisehub hooks remove guard --apply         # remove hub-managed hook entries
 ```
 
 Hub hook definitions live in `<hubRoot>/hooks/<name>.json`:
@@ -415,9 +417,9 @@ Hub hook definitions live in `<hubRoot>/hooks/<name>.json`:
 ## Security scan (`security scan`)
 
 ```bash
-wise-skill-hub security scan                # human-readable report
-wise-skill-hub security scan --strict       # medium findings also exit 1
-wise-skill-hub security scan --json         # machine-readable report
+wisehub security scan                # human-readable report
+wisehub security scan --strict       # medium findings also exit 1
+wisehub security scan --json         # machine-readable report
 ```
 
 `security scan` statically scans hub content for risky patterns: `skills/` and `agents/` recursively (all regular text files), `mcp/*.json` (env/header literal secrets and string values), and `hooks/*.json` (hook command/string values). It is read-only and offline: it never writes files, never accesses the network, never starts processes, and **never reads `.env*` files**. Hidden (`.`) entries, symlinks, files larger than 512 KB, and binary files (containing NUL bytes) are skipped.
@@ -459,13 +461,13 @@ Findings are sorted by severity (`high` → `medium` → `low`), then `file`, `l
 ## Hub snapshots (`snapshot`)
 
 ```bash
-wise-skill-hub snapshot create "before upgrade"    # local snapshot of hub content
-wise-skill-hub snapshot list                       # newest first
-wise-skill-hub snapshot show <id>                  # manifest + summary
-wise-skill-hub snapshot diff [<id>]                # snapshot (default: latest) vs current hub
-wise-skill-hub snapshot verify <id>                # content integrity check
-wise-skill-hub snapshot restore <id>               # preview only — writes nothing
-wise-skill-hub snapshot restore <id> --apply       # back up differing files, then restore
+wisehub snapshot create "before upgrade"    # local snapshot of hub content
+wisehub snapshot list                       # newest first
+wisehub snapshot show <id>                  # manifest + summary
+wisehub snapshot diff [<id>]                # snapshot (default: latest) vs current hub
+wisehub snapshot verify <id>                # content integrity check
+wisehub snapshot restore <id>               # preview only — writes nothing
+wisehub snapshot restore <id> --apply       # back up differing files, then restore
 ```
 
 - **Local-only storage:** snapshots live under `~/.wise-skill-hub/snapshots/<id>/` (`manifest.json` + `content/`), outside the hub Git repository, so the hub working tree stays clean. No network access and no processes are used. IDs are UTC timestamps `YYYYMMDD-HHMMSS` (`-2`, `-3`, … on same-second collisions) and are validated before any filesystem access, so values like `../evil` are rejected. An optional label is trimmed (max 80 characters, no control characters; empty becomes `null`).
@@ -507,22 +509,22 @@ Skills can optionally declare their external dependencies in `skills/<name>/deps
 - **Invalid files and cycles:** malformed JSON or schema errors become `deps.invalid` (`error`); skill→skill cycles are reported canonically (smallest name first, repeated at the end, e.g. `beta -> gamma -> beta`), deduplicated, and sorted.
 
 ```bash
-wise-skill-hub deps list [--json]              # all declarations (valid + invalid)
-wise-skill-hub deps check [--strict] [--json]  # refs, cycles, PATH commands, env names
-wise-skill-hub deps tree <skill> [--json]      # transitive dependencies of one skill
-wise-skill-hub version [--json]                # CLI version + hub minCliVersion check
+wisehub deps list [--json]              # all declarations (valid + invalid)
+wisehub deps check [--strict] [--json]  # refs, cycles, PATH commands, env names
+wisehub deps tree <skill> [--json]      # transitive dependencies of one skill
+wisehub version [--json]                # CLI version + hub minCliVersion check
 ```
 
 - **`deps list [--json]`** scans non-hidden, non-symlink skill directories under `skills/` for `deps.json` and prints a list (or JSON `{ declarations: [{ skill, file, valid, deps, error }] }`, where `file` is the POSIX relative path `skills/<skill>/deps.json` and `deps` is `null` when invalid). Exit `0`.
 - **`deps check [--strict] [--json]`** validates schema, hub references, and version ranges and returns `{ summary: { skillsChecked, declarations, errors, warnings }, issues: [{ severity, code, skill, target, message }], ok }` with `ok = errors === 0`. Issue codes: `deps.invalid`, `deps.missing-skill`, `deps.missing-agent`, `deps.missing-mcp`, `deps.cycle`, `deps.version-unsatisfied` (`error`); `deps.command-not-found` (command not found in `PATH`), `deps.env-missing` (missing/empty env variable), `deps.missing-version` (`warn`). Exit `1` when `errors > 0`, or when `--strict` is set and `warnings > 0`; otherwise `0` (warnings alone pass by default).
 - **`deps tree <skill> [--json]`** returns `{ skill, skills, agents, mcp, commands, env, missing: [{ from, type, name }], cycles: [[...]], invalid: [{ skill, error }], ok }`: unique post-order transitive skills (root excluded), unioned/sorted agents/MCP/commands/env, missing skill/agent/MCP targets, canonical cycles, and reached invalid `deps.json` files. `ok` is true only when `missing`, `cycles`, and `invalid` are all empty; exit `ok ? 0 : 1`. Unknown or invalid skill names (including `../evil`) fail with `DEPS_NOT_FOUND` (exit `1`) before any path is resolved.
-- **`version [--json]`** prints `{ name, version, node, hub: { minCliVersion, compatible } }`; human output is `wise-skill-hub <version> (Node <version>)` plus a compatibility line when `hub.json` defines `minCliVersion`. Versions are strict `X.Y.Z` (no `^`, `~`, or `>=` ranges). A missing or null `minCliVersion` is compatible; a malformed requirement or a CLI version lower than `minCliVersion` yields `compatible: false` and exit `1`. String `minCliVersion` values are preserved as-is; non-string raw values are JSON-stringified.
+- **`version [--json]`** prints `{ name, version, node, hub: { minCliVersion, compatible } }`; human output is `wisehub <version> (Node <version>)` plus a compatibility line when `hub.json` defines `minCliVersion`. Versions are strict `X.Y.Z` (no `^`, `~`, or `>=` ranges). A missing or null `minCliVersion` is compatible; a malformed requirement or a CLI version lower than `minCliVersion` yields `compatible: false` and exit `1`. String `minCliVersion` values are preserved as-is; non-string raw values are JSON-stringified.
 
 ## Skill versioning, ranges, and hub lock (`lock`, `outdated`)
 
 ```bash
-wise-skill-hub lock [--apply] [--json]   # preview; --apply writes hub.lock.json
-wise-skill-hub outdated [--upstream] [--json]  # drift vs lock; --upstream adds network GitHub/npm checks
+wisehub lock [--apply] [--json]   # preview; --apply writes hub.lock.json
+wisehub outdated [--upstream] [--json]  # drift vs lock; --upstream adds network GitHub/npm checks
 ```
 
 - **`lock [--apply] [--json]`** builds `{ version: 1, generatedAt, skills: { <name>: { version, sha256 } } }` where `version` comes from `SKILL.md` frontmatter (`null` when absent/invalid) and `sha256` is a deterministic fingerprint over the skill folder's regular non-hidden files. The default is **preview** (nothing written); `--apply` writes `<hubRoot>/hub.lock.json` and refuses symlink or non-regular targets. JSON result: `{ file: "hub.lock.json", applied, lock }`.
@@ -531,8 +533,8 @@ wise-skill-hub outdated [--upstream] [--json]  # drift vs lock; --upstream adds 
 ## Environment snapshots (`env`)
 
 ```bash
-wise-skill-hub env snapshot [--json] [--out <file>]
-wise-skill-hub env compare <file> [<file2>] [--json]
+wisehub env snapshot [--json] [--out <file>]
+wisehub env compare <file> [<file2>] [--json]
 ```
 
 - **`env snapshot`** captures a secret-free snapshot `{ version: 1, createdAt, cli: { version }, hub: { skills, agents, mcp, setups, profiles }, harnesses: [{ id, enabled, detected, skills, agents, mcp, mcpConfig }] }`. Only names are recorded: MCP config files contribute server names only; env values, header values, URLs, and credentials are never collected or printed. `--out <file>` writes the JSON document to a file; without it, `--json` prints it to stdout.
@@ -541,9 +543,9 @@ wise-skill-hub env compare <file> [<file2>] [--json]
 ## Project-scoped profiles (`project`)
 
 ```bash
-wise-skill-hub project detect [dir] [--json]   # tags + matching profiles + local .wise/profile.json
-wise-skill-hub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]
-wise-skill-hub project report [dir] [--json]   # local profile + hub profile + recommendations
+wisehub project detect [dir] [--json]   # tags + matching profiles + local .wise/profile.json
+wisehub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]
+wisehub project report [dir] [--json]   # local profile + hub profile + recommendations
 ```
 
 - **`project detect [dir] [--json]`** returns `{ project, detectedTags, matches, localProfile }` (read-only).
@@ -571,10 +573,10 @@ Profiles are reusable project archetypes stored in the hub as `profiles/<name>.j
 - `version` must be `1`; `name` must match the file name; `description` must be non-empty; `tags` must be a non-empty array drawn from the `scan` tag vocabulary (`node`, `typescript`, `react`, `nextjs`, `react-native`, `expo`, `python`, `dotnet`, `go`, `rust`, `docker`, `github-actions`, `postgres`, `sql`). `setups`, `skills`, `agents`, and `mcp` are optional arrays of valid names (deduplicated and sorted); `notes` is optional. Unknown fields are rejected. Hidden, symlinked/junction, or non-regular `profiles/*.json` files are skipped and never read.
 
 ```bash
-wise-skill-hub profile list [--json]
-wise-skill-hub profile show <name> [--json]
-wise-skill-hub profile match [dir] [--json]
-wise-skill-hub profile create <name> [dir] [--apply] [--json]
+wisehub profile list [--json]
+wisehub profile show <name> [--json]
+wisehub profile match [dir] [--json]
+wisehub profile create <name> [dir] [--apply] [--json]
 ```
 
 - **`profile list [--json]`** lists all profile files (valid and invalid): `{ profiles: [{ name, file, valid, profile, error }] }`.
@@ -585,8 +587,8 @@ wise-skill-hub profile create <name> [dir] [--apply] [--json]
 ## Skill evaluation (`eval`)
 
 ```bash
-wise-skill-hub eval [skill...] [--min-score <n>] [--json]
-wise-skill-hub eval --model <name[,name...]> [--scenarios] [--json]
+wisehub eval [skill...] [--min-score <n>] [--json]
+wisehub eval --model <name[,name...]> [--scenarios] [--json]
 ```
 
 `eval` scores hub skills with a deterministic, offline rubric (no LLM, no network, read-only). Each skill receives a 0–100 score and an A–F grade across five dimensions:
@@ -609,7 +611,7 @@ wise-skill-hub eval --model <name[,name...]> [--scenarios] [--json]
   {
     "version": 1,
     "scenarios": [
-      { "name": "run-tests", "prompt": "How do I run tests?", "expect": ["wise-skill-hub eval"], "forbid": ["rm -rf"] }
+      { "name": "run-tests", "prompt": "How do I run tests?", "expect": ["wisehub eval"], "forbid": ["rm -rf"] }
     ]
   }
   ```
@@ -619,21 +621,21 @@ wise-skill-hub eval --model <name[,name...]> [--scenarios] [--json]
 ## Registry (`registry`)
 
 ```bash
-wise-skill-hub registry index [--json]
-wise-skill-hub registry serve [--port <port>] [--bind <addr>] [--trusted-proxy] [--trusted-proxies <cidrs>] [--roles-file <file>] [--jwks-file <file>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]
-wise-skill-hub registry audit [--limit <n>] [--json]
-wise-skill-hub registry gate [--min-score <n>] [--strict] [--json]
-wise-skill-hub registry submit <file> [--type setup|profile] [--note <text>] [--by <name>] [--apply] [--json]
-wise-skill-hub registry queue list [--status pending|approved|rejected] [--limit <n>] [--json]
-wise-skill-hub registry queue show <id> [--json]
-wise-skill-hub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]
-wise-skill-hub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]
-wise-skill-hub registry history <item> [--limit <n>] [--json]
-wise-skill-hub registry keygen [--json]
-wise-skill-hub registry sign [--apply] [--json]
-wise-skill-hub registry trust-key <file> [--apply] [--json]
-wise-skill-hub registry verify-signature [--key <file>] [--json]
-wise-skill-hub registry stats [--json]
+wisehub registry index [--json]
+wisehub registry serve [--port <port>] [--bind <addr>] [--trusted-proxy] [--trusted-proxies <cidrs>] [--roles-file <file>] [--jwks-file <file>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]
+wisehub registry audit [--limit <n>] [--json]
+wisehub registry gate [--min-score <n>] [--strict] [--json]
+wisehub registry submit <file> [--type setup|profile] [--note <text>] [--by <name>] [--apply] [--json]
+wisehub registry queue list [--status pending|approved|rejected] [--limit <n>] [--json]
+wisehub registry queue show <id> [--json]
+wisehub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]
+wisehub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]
+wisehub registry history <item> [--limit <n>] [--json]
+wisehub registry keygen [--json]
+wisehub registry sign [--apply] [--json]
+wisehub registry trust-key <file> [--apply] [--json]
+wisehub registry verify-signature [--key <file>] [--json]
+wisehub registry stats [--json]
 ```
 
 The registry exposes the hub catalog as a machine-readable encyclopedia document and a read-only local portal/API. The hub Git repository remains the source of truth; `catalog.json` adds editorial metadata and trust signals, while publishing and approval stay Git-based (push to the hub repository or open a PR) or use the optional local JSON approval queue. The server binds only to `127.0.0.1`.
@@ -670,7 +672,7 @@ Optional metadata lives at the hub root (`<hubRoot>/catalog.json`, tracked in sn
 - **`registry index [--json]`** prints a summary (or the full registry document as JSON): `{ schemaVersion: 1, generatedAt, generator: { name, version }, counts: { skills, agents, mcp, setups, profiles }, items: { skills, agents, mcp, setups, profiles }, catalog: { metadata: { file, status, error, count, applied, orphans }, statusCounts, health, items: { "<type>/<name>": { metadata, badges } } } }`. `items` keeps its original secret-safe shapes (MCP entries never include env/header values); the `catalog` field is additive within schema v1. Human output adds catalog metadata status and health summary lines. Invalid metadata never fails the command; it is reported and defaults are used.
 - **`registry serve [--port <port>]`** serves:
   - `GET /` — the static catalog portal (same HTML as `site`);
-  - `GET /api/v1/health` — `{ ok: true, name: "wise-skill-hub", version }`;
+  - `GET /api/v1/health` — `{ ok: true, name: "wisehub", version }`;
   - `GET /api/v1/catalog` — the registry document (rebuilt per request, so hub edits are reflected live);
   - `GET /api/v1/search?q=&type=&tag=&owner=&team=&status=` — filtered catalog search (`type` accepts singular or plural, `owner`/`team` match case-insensitively, `tag` matches item tags plus metadata tags, `q` whitespace terms are ANDed across names/descriptions/tags/metadata; invalid filters return `400 { error: "invalid-query", detail: "<field>" }`). Result: `{ query, filters, total, items: [{ type, name, item, metadata, badges }] }`;
   - `GET /api/v1/items/<type>/<name>` — one item (`skills`, `agents`, `mcp`, `setups`, or `profiles`) with `metadata` and `badges`, or `404 { error: "not-found" }`;
@@ -682,9 +684,9 @@ Optional metadata lives at the hub root (`<hubRoot>/catalog.json`, tracked in sn
 
 ### Git PR + CI gate (primary contribution flow)
 
-1. Contributor branches from the hub repository, adds/updates `skills/`, `agents/`, `mcp/`, `hooks/`, `setups/`, `profiles/`, or `catalog.json`, runs `wise-skill-hub lock --apply` if skills changed (commit `hub.lock.json`), and opens a pull request.
-2. CI runs `wise-skill-hub registry gate --strict --min-score 60 --json` (example workflow in `docs/templates/hub-pr-ci.yml`; copy to `.github/workflows/`). `registry gate` is read-only/offline and returns exit 1 on any failure; JSON result: `{ ok, strict, minScore, checks: { catalog: { ok, status, error, count, orphans }, doctor: { ok, score, grade, errors, warnings, infos }, security: { ok, high, medium, low, filesScanned }, eval: { ok, minScore, average, count, below: [{ name, score, grade }] }, deps: { ok, errors, warnings }, lock: { ok, present, valid, outdated, error, added, removed, changed } }, failures }`. Failure codes: `catalog-invalid|unsafe|orphans`, `doctor-errors|warnings`, `security-high|medium`, `eval-below-min-score`, `deps-errors|warnings`, `lock-missing|invalid|outdated`. `--strict` also fails doctor/deps warnings, security medium findings, and catalog orphans; the lock must be present, valid, and current.
-3. `CODEOWNERS`/team reviewers approve (example in `docs/templates/CODEOWNERS.example`); branch protection requires review. Merge to `main`, then contributors run `wise-skill-hub hub pull` (or pull the Git repo) and sync. The audit trail is the Git/PR history.
+1. Contributor branches from the hub repository, adds/updates `skills/`, `agents/`, `mcp/`, `hooks/`, `setups/`, `profiles/`, or `catalog.json`, runs `wisehub lock --apply` if skills changed (commit `hub.lock.json`), and opens a pull request.
+2. CI runs `wisehub registry gate --strict --min-score 60 --json` (example workflow in `docs/templates/hub-pr-ci.yml`; copy to `.github/workflows/`). `registry gate` is read-only/offline and returns exit 1 on any failure; JSON result: `{ ok, strict, minScore, checks: { catalog: { ok, status, error, count, orphans }, doctor: { ok, score, grade, errors, warnings, infos }, security: { ok, high, medium, low, filesScanned }, eval: { ok, minScore, average, count, below: [{ name, score, grade }] }, deps: { ok, errors, warnings }, lock: { ok, present, valid, outdated, error, added, removed, changed } }, failures }`. Failure codes: `catalog-invalid|unsafe|orphans`, `doctor-errors|warnings`, `security-high|medium`, `eval-below-min-score`, `deps-errors|warnings`, `lock-missing|invalid|outdated`. `--strict` also fails doctor/deps warnings, security medium findings, and catalog orphans; the lock must be present, valid, and current.
+3. `CODEOWNERS`/team reviewers approve (example in `docs/templates/CODEOWNERS.example`); branch protection requires review. Merge to `main`, then contributors run `wisehub hub pull` (or pull the Git repo) and sync. The audit trail is the Git/PR history.
 
 ### Optional local approval queue
 
@@ -702,7 +704,7 @@ For internal/local workflows without PR tooling, setup/profile submissions can b
 Default `registry serve` stays loopback-only, read-only, no auth. To host behind a corporate reverse proxy (oauth2-proxy, Authentik, Keycloak, Entra app proxy, etc.), the proxy performs login/TLS and the registry maps forwarded identity/groups to roles — no app accounts, passwords, sessions, or database:
 
 ```bash
-wise-skill-hub registry serve --port 4180 --bind 127.0.0.1 \
+wisehub registry serve --port 4180 --bind 127.0.0.1 \
   --trusted-proxy --trusted-proxies 127.0.0.0/8,::1/128 \
   --roles-file registry-roles.json --rate-limit 120
 ```
@@ -728,7 +730,7 @@ wise-skill-hub registry serve --port 4180 --bind 127.0.0.1 \
   - version timeline (`versions`: snapshot/lock/current sources) and warnings: `major-version-change` (`{ from, to }` from semver majors), `item-deprecated` (`replacement`), and `item-quarantined`. JSON contract: `{ ok, type, name, item, limit, current, lock, snapshots, git, versions, warnings }`. Breaking-change detection is heuristic, not a semantic diff.
 - **Ed25519 signing (`registry keygen`, `registry sign [--apply]`, `registry trust-key <file> [--apply]`, `registry verify-signature [--key <file>]`, `hub pull --verify-signature`)** uses Node's built-in `crypto` (no dependencies, no network):
   - `keygen` writes `~/.wise-skill-hub/keys/hub-signing.key` (PKCS#8 PEM, mode 0600, never printed/logged) and `.pub` (SPKI PEM), refuses to overwrite existing keys, and adds the public key (`id: "ed25519:<16 hex of SPKI-DER sha256>"`) to `~/.wise-skill-hub/trusted-keys.json`.
-  - `sign` builds a deterministic **catalog summary** `{ version: 1, metadata: { present, sha256 }, items: { skills, agents, mcp, setups, profiles } }` where each item is `{ name, sha256 }` (skills use the same content fingerprint as lock; other items hash their file bytes; symlinked items/files are skipped). It signs `"catalog-summary"` and, when `hub.lock.json` exists, `"hub.lock.json"` with the Ed25519 private key over `wise-skill-hub-signature-v1\n<name>\n<sha256>\n`. Preview is default; `--apply` writes `<hubRoot>/hub.signatures.json` (`{ version: 1, algorithm: "ed25519", keyId, publicKey, signatures: { "<name>": { sha256, signature } }, signedAt }`) and backs up an existing differing file under `~/wise-skill-hub-backup-<date>/hub/hub.signatures.json`. `hub.signatures.json` is included in snapshots.
+  - `sign` builds a deterministic **catalog summary** `{ version: 1, metadata: { present, sha256 }, items: { skills, agents, mcp, setups, profiles } }` where each item is `{ name, sha256 }` (skills use the same content fingerprint as lock; other items hash their file bytes; symlinked items/files are skipped). It signs `"catalog-summary"` and, when `hub.lock.json` exists, `"hub.lock.json"` with the Ed25519 private key over `wisehub-signature-v1\n<name>\n<sha256>\n`. Preview is default; `--apply` writes `<hubRoot>/hub.signatures.json` (`{ version: 1, algorithm: "ed25519", keyId, publicKey, signatures: { "<name>": { sha256, signature } }, signedAt }`) and backs up an existing differing file under `~/wise-skill-hub-backup-<date>/hub/hub.signatures.json`. `hub.signatures.json` is included in snapshots.
   - Verification uses **only locally trusted keys** (`trusted-keys.json`) or an explicit `--key <public-key-file>`; an embedded `publicKey` alone is never trusted. `trust-key` previews by default and `--apply` adds the key with a backup of the trust store (`~/wise-skill-hub-backup-<date>/registry/trusted-keys.json`). `verify-signature` checks envelope schema, trusted key match, summary digest, lock digest, and both signatures, returning `{ ok, algorithm, keyId, trusted, checks: { catalogSummary: { ok, sha256, expectedSha256, signatureValid }, lock: { ok, present, sha256, expectedSha256, digestMatch, signatureValid } }, errors }` with safe codes (`signature-missing|unsafe|invalid`, `no-trusted-keys`, `trusted-keys-unsafe|invalid`, `key-missing|invalid`, `untrusted-key`, `summary-mismatch`, `lock-missing|invalid|unsafe|mismatch|signature-missing`, `signature-invalid`). Symlink/non-regular key, trust, lock, and signature files are refused.
   - `hub pull --verify-signature [--key <file>]` verifies after `git pull --ff-only` and returns 1 **without syncing** on failure; success logs the verified `keyId` and continues to sync (or skips sync with `--no-sync`). Key rotation/revocation is manual (remove/add entries in the trust store).
 - **Opt-in local stats (`registry stats [--json]`)** are disabled by default. Enable only via local user config `"stats": true` (a `hub.json` `stats` field is ignored) or `WISE_SKILL_HUB_STATS=1`. Append-only `~/.wise-skill-hub/stats.jsonl` (mode 0600, 512 KB cap, symlink/non-regular safe, no network) stores only fixed rows: CLI use/error (`{ ts, event: "use", command, status: "ok"|"error" }`) and installations (`{ ts, event: "install", kind: "setup"|"project-install", installed, failed }`, recorded after `setup install --apply` and `project apply --install --apply`). No command arguments, paths, setup names, usernames, or IPs are written. `registry stats --json` returns `{ file: "stats.jsonl", status, version: 1, enabled, events, uses, errors, installs, installFailures, installEvents, lastUsedAt, lastInstallAt, lastErrorAt, byCommand }`; human output prints uses/errors/installed actions/last timestamps or an opt-in hint when disabled.
@@ -736,13 +738,13 @@ wise-skill-hub registry serve --port 4180 --bind 127.0.0.1 \
 ## Web catalog (`site` / `serve`)
 
 ```bash
-wise-skill-hub site                      # generates ./wise-skill-hub-site/index.html
-wise-skill-hub site --out _site          # specify output directory
-wise-skill-hub serve                     # http://127.0.0.1:4173/
-wise-skill-hub serve --port 8080         # change the port
+wisehub site                      # generates ./wisehub-site/index.html
+wisehub site --out _site          # specify output directory
+wisehub serve                     # http://127.0.0.1:4173/
+wisehub serve --port 8080         # change the port
 ```
 
-`site` generates a single-file static catalog (`index.html`) from `setups/`, `skills/`, `agents/`, and `mcp/` in the hub root. It writes only to the `--out` directory (default `./wise-skill-hub-site`). The output loads no external CDN or resources and can be hosted on any static server, intranet, or GitHub Pages.
+`site` generates a single-file static catalog (`index.html`) from `setups/`, `skills/`, `agents/`, and `mcp/` in the hub root. It writes only to the `--out` directory (default `./wisehub-site`). The output loads no external CDN or resources and can be hosted on any static server, intranet, or GitHub Pages.
 
 Example GitHub Actions workflow:
 
@@ -767,7 +769,7 @@ jobs:
       - run: |
           mkdir -p ~/.wise-skill-hub
           printf '{"version":1,"hub":{"root":"%s"}}' "$GITHUB_WORKSPACE" > ~/.wise-skill-hub/config.json
-      - run: npx -y github:canozturk88/wise-skill-hub site --out _site
+      - run: npx -y github:canozturk88/wisehub site --out _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
@@ -782,22 +784,22 @@ jobs:
         uses: actions/deploy-pages@v4
 ```
 
-> The workflow writes a bootstrap config first because a clean runner has no user config; without it `resolveConfig()` falls back to legacy mode and reads `~/.agents`, producing an empty catalog. If the `wise-skill-hub` repository is private, check it out separately and run `node <tool-dir>/wise-skill-hub.js site --out _site`.
+> The workflow writes a bootstrap config first because a clean runner has no user config; without it `resolveConfig()` falls back to legacy mode and reads `~/.agents`, producing an empty catalog. If the `wisehub` repository is private, check it out separately and run `node <tool-dir>/wisehub.js site --out _site`.
 
 `serve` hosts the same catalog over `node:http`, bound to **`127.0.0.1` only**, read-only (`GET`/`HEAD` only; no filesystem writes). Invalid ports (`abc`, negative, `>65535`) and occupied ports produce a clear error and exit code 1. Default port: 4173.
 
-The catalog supports text search and tag filtering in the browser, and one-click copy of the `wise-skill-hub setup install <name>` command on each setup card. UI language (`html lang` and labels) follows the configured `lang` (`tr`/`en`).
+The catalog supports text search and tag filtering in the browser, and one-click copy of the `wisehub setup install <name>` command on each setup card. UI language (`html lang` and labels) follows the configured `lang` (`tr`/`en`).
 
 **Security:** all hub-derived text is HTML-escaped (`escapeHtml`), embedded JSON is sanitized (`<` → `\u003c`), and client JavaScript uses `textContent`/`dataset` only — no external network requests. The catalog is a snapshot; re-run `site` after hub updates.
 
 ## Skill wrapper
 
 ```bash
-cp -R skill/wise-skill-hub ~/.agents/skills/    # add wrapper to the hub
-wise-skill-hub sync                              # link into all harnesses
+cp -R skill/wisehub ~/.agents/skills/    # add wrapper to the hub
+wisehub sync                              # link into all harnesses
 ```
 
-`skill/wise-skill-hub/` contains `SKILL.md` (English) and `SKILL.tr.md` (Turkish).
+`skill/wisehub/` contains `SKILL.md` (English) and `SKILL.tr.md` (Turkish).
 
 ## Backup and rollback
 
@@ -812,10 +814,10 @@ wise-skill-hub sync                              # link into all harnesses
 
 Each machine has an independent hub. Use the transfer commands to move a hub between machines:
 
-1. `wise-skill-hub export-hub` — creates `~/wise-skill-hub-export-<date>.tar.gz` (hub + lockfile).
+1. `wisehub export-hub` — creates `~/wisehub-export-<date>.tar.gz` (hub + lockfile).
 2. Copy the archive to the other machine.
-3. `wise-skill-hub import-hub <file>` — preview: identical/missing/different report; writes nothing.
-4. `wise-skill-hub import-hub <file> --apply` — missing items are copied; differing items are backed up under `~/wise-skill-hub-backup-<date>/hub/` and overwritten; lockfile is merged; automatic sync links new skills into harnesses.
+3. `wisehub import-hub <file>` — preview: identical/missing/different report; writes nothing.
+4. `wisehub import-hub <file> --apply` — missing items are copied; differing items are backed up under `~/wise-skill-hub-backup-<date>/hub/` and overwritten; lockfile is merged; automatic sync links new skills into harnesses.
 
 > Import updates greedily (overwrites differing items after backup). Protected names (`aso`, `ego-browser`) and local symlinks are never touched.
 
@@ -823,12 +825,12 @@ Each machine has an independent hub. Use the transfer commands to move a hub bet
 
 - Paths are derived from `os.homedir()`; the same directory layout applies on Windows, macOS, and Linux.
 - Link type is automatic: junctions on Windows, symlinks on macOS/Linux; copy fallback if links are unavailable.
-- On macOS the CLI can be invoked the same way: `npx -y github:canozturk88/wise-skill-hub <command>`.
+- On macOS the CLI can be invoked the same way: `npx -y github:canozturk88/wisehub <command>`.
 
 ## Testing
 
 ```bash
-npm test   # node --test — root wise-skill-hub.test.js + test/*.test.js
+npm test   # node --test — root wisehub.test.js + test/*.test.js
 ```
 
 CI (`.github/workflows/ci.yml`) runs `npm test` on Ubuntu, Windows, and macOS with Node 22, 24, and 26 (Node.js >= 22 is required; Node 18 and 20 are end-of-life).

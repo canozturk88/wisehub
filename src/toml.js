@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — Codex MCP TOML config desteği: [mcp_servers.<name>] tabloları.
+// wisehub — Codex MCP TOML config desteği: [mcp_servers.<name>] tabloları.
 // Sıfır bağımlılık, Node >= 22. Diğer TOML bölümlerini/yorumları korur; yalnız hedef sunucu tablosunu değiştirir.
 const fs = require('fs');
 

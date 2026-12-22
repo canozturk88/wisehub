@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// wise-skill-hub — hub (tek doğruluk kaynağı) → ajan dizinleri senkron + güncelleme raporu.
+// wisehub — hub (tek doğruluk kaynağı) → ajan dizinleri senkron + güncelleme raporu.
 // Çapraz platform: Windows junction, Unix symlink. Sıfır bağımlılık, Node >= 22.
 const path = require('path');
 const os = require('os');
@@ -100,143 +100,143 @@ function parseCliArgs(args = []) {
   return { flags, rest };
 }
 
-const HELP_EN = `wise-skill-hub — hub → agent skill sync + update checks
+const HELP_EN = `wisehub (aliases: wsh, legacy wise-skill-hub) — hub → agent skill sync + update checks
 
 Usage:
-  wise-skill-hub init [<hub-url>] [--dir <dir>] [--harnesses a,b] [--lang tr|en] [--yes]
+  wisehub init [<hub-url>] [--dir <dir>] [--harnesses a,b] [--lang tr|en] [--yes]
                                          Setup: clone the company hub or adopt the personal hub
-  wise-skill-hub report [--md <file>]    Inventory matrix + drift/orphan/broken findings
-  wise-skill-hub doctor [--strict] [--json]   Static hub health report (skills, agents, MCP, setups; --strict fails on warnings)
-  wise-skill-hub mcp list [--json]       List hub MCP definitions (env names only; values never shown)
-  wise-skill-hub mcp doctor [--json]     Static MCP health report (hub definitions + harness configs)
-  wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]  Test one MCP server (--live: initialize + tools/list; secret-safe)
-  wise-skill-hub hooks list [--json]     List hub hook definitions (hooks/*.json)
-  wise-skill-hub hooks status [--harness <id>] [--json]  Show hook installation status per harness
-  wise-skill-hub hooks install [name...] [--harness <id>] [--apply] [--json]  Install hub hooks (preview by default; --apply backs up + writes)
-  wise-skill-hub hooks remove [name...] [--harness <id>] [--apply] [--json]  Remove hub-managed hooks (preview by default; --apply backs up + writes)
-  wise-skill-hub security scan [--strict] [--json]  Scan hub content for risky patterns (static heuristics; not a guarantee)
-  wise-skill-hub snapshot create [label] [--json]  Create a local snapshot of hub content
-  wise-skill-hub snapshot list [--json]  List snapshots (newest first)
-  wise-skill-hub snapshot show <id> [--json]  Show a snapshot manifest
-  wise-skill-hub snapshot diff [<id>] [--json]  Diff a snapshot (default: latest) against the current hub
-  wise-skill-hub snapshot verify <id> [--json]  Verify snapshot content against its manifest
-  wise-skill-hub snapshot restore <id> [--apply] [--json]  Restore hub from snapshot (preview; --apply backs up + writes)
-  wise-skill-hub check                   Upstream update report (read-only, GitHub API + npm)
-  wise-skill-hub apply [--update <id>] [name...] Apply approved updates + sync
-  wise-skill-hub sync [--dry-run]        Hub→agent sync (missing links, copy→link, moves into hub)
-  wise-skill-hub export-hub [file]       Export hub + lock as tar.gz (default: ~/wise-skill-hub-export-<date>.tar.gz)
-  wise-skill-hub import-hub <file> [--apply]  Compare archive against hub (default report; --apply backs up and writes)
-  wise-skill-hub harnesses [--json]      Harness table (6 built-ins + custom; enabled/detected)
-  wise-skill-hub config                  Print the effective config as JSON
-  wise-skill-hub hub pull [--no-sync] [--verify-signature] [--key <file>]  Update the company hub with git pull (+ verify signature + sync)
-  wise-skill-hub setup list [--refresh] [--source <name>]  List setups (--refresh updates sources via git)
-  wise-skill-hub setup show <name>       Setup content + install plan (read-only preview)
-  wise-skill-hub setup install <name> [--apply] [--locked]  Install setup (default preview; --apply writes; --locked requires exact hub.lock.json match)
-  wise-skill-hub setup publish <file>    Publish a setup file to the hub (setups/<name>.json)
-  wise-skill-hub scan [dir] [--json]     Scan the project and recommend setups by technology
-  wise-skill-hub site [--out <dir>]      Generate a static web catalog from hub content (default: ./wise-skill-hub-site)
-  wise-skill-hub serve [--port <port>]   Serve the catalog on localhost (127.0.0.1, default port 4173)
-  wise-skill-hub version [--json]        Print CLI version and check hub minCliVersion compatibility
-  wise-skill-hub deps list [--json]      List skill dependency declarations (deps.json)
-  wise-skill-hub deps check [--strict] [--json]  Check hub refs, cycles, PATH commands and env names (--strict fails on warnings)
-  wise-skill-hub deps tree <skill> [--json]  Show transitive dependencies for a skill
-  wise-skill-hub profile list [--json]     List project profiles (profiles/*.json)
-  wise-skill-hub profile show <name> [--json]  Show a project profile and missing hub references
-  wise-skill-hub profile match [dir] [--json]  Match a project's detected tags against profiles
-  wise-skill-hub profile create <name> [dir] [--apply] [--json]  Capture a project profile (preview; --apply writes)
-  wise-skill-hub eval [skill...] [--min-score <n>] [--model <name[,name...]>] [--scenarios] [--json]  Static skill quality evaluation (rubric; optional model review/scenarios/comparison)
-  wise-skill-hub registry index [--json]  Print the machine-readable registry catalog (read-only)
-  wise-skill-hub registry serve [--port <port>] [--bind <addr>] [--trusted-proxy] [--trusted-proxies <cidrs>] [--roles-file <file>] [--jwks-file <file>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]  Serve catalog portal + registry API (default 127.0.0.1:4180; optional SSO proxy/JWKS roles)
-  wise-skill-hub registry audit [--limit <n>] [--json]  Print the local registry publish audit log
-  wise-skill-hub registry gate [--min-score <n>] [--strict] [--json]  Run the hub CI gate (catalog, doctor, security, eval, deps, lock)
-  wise-skill-hub registry submit <file> [--type setup|profile] [--note <text>] [--by <name>] [--apply] [--json]  Validate and queue a submission (preview by default; --apply writes)
-  wise-skill-hub registry queue list [--status pending|approved|rejected] [--limit <n>] [--json]  List queued submissions
-  wise-skill-hub registry queue show <id> [--json]  Show one queued submission
-  wise-skill-hub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]  Approve a submission and write it to the hub (preview; --apply writes)
-  wise-skill-hub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]  Reject a submission with a reason (preview; --apply writes)
-  wise-skill-hub registry history <item> [--limit <n>] [--json]  Show Git/snapshot/lock version history for a catalog item (read-only)
-  wise-skill-hub registry keygen [--json]  Generate a local Ed25519 signing keypair and trust it locally
-  wise-skill-hub registry sign [--apply] [--json]  Sign hub.lock.json and catalog summary into hub.signatures.json (preview by default)
-  wise-skill-hub registry trust-key <file> [--apply] [--json]  Add an Ed25519 public key to the local trust store (preview by default)
-  wise-skill-hub registry verify-signature [--key <file>] [--json]  Verify hub.signatures.json with local/trusted keys (read-only)
-  wise-skill-hub registry stats [--json]  Show opt-in local usage/install counters (read-only)
-  wise-skill-hub lock [--apply] [--json]  Create/update hub.lock.json (skill versions + hashes; preview by default)
-  wise-skill-hub outdated [--upstream] [--json]  Compare hub skills against hub.lock.json (--upstream: network GitHub/npm check)
-  wise-skill-hub env snapshot [--json] [--out <file>]  Capture AI harness environment snapshot (secret-free)
-  wise-skill-hub env compare <file> [<file2>] [--json]  Compare environment snapshots (or one snapshot to current)
-  wise-skill-hub project detect [dir] [--json]  Detect project tags, matching profiles, and local .wise profile
-  wise-skill-hub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]  Write .wise/profile.json; --install also installs profile setups (preview by default)
-  wise-skill-hub project report [dir] [--json]  Report project tags, local profile, hub profile, and recommendations
+  wisehub report [--md <file>]    Inventory matrix + drift/orphan/broken findings
+  wisehub doctor [--strict] [--json]   Static hub health report (skills, agents, MCP, setups; --strict fails on warnings)
+  wisehub mcp list [--json]       List hub MCP definitions (env names only; values never shown)
+  wisehub mcp doctor [--json]     Static MCP health report (hub definitions + harness configs)
+  wisehub mcp test <name> [--live] [--timeout <ms>] [--json]  Test one MCP server (--live: initialize + tools/list; secret-safe)
+  wisehub hooks list [--json]     List hub hook definitions (hooks/*.json)
+  wisehub hooks status [--harness <id>] [--json]  Show hook installation status per harness
+  wisehub hooks install [name...] [--harness <id>] [--apply] [--json]  Install hub hooks (preview by default; --apply backs up + writes)
+  wisehub hooks remove [name...] [--harness <id>] [--apply] [--json]  Remove hub-managed hooks (preview by default; --apply backs up + writes)
+  wisehub security scan [--strict] [--json]  Scan hub content for risky patterns (static heuristics; not a guarantee)
+  wisehub snapshot create [label] [--json]  Create a local snapshot of hub content
+  wisehub snapshot list [--json]  List snapshots (newest first)
+  wisehub snapshot show <id> [--json]  Show a snapshot manifest
+  wisehub snapshot diff [<id>] [--json]  Diff a snapshot (default: latest) against the current hub
+  wisehub snapshot verify <id> [--json]  Verify snapshot content against its manifest
+  wisehub snapshot restore <id> [--apply] [--json]  Restore hub from snapshot (preview; --apply backs up + writes)
+  wisehub check                   Upstream update report (read-only, GitHub API + npm)
+  wisehub apply [--update <id>] [name...] Apply approved updates + sync
+  wisehub sync [--dry-run]        Hub→agent sync (missing links, copy→link, moves into hub)
+  wisehub export-hub [file]       Export hub + lock as tar.gz (default: ~/wisehub-export-<date>.tar.gz)
+  wisehub import-hub <file> [--apply]  Compare archive against hub (default report; --apply backs up and writes)
+  wisehub harnesses [--json]      Harness table (6 built-ins + custom; enabled/detected)
+  wisehub config                  Print the effective config as JSON
+  wisehub hub pull [--no-sync] [--verify-signature] [--key <file>]  Update the company hub with git pull (+ verify signature + sync)
+  wisehub setup list [--refresh] [--source <name>]  List setups (--refresh updates sources via git)
+  wisehub setup show <name>       Setup content + install plan (read-only preview)
+  wisehub setup install <name> [--apply] [--locked]  Install setup (default preview; --apply writes; --locked requires exact hub.lock.json match)
+  wisehub setup publish <file>    Publish a setup file to the hub (setups/<name>.json)
+  wisehub scan [dir] [--json]     Scan the project and recommend setups by technology
+  wisehub site [--out <dir>]      Generate a static web catalog from hub content (default: ./wisehub-site)
+  wisehub serve [--port <port>]   Serve the catalog on localhost (127.0.0.1, default port 4173)
+  wisehub version [--json]        Print CLI version and check hub minCliVersion compatibility
+  wisehub deps list [--json]      List skill dependency declarations (deps.json)
+  wisehub deps check [--strict] [--json]  Check hub refs, cycles, PATH commands and env names (--strict fails on warnings)
+  wisehub deps tree <skill> [--json]  Show transitive dependencies for a skill
+  wisehub profile list [--json]     List project profiles (profiles/*.json)
+  wisehub profile show <name> [--json]  Show a project profile and missing hub references
+  wisehub profile match [dir] [--json]  Match a project's detected tags against profiles
+  wisehub profile create <name> [dir] [--apply] [--json]  Capture a project profile (preview; --apply writes)
+  wisehub eval [skill...] [--min-score <n>] [--model <name[,name...]>] [--scenarios] [--json]  Static skill quality evaluation (rubric; optional model review/scenarios/comparison)
+  wisehub registry index [--json]  Print the machine-readable registry catalog (read-only)
+  wisehub registry serve [--port <port>] [--bind <addr>] [--trusted-proxy] [--trusted-proxies <cidrs>] [--roles-file <file>] [--jwks-file <file>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]  Serve catalog portal + registry API (default 127.0.0.1:4180; optional SSO proxy/JWKS roles)
+  wisehub registry audit [--limit <n>] [--json]  Print the local registry publish audit log
+  wisehub registry gate [--min-score <n>] [--strict] [--json]  Run the hub CI gate (catalog, doctor, security, eval, deps, lock)
+  wisehub registry submit <file> [--type setup|profile] [--note <text>] [--by <name>] [--apply] [--json]  Validate and queue a submission (preview by default; --apply writes)
+  wisehub registry queue list [--status pending|approved|rejected] [--limit <n>] [--json]  List queued submissions
+  wisehub registry queue show <id> [--json]  Show one queued submission
+  wisehub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]  Approve a submission and write it to the hub (preview; --apply writes)
+  wisehub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]  Reject a submission with a reason (preview; --apply writes)
+  wisehub registry history <item> [--limit <n>] [--json]  Show Git/snapshot/lock version history for a catalog item (read-only)
+  wisehub registry keygen [--json]  Generate a local Ed25519 signing keypair and trust it locally
+  wisehub registry sign [--apply] [--json]  Sign hub.lock.json and catalog summary into hub.signatures.json (preview by default)
+  wisehub registry trust-key <file> [--apply] [--json]  Add an Ed25519 public key to the local trust store (preview by default)
+  wisehub registry verify-signature [--key <file>] [--json]  Verify hub.signatures.json with local/trusted keys (read-only)
+  wisehub registry stats [--json]  Show opt-in local usage/install counters (read-only)
+  wisehub lock [--apply] [--json]  Create/update hub.lock.json (skill versions + hashes; preview by default)
+  wisehub outdated [--upstream] [--json]  Compare hub skills against hub.lock.json (--upstream: network GitHub/npm check)
+  wisehub env snapshot [--json] [--out <file>]  Capture AI harness environment snapshot (secret-free)
+  wisehub env compare <file> [<file2>] [--json]  Compare environment snapshots (or one snapshot to current)
+  wisehub project detect [dir] [--json]  Detect project tags, matching profiles, and local .wise profile
+  wisehub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]  Write .wise/profile.json; --install also installs profile setups (preview by default)
+  wisehub project report [dir] [--json]  Report project tags, local profile, hub profile, and recommendations
 
 Note: registry is read-only by default; setting WISE_SKILL_HUB_REGISTRY_TOKEN enables authenticated setup/profile publishing.`;
 
-const HELP_TR = `wise-skill-hub — hub → ajan skill senkronu + güncelleme kontrolü
+const HELP_TR = `wisehub (kısa alias: wsh; legacy: wise-skill-hub) — hub → ajan skill senkronu + güncelleme kontrolü
 
 Kullanım:
-  wise-skill-hub init [<hub-url>] [--dir <dizin>] [--harnesses a,b] [--lang tr|en] [--yes]
+  wisehub init [<hub-url>] [--dir <dizin>] [--harnesses a,b] [--lang tr|en] [--yes]
                                          Kurulum: şirket hub'ı klonla veya kişisel hub'ı sahiplen
-  wise-skill-hub report [--md <dosya>]   Envanter matrix'i + drift/öksüz/kırık bulguları
-  wise-skill-hub doctor [--strict] [--json]   Hub sağlık raporu (statik; --strict uyarıları da hata sayar)
-  wise-skill-hub mcp list [--json]       Hub MCP tanımlarını listeler (yalnız env adları; değerler asla gösterilmez)
-  wise-skill-hub mcp doctor [--json]     Statik MCP sağlık raporu (hub tanımları + harness config'leri)
-  wise-skill-hub mcp test <ad> [--live] [--timeout <ms>] [--json]  Tek MCP sunucusunu test eder (--live: initialize + tools/list; secret-güvenli)
-  wise-skill-hub hooks list [--json]     Hub hook tanımlarını listeler (hooks/*.json)
-  wise-skill-hub hooks status [--harness <id>] [--json]  Harness başına hook kurulum durumunu gösterir
-  wise-skill-hub hooks install [ad...] [--harness <id>] [--apply] [--json]  Hub hook'larını kurar (varsayılan önizleme; --apply yedekleyip yazar)
-  wise-skill-hub hooks remove [ad...] [--harness <id>] [--apply] [--json]  Hub tarafından kurulan hook'ları kaldırır (varsayılan önizleme)
-  wise-skill-hub security scan [--strict] [--json]  Hub içeriğini risk desenlerine göre tara (statik sezgisel; garanti değil)
-  wise-skill-hub snapshot create [etiket] [--json]  Hub içeriğinin yerel anlık görüntüsünü oluşturur
-  wise-skill-hub snapshot list [--json]  Snapshot'ları listeler (en yeni önce)
-  wise-skill-hub snapshot show <id> [--json]  Snapshot manifestini gösterir
-  wise-skill-hub snapshot diff [<id>] [--json]  Bir snapshot'ı güncel hub ile karşılaştırır (varsayılan: en yeni)
-  wise-skill-hub snapshot verify <id> [--json]  Snapshot içeriğini manifestine göre doğrular
-  wise-skill-hub snapshot restore <id> [--apply] [--json]  Hub'ı snapshot'tan geri yükler (önizleme; --apply yedekleyip yazar)
-  wise-skill-hub check                   Upstream güncelleme raporu (salt-rapor, GitHub API + npm)
-  wise-skill-hub apply [--update <id>] [isim...] Onaylanan güncellemeleri uygula + senkronla
-  wise-skill-hub sync [--dry-run]        Hub→ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
-  wise-skill-hub export-hub [dosya]      Hub + lock'u tar.gz olarak dışa aktar (default: ~/wise-skill-hub-export-<tarih>.tar.gz)
-  wise-skill-hub import-hub <dosya> [--apply]  Archive'dan hub'ı karşılaştırmalı kur (default salt-rapor; --apply yedekleyip yazar)
-  wise-skill-hub harnesses [--json]      Harness tablosu (6 yerleşik + custom; etkin/tespit edildi)
-  wise-skill-hub config                  Etkin config'i JSON olarak yaz
-  wise-skill-hub hub pull [--no-sync] [--verify-signature] [--key <dosya>]  Şirket hub'ını git pull ile güncelle (+ imza doğrula + senkron)
-  wise-skill-hub setup list [--refresh] [--source <ad>]  Setup'ları listele (--refresh kaynakları git ile günceller)
-  wise-skill-hub setup show <ad>         Setup içeriği + kurulum planı (salt-önizleme)
-  wise-skill-hub setup install <ad> [--apply] [--locked]  Setup kur (varsayılan önizleme; --apply yazar; --locked tam hub.lock.json eşleşmesi ister)
-  wise-skill-hub setup publish <dosya>   Setup dosyasını hub'a yayınla (setups/<ad>.json)
-  wise-skill-hub scan [dizin] [--json]   Projeyi tara, teknolojilere göre setup öner
-  wise-skill-hub site [--out <dizin>]     Hub içeriğinden statik web kataloğu üret (default: ./wise-skill-hub-site)
-  wise-skill-hub serve [--port <port>]    Kataloğu localhost'ta aç (127.0.0.1, default port 4173)
-  wise-skill-hub version [--json]        CLI sürümünü yazdırır ve hub minCliVersion uyumluluğunu kontrol eder
-  wise-skill-hub deps list [--json]      Skill bağımlılık bildirimlerini listeler (deps.json)
-  wise-skill-hub deps check [--strict] [--json]  Hub başvurularını, döngüleri, PATH komutlarını ve env adlarını denetler (--strict uyarılarda da başarısız olur)
-  wise-skill-hub deps tree <skill> [--json]  Bir skill'in geçişli bağımlılıklarını gösterir
-  wise-skill-hub profile list [--json]     Proje profillerini listeler (profiles/*.json)
-  wise-skill-hub profile show <ad> [--json]  Proje profilini ve eksik hub referanslarını gösterir
-  wise-skill-hub profile match [dizin] [--json]  Projenin algılanan etiketlerini profillerle eşleştirir
-  wise-skill-hub profile create <ad> [dizin] [--apply] [--json]  Projeden profil yakalar (önizleme; --apply yazar)
-  wise-skill-hub eval [skill...] [--min-score <n>] [--model <ad[,ad...]>] [--scenarios] [--json]  Statik skill kalite değerlendirmesi (rubrik; isteğe bağlı model incelemesi/senaryolar/karşılaştırma)
-  wise-skill-hub registry index [--json]  Makine-okunur registry kataloğunu yazdırır (salt-okunur)
-  wise-skill-hub registry serve [--port <port>] [--bind <adres>] [--trusted-proxy] [--trusted-proxies <cidrler>] [--roles-file <dosya>] [--jwks-file <dosya>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]  Katalog portalı + registry API'sini açar (varsayılan 127.0.0.1:4180; isteğe bağlı SSO proxy/JWKS rolleri)
-  wise-skill-hub registry audit [--limit <n>] [--json]  Yerel registry yayın denetim günlüğünü yazdırır
-  wise-skill-hub registry gate [--min-score <n>] [--strict] [--json]  Hub CI kapısını çalıştırır (catalog, doctor, security, eval, deps, lock)
-  wise-skill-hub registry submit <dosya> [--type setup|profile] [--note <metin>] [--by <ad>] [--apply] [--json]  Gönderimi doğrular ve kuyruğa alır (varsayılan önizleme; --apply yazar)
-  wise-skill-hub registry queue list [--status pending|approved|rejected] [--limit <n>] [--json]  Kuyruktaki gönderimleri listeler
-  wise-skill-hub registry queue show <id> [--json]  Bir gönderimi gösterir
-  wise-skill-hub registry queue approve <id> [--by <ad>] [--reason <metin>] [--apply] [--json]  Gönderimi onaylayıp hub'a yazar (önizleme; --apply yazar)
-  wise-skill-hub registry queue reject <id> --reason <gerekçe> [--by <ad>] [--apply] [--json]  Gönderimi gerekçeyle reddeder (önizleme; --apply yazar)
-  wise-skill-hub registry history <öğe> [--limit <n>] [--json]  Katalog öğesi için Git/snapshot/lock sürüm geçmişini gösterir (salt-okunur)
-  wise-skill-hub registry keygen [--json]  Yerel Ed25519 imza anahtar çifti üretir ve yerelde güvenilir sayar
-  wise-skill-hub registry sign [--apply] [--json]  hub.lock.json ve katalog özetini hub.signatures.json içine imzalar (varsayılan önizleme)
-  wise-skill-hub registry trust-key <dosya> [--apply] [--json]  Ed25519 açık anahtarını yerel güven deposuna ekler (varsayılan önizleme)
-  wise-skill-hub registry verify-signature [--key <dosya>] [--json]  hub.signatures.json imzasını yerel/güvenilen anahtarlarla doğrular (salt-okunur)
-  wise-skill-hub registry stats [--json]  Opt-in yerel kullanım/kurulum sayaçlarını gösterir (salt-okunur)
-  wise-skill-hub lock [--apply] [--json]  hub.lock.json oluşturur/günceller (skill sürümleri + hash'ler; varsayılan önizleme)
-  wise-skill-hub outdated [--upstream] [--json]  Hub skill'lerini hub.lock.json ile karşılaştırır (--upstream: ağ üzerinden GitHub/npm kontrolü)
-  wise-skill-hub env snapshot [--json] [--out <dosya>]  AI harness ortam snapshot'ı alır (secret içermez)
-  wise-skill-hub env compare <dosya> [<dosya2>] [--json]  Ortam snapshot'larını (veya bir snapshot'ı güncel ortamla) karşılaştırır
-  wise-skill-hub project detect [dizin] [--json]  Proje etiketlerini, eşleşen profilleri ve yerel .wise profilini tespit eder
-  wise-skill-hub project apply <profil> [dizin] [--apply] [--install] [--locked] [--json]  .wise/profile.json yazar; --install profil setup'larını da kurar (varsayılan önizleme)
-  wise-skill-hub project report [dizin] [--json]  Proje etiketleri, yerel profil, hub profili ve önerileri raporlar
+  wisehub report [--md <dosya>]   Envanter matrix'i + drift/öksüz/kırık bulguları
+  wisehub doctor [--strict] [--json]   Hub sağlık raporu (statik; --strict uyarıları da hata sayar)
+  wisehub mcp list [--json]       Hub MCP tanımlarını listeler (yalnız env adları; değerler asla gösterilmez)
+  wisehub mcp doctor [--json]     Statik MCP sağlık raporu (hub tanımları + harness config'leri)
+  wisehub mcp test <ad> [--live] [--timeout <ms>] [--json]  Tek MCP sunucusunu test eder (--live: initialize + tools/list; secret-güvenli)
+  wisehub hooks list [--json]     Hub hook tanımlarını listeler (hooks/*.json)
+  wisehub hooks status [--harness <id>] [--json]  Harness başına hook kurulum durumunu gösterir
+  wisehub hooks install [ad...] [--harness <id>] [--apply] [--json]  Hub hook'larını kurar (varsayılan önizleme; --apply yedekleyip yazar)
+  wisehub hooks remove [ad...] [--harness <id>] [--apply] [--json]  Hub tarafından kurulan hook'ları kaldırır (varsayılan önizleme)
+  wisehub security scan [--strict] [--json]  Hub içeriğini risk desenlerine göre tara (statik sezgisel; garanti değil)
+  wisehub snapshot create [etiket] [--json]  Hub içeriğinin yerel anlık görüntüsünü oluşturur
+  wisehub snapshot list [--json]  Snapshot'ları listeler (en yeni önce)
+  wisehub snapshot show <id> [--json]  Snapshot manifestini gösterir
+  wisehub snapshot diff [<id>] [--json]  Bir snapshot'ı güncel hub ile karşılaştırır (varsayılan: en yeni)
+  wisehub snapshot verify <id> [--json]  Snapshot içeriğini manifestine göre doğrular
+  wisehub snapshot restore <id> [--apply] [--json]  Hub'ı snapshot'tan geri yükler (önizleme; --apply yedekleyip yazar)
+  wisehub check                   Upstream güncelleme raporu (salt-rapor, GitHub API + npm)
+  wisehub apply [--update <id>] [isim...] Onaylanan güncellemeleri uygula + senkronla
+  wisehub sync [--dry-run]        Hub→ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
+  wisehub export-hub [dosya]      Hub + lock'u tar.gz olarak dışa aktar (default: ~/wisehub-export-<tarih>.tar.gz)
+  wisehub import-hub <dosya> [--apply]  Archive'dan hub'ı karşılaştırmalı kur (default salt-rapor; --apply yedekleyip yazar)
+  wisehub harnesses [--json]      Harness tablosu (6 yerleşik + custom; etkin/tespit edildi)
+  wisehub config                  Etkin config'i JSON olarak yaz
+  wisehub hub pull [--no-sync] [--verify-signature] [--key <dosya>]  Şirket hub'ını git pull ile güncelle (+ imza doğrula + senkron)
+  wisehub setup list [--refresh] [--source <ad>]  Setup'ları listele (--refresh kaynakları git ile günceller)
+  wisehub setup show <ad>         Setup içeriği + kurulum planı (salt-önizleme)
+  wisehub setup install <ad> [--apply] [--locked]  Setup kur (varsayılan önizleme; --apply yazar; --locked tam hub.lock.json eşleşmesi ister)
+  wisehub setup publish <dosya>   Setup dosyasını hub'a yayınla (setups/<ad>.json)
+  wisehub scan [dizin] [--json]   Projeyi tara, teknolojilere göre setup öner
+  wisehub site [--out <dizin>]     Hub içeriğinden statik web kataloğu üret (default: ./wisehub-site)
+  wisehub serve [--port <port>]    Kataloğu localhost'ta aç (127.0.0.1, default port 4173)
+  wisehub version [--json]        CLI sürümünü yazdırır ve hub minCliVersion uyumluluğunu kontrol eder
+  wisehub deps list [--json]      Skill bağımlılık bildirimlerini listeler (deps.json)
+  wisehub deps check [--strict] [--json]  Hub başvurularını, döngüleri, PATH komutlarını ve env adlarını denetler (--strict uyarılarda da başarısız olur)
+  wisehub deps tree <skill> [--json]  Bir skill'in geçişli bağımlılıklarını gösterir
+  wisehub profile list [--json]     Proje profillerini listeler (profiles/*.json)
+  wisehub profile show <ad> [--json]  Proje profilini ve eksik hub referanslarını gösterir
+  wisehub profile match [dizin] [--json]  Projenin algılanan etiketlerini profillerle eşleştirir
+  wisehub profile create <ad> [dizin] [--apply] [--json]  Projeden profil yakalar (önizleme; --apply yazar)
+  wisehub eval [skill...] [--min-score <n>] [--model <ad[,ad...]>] [--scenarios] [--json]  Statik skill kalite değerlendirmesi (rubrik; isteğe bağlı model incelemesi/senaryolar/karşılaştırma)
+  wisehub registry index [--json]  Makine-okunur registry kataloğunu yazdırır (salt-okunur)
+  wisehub registry serve [--port <port>] [--bind <adres>] [--trusted-proxy] [--trusted-proxies <cidrler>] [--roles-file <dosya>] [--jwks-file <dosya>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]  Katalog portalı + registry API'sini açar (varsayılan 127.0.0.1:4180; isteğe bağlı SSO proxy/JWKS rolleri)
+  wisehub registry audit [--limit <n>] [--json]  Yerel registry yayın denetim günlüğünü yazdırır
+  wisehub registry gate [--min-score <n>] [--strict] [--json]  Hub CI kapısını çalıştırır (catalog, doctor, security, eval, deps, lock)
+  wisehub registry submit <dosya> [--type setup|profile] [--note <metin>] [--by <ad>] [--apply] [--json]  Gönderimi doğrular ve kuyruğa alır (varsayılan önizleme; --apply yazar)
+  wisehub registry queue list [--status pending|approved|rejected] [--limit <n>] [--json]  Kuyruktaki gönderimleri listeler
+  wisehub registry queue show <id> [--json]  Bir gönderimi gösterir
+  wisehub registry queue approve <id> [--by <ad>] [--reason <metin>] [--apply] [--json]  Gönderimi onaylayıp hub'a yazar (önizleme; --apply yazar)
+  wisehub registry queue reject <id> --reason <gerekçe> [--by <ad>] [--apply] [--json]  Gönderimi gerekçeyle reddeder (önizleme; --apply yazar)
+  wisehub registry history <öğe> [--limit <n>] [--json]  Katalog öğesi için Git/snapshot/lock sürüm geçmişini gösterir (salt-okunur)
+  wisehub registry keygen [--json]  Yerel Ed25519 imza anahtar çifti üretir ve yerelde güvenilir sayar
+  wisehub registry sign [--apply] [--json]  hub.lock.json ve katalog özetini hub.signatures.json içine imzalar (varsayılan önizleme)
+  wisehub registry trust-key <dosya> [--apply] [--json]  Ed25519 açık anahtarını yerel güven deposuna ekler (varsayılan önizleme)
+  wisehub registry verify-signature [--key <dosya>] [--json]  hub.signatures.json imzasını yerel/güvenilen anahtarlarla doğrular (salt-okunur)
+  wisehub registry stats [--json]  Opt-in yerel kullanım/kurulum sayaçlarını gösterir (salt-okunur)
+  wisehub lock [--apply] [--json]  hub.lock.json oluşturur/günceller (skill sürümleri + hash'ler; varsayılan önizleme)
+  wisehub outdated [--upstream] [--json]  Hub skill'lerini hub.lock.json ile karşılaştırır (--upstream: ağ üzerinden GitHub/npm kontrolü)
+  wisehub env snapshot [--json] [--out <dosya>]  AI harness ortam snapshot'ı alır (secret içermez)
+  wisehub env compare <dosya> [<dosya2>] [--json]  Ortam snapshot'larını (veya bir snapshot'ı güncel ortamla) karşılaştırır
+  wisehub project detect [dizin] [--json]  Proje etiketlerini, eşleşen profilleri ve yerel .wise profilini tespit eder
+  wisehub project apply <profil> [dizin] [--apply] [--install] [--locked] [--json]  .wise/profile.json yazar; --install profil setup'larını da kurar (varsayılan önizleme)
+  wisehub project report [dizin] [--json]  Proje etiketleri, yerel profil, hub profili ve önerileri raporlar
 
 Not: registry varsayılan olarak salt-okunurdur; WISE_SKILL_HUB_REGISTRY_TOKEN ayarlanırsa token'lı setup/profil yayınlama açılır.`;
 
@@ -324,7 +324,7 @@ async function runCli(argv = []) {
       case 'hub':
         if (rest[0] === 'pull') {
           if (flags.key === false || flags.key === '') {
-            usage('wise-skill-hub hub pull [--no-sync] [--verify-signature] [--key <file>]');
+            usage('wisehub hub pull [--no-sync] [--verify-signature] [--key <file>]');
             return 1;
           }
           return await git.cmdHubPull({
@@ -334,7 +334,7 @@ async function runCli(argv = []) {
             keyFile: typeof flags.key === 'string' && flags.key ? flags.key : null,
           });
         }
-        usage('wise-skill-hub hub pull [--no-sync] [--verify-signature] [--key <file>]');
+        usage('wisehub hub pull [--no-sync] [--verify-signature] [--key <file>]');
         return 1;
       case 'setup': {
         const sub = rest[0];
@@ -343,14 +343,14 @@ async function runCli(argv = []) {
         }
         if (sub === 'show') {
           if (!rest[1]) {
-            usage('wise-skill-hub setup show <ad>');
+            usage('wisehub setup show <ad>');
             return 1;
           }
           return await setupInstall.cmdSetupShow({ name: rest[1], resolved });
         }
         if (sub === 'install') {
           if (!rest[1]) {
-            usage('wise-skill-hub setup install <ad> [--apply] [--locked]');
+            usage('wisehub setup install <ad> [--apply] [--locked]');
             return 1;
           }
           return await setupInstall.cmdSetupInstall({
@@ -359,19 +359,19 @@ async function runCli(argv = []) {
         }
         if (sub === 'publish') {
           if (!rest[1]) {
-            usage('wise-skill-hub setup publish <dosya>');
+            usage('wisehub setup publish <dosya>');
             return 1;
           }
           return await setups.cmdSetupPublish({ file: rest[1], resolved });
         }
-        usage('wise-skill-hub setup <list|show|install|publish> ...');
+        usage('wisehub setup <list|show|install|publish> ...');
         return 1;
       }
       case 'scan':
         return await scan.cmdScan({ projectDir: rest[0] || '.', json: !!flags.json, resolved });
       case 'site':
         if (flags.out === '') {
-          usage('wise-skill-hub site [--out <dizin>]');
+          usage('wisehub site [--out <dizin>]');
           return 1;
         }
         return await siteMod.cmdSite({ out: flags.out || rest[0] || null, resolved });
@@ -389,7 +389,7 @@ async function runCli(argv = []) {
         }
         if (sub === 'test') {
           if (!rest[1]) {
-            usage('wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]');
+            usage('wisehub mcp test <name> [--live] [--timeout <ms>] [--json]');
             return 1;
           }
           let timeoutMs = 10000;
@@ -409,13 +409,13 @@ async function runCli(argv = []) {
             json: !!flags.json,
           });
         }
-        usage('wise-skill-hub mcp <list|doctor|test> ...');
+        usage('wisehub mcp <list|doctor|test> ...');
         return 1;
       }
       case 'hooks': {
         const sub = rest[0];
         if (flags.harness === false || flags.harness === '') {
-          usage('wise-skill-hub hooks <list|status|install|remove> ...');
+          usage('wisehub hooks <list|status|install|remove> ...');
           return 1;
         }
         const harnessIds = flags.harness === undefined ? null : String(flags.harness);
@@ -435,14 +435,14 @@ async function runCli(argv = []) {
             names: rest.slice(1), harnessIds, apply: !!flags.apply, resolved, json: !!flags.json,
           });
         }
-        usage('wise-skill-hub hooks <list|status|install|remove> ...');
+        usage('wisehub hooks <list|status|install|remove> ...');
         return 1;
       }
       case 'security':
         if (rest[0] === 'scan') {
           return await security.cmdSecurityScan({ resolved, strict: !!flags.strict, json: !!flags.json });
         }
-        usage('wise-skill-hub security scan [--strict] [--json]');
+        usage('wisehub security scan [--strict] [--json]');
         return 1;
       case 'snapshot': {
         const sub = rest[0];
@@ -454,7 +454,7 @@ async function runCli(argv = []) {
         }
         if (sub === 'show') {
           if (!rest[1]) {
-            usage('wise-skill-hub snapshot show <id> [--json]');
+            usage('wisehub snapshot show <id> [--json]');
             return 1;
           }
           return await snapshotMod.cmdSnapshotShow({ id: rest[1], resolved, json: !!flags.json });
@@ -464,19 +464,19 @@ async function runCli(argv = []) {
         }
         if (sub === 'verify') {
           if (!rest[1]) {
-            usage('wise-skill-hub snapshot verify <id> [--json]');
+            usage('wisehub snapshot verify <id> [--json]');
             return 1;
           }
           return await snapshotMod.cmdSnapshotVerify({ id: rest[1], resolved, json: !!flags.json });
         }
         if (sub === 'restore') {
           if (!rest[1]) {
-            usage('wise-skill-hub snapshot restore <id> [--apply] [--json]');
+            usage('wisehub snapshot restore <id> [--apply] [--json]');
             return 1;
           }
           return await snapshotMod.cmdSnapshotRestore({ id: rest[1], apply: !!flags.apply, resolved, json: !!flags.json });
         }
-        usage('wise-skill-hub snapshot <create|list|show|diff|restore|verify> ...');
+        usage('wisehub snapshot <create|list|show|diff|restore|verify> ...');
         return 1;
       }
       case 'version':
@@ -491,12 +491,12 @@ async function runCli(argv = []) {
         }
         if (sub === 'tree') {
           if (!rest[1]) {
-            usage('wise-skill-hub deps tree <skill> [--json]');
+            usage('wisehub deps tree <skill> [--json]');
             return 1;
           }
           return await depsMod.cmdDepsTree({ skill: rest[1], resolved, json: !!flags.json });
         }
-        usage('wise-skill-hub deps <list|check|tree> ...');
+        usage('wisehub deps <list|check|tree> ...');
         return 1;
       }
       case 'profile': {
@@ -506,7 +506,7 @@ async function runCli(argv = []) {
         }
         if (sub === 'show') {
           if (!rest[1]) {
-            usage('wise-skill-hub profile show <name> [--json]');
+            usage('wisehub profile show <name> [--json]');
             return 1;
           }
           return await profilesMod.cmdProfileShow({ name: rest[1], resolved, json: !!flags.json });
@@ -516,7 +516,7 @@ async function runCli(argv = []) {
         }
         if (sub === 'create') {
           if (!rest[1]) {
-            usage('wise-skill-hub profile create <name> [dir] [--apply] [--json]');
+            usage('wisehub profile create <name> [dir] [--apply] [--json]');
             return 1;
           }
           return await profilesMod.cmdProfileCreate({
@@ -527,7 +527,7 @@ async function runCli(argv = []) {
             json: !!flags.json,
           });
         }
-        usage('wise-skill-hub profile <list|show|match|create> ...');
+        usage('wisehub profile <list|show|match|create> ...');
         return 1;
       }
       case 'eval': {
@@ -548,7 +548,7 @@ async function runCli(argv = []) {
         }
         if (sub === 'compare') {
           if (!rest[1]) {
-            usage('wise-skill-hub env compare <file> [<file2>] [--json]');
+            usage('wisehub env compare <file> [<file2>] [--json]');
             return 1;
           }
           return await envMod.cmdEnvCompare({
@@ -558,7 +558,7 @@ async function runCli(argv = []) {
             json: !!flags.json,
           });
         }
-        usage('wise-skill-hub env <snapshot|compare> ...');
+        usage('wisehub env <snapshot|compare> ...');
         return 1;
       }
       case 'project': {
@@ -568,7 +568,7 @@ async function runCli(argv = []) {
         }
         if (sub === 'apply') {
           if (!rest[1]) {
-            usage('wise-skill-hub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]');
+            usage('wisehub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]');
             return 1;
           }
           return await projectMod.cmdProjectApply({
@@ -584,7 +584,7 @@ async function runCli(argv = []) {
         if (sub === 'report') {
           return await projectMod.cmdProjectReport({ projectDir: rest[1] || '.', resolved, json: !!flags.json });
         }
-        usage('wise-skill-hub project <detect|apply|report> ...');
+        usage('wisehub project <detect|apply|report> ...');
         return 1;
       }
       case 'registry': {
@@ -625,7 +625,7 @@ async function runCli(argv = []) {
         }
         if (sub === 'history') {
           if (!rest[1]) {
-            usage('wise-skill-hub registry history <item> [--limit <n>] [--json]');
+            usage('wisehub registry history <item> [--limit <n>] [--json]');
             return 1;
           }
           return await historyMod.cmdRegistryHistory({
@@ -644,7 +644,7 @@ async function runCli(argv = []) {
         }
         if (sub === 'trust-key') {
           if (!rest[1]) {
-            usage('wise-skill-hub registry trust-key <file> [--apply] [--json]');
+            usage('wisehub registry trust-key <file> [--apply] [--json]');
             return 1;
           }
           return await signingMod.cmdRegistryTrustKey({
@@ -656,7 +656,7 @@ async function runCli(argv = []) {
         }
         if (sub === 'verify-signature') {
           if (flags.key === false || flags.key === '') {
-            usage('wise-skill-hub registry verify-signature [--key <file>] [--json]');
+            usage('wisehub registry verify-signature [--key <file>] [--json]');
             return 1;
           }
           return await signingMod.cmdRegistryVerifySignature({
@@ -670,7 +670,7 @@ async function runCli(argv = []) {
         }
         if (sub === 'submit') {
           if (!rest[1]) {
-            usage('wise-skill-hub registry submit <file> [--type setup|profile] [--note <text>] [--by <name>] [--apply] [--json]');
+            usage('wisehub registry submit <file> [--type setup|profile] [--note <text>] [--by <name>] [--apply] [--json]');
             return 1;
           }
           return await registryQueueMod.cmdRegistrySubmit({
@@ -695,7 +695,7 @@ async function runCli(argv = []) {
           }
           if (qsub === 'show') {
             if (!rest[2]) {
-              usage('wise-skill-hub registry queue show <id> [--json]');
+              usage('wisehub registry queue show <id> [--json]');
               return 1;
             }
             return await registryQueueMod.cmdRegistryQueueShow({
@@ -706,7 +706,7 @@ async function runCli(argv = []) {
           }
           if (qsub === 'approve') {
             if (!rest[2]) {
-              usage('wise-skill-hub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]');
+              usage('wisehub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]');
               return 1;
             }
             return await registryQueueMod.cmdRegistryQueueApprove({
@@ -720,7 +720,7 @@ async function runCli(argv = []) {
           }
           if (qsub === 'reject') {
             if (!rest[2]) {
-              usage('wise-skill-hub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]');
+              usage('wisehub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]');
               return 1;
             }
             return await registryQueueMod.cmdRegistryQueueReject({
@@ -732,10 +732,10 @@ async function runCli(argv = []) {
               json: !!flags.json,
             });
           }
-          usage('wise-skill-hub registry queue <list|show|approve|reject> ...');
+          usage('wisehub registry queue <list|show|approve|reject> ...');
           return 1;
         }
-        usage('wise-skill-hub registry <index|serve|audit|gate|submit|queue|history|keygen|sign|trust-key|verify-signature|stats> ...');
+        usage('wisehub registry <index|serve|audit|gate|submit|queue|history|keygen|sign|trust-key|verify-signature|stats> ...');
         return 1;
       }
       default:

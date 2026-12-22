@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const {
   parseAgentMarkdown, validateAgentFile, renderCodexAgent, agentFileForHarness, sameText,
   normalizeNewlines,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 const SAMPLE = `---
 name: code-reviewer

@@ -10,7 +10,7 @@ Kurumsal hub'a katkıyı denetlenebilir ve güvenli hale getirmek: birincil yol 
 
 ## 1. Git PR + CI kapısı (`registry gate`)
 
-`wise-skill-hub registry gate [--min-score <n>] [--strict] [--json]`
+`wisehub registry gate [--min-score <n>] [--strict] [--json]`
 
 Salt-okunur, çevrimdışı; hata varsa çıkış 1. Kontroller:
 
@@ -43,7 +43,7 @@ Salt-okunur, çevrimdışı; hata varsa çıkış 1. Kontroller:
   ```
 - Lock hata kodu ham JSON parse mesajı içermez (`unsafe|invalid|invalid-json`). Bulgu mesajları ve secret değerleri yazdırılmaz.
 - İnsan çıktısı her kontrol için `  <ad>: ok|failed (detay)` ve sonuç satırı (`Registry gate passed.` / `Registry gate failed: kodlar`) basar; durum etiketleri tr/en yerelleştirilir.
-- Şablonlar: `docs/templates/hub-pr-ci.yml` (checkout, Node 22, bootstrap config, `npx -y github:canozturk88/wise-skill-hub#v1.9.0 registry gate --strict --min-score 60 --json`) ve `docs/templates/CODEOWNERS.example`; README akışı branch → PR → CI → CODEOWNERS onayı → merge → `hub pull`.
+- Şablonlar: `docs/templates/hub-pr-ci.yml` (checkout, Node 22, bootstrap config, `npx -y github:canozturk88/wisehub#v1.9.0 registry gate --strict --min-score 60 --json`) ve `docs/templates/CODEOWNERS.example`; README akışı branch → PR → CI → CODEOWNERS onayı → merge → `hub pull`.
 
 ## 2. Gönderim doğrulama, tarama ve güvenli yazım (`src/submissions.js`)
 
@@ -113,6 +113,6 @@ Salt-okunur, çevrimdışı; hata varsa çıkış 1. Kontroller:
 
 ## 5. Modüller, testler, dokümanlar
 
-- Modüller: `src/submissions.js`, `src/registry-queue.js`, `src/registry-gate.js`, `src/registry.js` (publishItem refactor + audit row), `src/config.js` (`queueFile`), `src/audit.js` (`id`), `src/messages.js` (tr/en eşliği), `wise-skill-hub.js` (CLI rotaları/help/export, değer flag'leri `type/note/by/reason/status/limit`).
+- Modüller: `src/submissions.js`, `src/registry-queue.js`, `src/registry-gate.js`, `src/registry.js` (publishItem refactor + audit row), `src/config.js` (`queueFile`), `src/audit.js` (`id`), `src/messages.js` (tr/en eşliği), `wisehub.js` (CLI rotaları/help/export, değer flag'leri `type/note/by/reason/status/limit`).
 - Testler: `test/registry-queue.test.js` (doğrulama/tarama, submit→queue→approve/reject akışı, önizleme/apply, yedekler, audit, bozuk/symlink kuyruk/hedef, gate senaryoları), `test/registry.test.js` (HTTP publish security-blocked), `test/safety.test.js` (preview/read-only değişmezliği + queue mutasyon izolasyonu + symlink reddi), `test/cli.test.js` (CLI rotaları/help/TR help).
 - Dokümanlar: README/README.tr, SKILL/SKILL.tr, report/report.tr, CHANGELOG, bu spec, `docs/templates/hub-pr-ci.yml`, `docs/templates/CODEOWNERS.example`.

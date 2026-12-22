@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — hub kökü catalog.json metadata yükleyici/doğrulayıcı.
+// wisehub — hub kökü catalog.json metadata yükleyici/doğrulayıcı.
 // Sıfır bağımlılık, Node >= 22. Yalnız düzenli, symlink olmayan dosyayı okur; ham içerik/secret asla raporlanmaz.
 const fs = require('fs');
 const path = require('path');

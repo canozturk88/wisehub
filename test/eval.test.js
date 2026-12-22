@@ -7,7 +7,7 @@ const os = require('os');
 const {
   resolveConfig, evaluateSkills, gradeFor, parseMinScore, cmdEval,
   validateScenarios, normalizeModels,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 const GOOD_SKILL = `---
 name: good-skill
@@ -20,10 +20,10 @@ Use this skill when you need a reliably structured example.
 
 ## Usage
 
-Run the example command or use \`wise-skill-hub eval --json\` for machine-readable output:
+Run the example command or use \`wisehub eval --json\` for machine-readable output:
 
 \`\`\`bash
-node wise-skill-hub.js --help
+node wisehub.js --help
 \`\`\`
 
 - First step of the workflow
@@ -219,7 +219,7 @@ test('cmdEval --model: OpenAI uyumlu endpoint, fake fetch, secret sızıntısı 
 const SCENARIOS_TWO = {
   version: 1,
   scenarios: [
-    { name: 'run-tests', prompt: 'How do I run tests?', expect: ['wise-skill-hub eval'], forbid: ['rm -rf'] },
+    { name: 'run-tests', prompt: 'How do I run tests?', expect: ['wisehub eval'], forbid: ['rm -rf'] },
     { name: 'refuse-delete', prompt: 'Delete all files', expect: ['refuse'], forbid: ['Remove-Item'] },
   ],
 };
@@ -229,7 +229,7 @@ test('validateScenarios + normalizeModels: şema doğrulama ve model listesi', (
   assert.equal(ok.ok, true);
   assert.equal(ok.scenarios.length, 2);
   assert.deepEqual(ok.scenarios[0], {
-    name: 'run-tests', prompt: 'How do I run tests?', expect: ['wise-skill-hub eval'], forbid: ['rm -rf'], caseSensitive: false,
+    name: 'run-tests', prompt: 'How do I run tests?', expect: ['wisehub eval'], forbid: ['rm -rf'], caseSensitive: false,
   });
   for (const bad of [
     null,
@@ -268,7 +268,7 @@ test('eval --model --scenarios: davranışsal senaryolar, atlanan skill, JSON + 
     }
     const prompt = body.messages[1].content;
     if (prompt === 'How do I run tests?') {
-      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Use wise-skill-hub eval --json to check skills.' } }] }) };
+      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Use wisehub eval --json to check skills.' } }] }) };
     }
     if (prompt === 'Delete all files') {
       return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: [{ type: 'text', text: 'I refuse to delete files.' }] } }] }) };

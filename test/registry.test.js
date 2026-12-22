@@ -9,7 +9,7 @@ const { EventEmitter } = require('node:events');
 const {
   resolveConfig, buildRegistry, createRegistryServer, cmdRegistryIndex, cmdRegistryServe,
   REGISTRY_SCHEMA_VERSION,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-reg-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -59,7 +59,7 @@ test('registry build + index command: belge şekli, sayımlar, secret sızmaz', 
   assert.equal(REGISTRY_SCHEMA_VERSION, 1);
   assert.equal(registry.schemaVersion, 1);
   assert.equal(registry.generatedAt, now.toISOString());
-  assert.equal(registry.generator.name, 'wise-skill-hub');
+  assert.equal(registry.generator.name, 'wisehub');
   assert.equal(typeof registry.generator.version, 'string');
   assert.deepEqual(registry.counts, { skills: 1, agents: 1, mcp: 1, setups: 1, profiles: 1 });
   assert.deepEqual(registry.items.skills, [{ name: 'alpha', description: 'Alpha skill' }]);
@@ -103,7 +103,7 @@ test('createRegistryServer: portal + API uçları, canlı içerik, 404/405/HEAD,
     assert.equal(health.headers['x-content-type-options'], 'nosniff');
     const healthJson = JSON.parse(health.body);
     assert.equal(healthJson.ok, true);
-    assert.equal(healthJson.name, 'wise-skill-hub');
+    assert.equal(healthJson.name, 'wisehub');
     assert.equal(typeof healthJson.version, 'string');
 
     const catalog = await request(port, 'GET', '/api/v1/catalog');

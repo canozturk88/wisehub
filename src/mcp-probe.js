@@ -1,11 +1,11 @@
 'use strict';
-// wise-skill-hub — canlı MCP probu (stdio NDJSON JSON-RPC + HTTP/SSE Streamable HTTP).
+// wisehub — canlı MCP probu (stdio NDJSON JSON-RPC + HTTP/SSE Streamable HTTP).
 // Sıfır bağımlılık, Node >= 22. Sunucu stderr'i asla okunmaz/yazdırılmaz; hata metinleri redakte edilir.
 const { spawn } = require('child_process');
 const { makeRedactor } = require('./redact.js');
 
 const PROTOCOL_VERSION = '2024-11-05';
-const CLIENT_INFO = { name: 'wise-skill-hub', version: '1.11.0' };
+const CLIENT_INFO = { name: 'wisehub', version: '1.12.0' };
 
 function extractTools(result) {
   if (!result || typeof result !== 'object' || !Array.isArray(result.tools)) return [];

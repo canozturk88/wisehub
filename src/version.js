@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — CLI sürümü + hub.json minCliVersion uyumluluk kontrolü.
+// wisehub — CLI sürümü + hub.json minCliVersion uyumluluk kontrolü.
 // Sıfır bağımlılık, Node >= 22. Yalnız okur; hiçbir dosyayı yazmaz.
 const path = require('path');
 const { resolveConfig, loadJsonFile } = require('./config.js');
@@ -23,7 +23,7 @@ function compareSemver(a, b) {
 }
 
 function readPackageInfo() {
-  const fallback = { name: 'wise-skill-hub', version: '0.0.0' };
+  const fallback = { name: 'wisehub', version: '0.0.0' };
   const pkgFile = path.join(__dirname, '..', 'package.json');
   const read = loadJsonFile(pkgFile);
   if (!read.exists || read.error || !read.value || typeof read.value !== 'object' || Array.isArray(read.value)) {

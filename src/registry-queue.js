@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — opsiyonel yerel registry onay kuyruğu (JSON dosyası, DB yok).
+// wisehub — opsiyonel yerel registry onay kuyruğu (JSON dosyası, DB yok).
 // Tüm mutasyonlar varsayılan olarak önizlemedir; --apply ile yazılır ve mevcut dosyalar yedeklenir.
 const fs = require('fs');
 const path = require('path');

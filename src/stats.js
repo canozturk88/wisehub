@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — opt-in yerel kullanım/kurulum sayaçları (stats.jsonl).
+// wisehub — opt-in yerel kullanım/kurulum sayaçları (stats.jsonl).
 // Ağ yok, PII yok: yalnız komut adı/durum, kurulum sayıları ve zaman damgası. Varsayılan kapalıdır.
 const fs = require('fs');
 const path = require('path');

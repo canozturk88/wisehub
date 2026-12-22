@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** wise-skill-hub'ı config tabanlı, çok-harness'lı, git hub kökü + tek komut onboarding destekli çekirdeğe taşımak (M1); mevcut kişisel (config'siz) davranışı bozmadan.
+**Goal:** wisehub'ı config tabanlı, çok-harness'lı, git hub kökü + tek komut onboarding destekli çekirdeğe taşımak (M1); mevcut kişisel (config'siz) davranışı bozmadan.
 
-**Architecture:** Tek dosyalık CLI `src/` modüllerine ayrılır (config, harnesses, sync, updates, transfer, git, init, messages); `wise-skill-hub.js` ince CLI girişi + geriye uyumlu export'lar olur. Config çözümlemesi `~/.wise-skill-hub/config.json` (user) + `<hubRoot>/hub.json` (şirket) katmanlarını birleştirir; config yoksa legacy mod (bugünkü davranış). Hub kökü `~/.agents` (kişisel/legacy) veya şirket klonu (`~/.wise-skill-hub/hub`). Harness adapter tablosu 6 yerleşik + config'ten custom; M1'de yalnız skill senkronu yapılır (agent/MCP M2).
+**Architecture:** Tek dosyalık CLI `src/` modüllerine ayrılır (config, harnesses, sync, updates, transfer, git, init, messages); `wisehub.js` ince CLI girişi + geriye uyumlu export'lar olur. Config çözümlemesi `~/.wise-skill-hub/config.json` (user) + `<hubRoot>/hub.json` (şirket) katmanlarını birleştirir; config yoksa legacy mod (bugünkü davranış). Hub kökü `~/.agents` (kişisel/legacy) veya şirket klonu (`~/.wise-skill-hub/hub`). Harness adapter tablosu 6 yerleşik + config'ten custom; M1'de yalnız skill senkronu yapılır (agent/MCP M2).
 
 **Tech Stack:** Node.js ≥ 18 (geliştirme: 22), CommonJS, sıfır npm bağımlılığı, `node:test` + `node:assert`, `child_process.spawnSync` (git, npm, npx), `node:readline` (init onayı).
 
@@ -38,13 +38,13 @@ Spec'in ima ettiği ama hiçbir task'ın doğrudan test etmediği, kullanıcıy�
 ### Task 1: Test runner + transfer modülü + tar uyumluluğu (baseline kırmızıyı düzelt)
 
 **Files:**
-- Create: `src/transfer.js` (cmdExportHub, cmdImportHub, tar yardımcıları `wise-skill-hub.js`'den taşınır)
+- Create: `src/transfer.js` (cmdExportHub, cmdImportHub, tar yardımcıları `wisehub.js`'den taşınır)
 - Create: `test/transfer.test.js`
-- Modify: `wise-skill-hub.js` (transfer fonksiyonlarını `./src/transfer.js`'ten re-export et; gövdeleri kaldır)
+- Modify: `wisehub.js` (transfer fonksiyonlarını `./src/transfer.js`'ten re-export et; gövdeleri kaldır)
 - Modify: `package.json` (`"test": "node --test"`)
 
 **Interfaces:**
-- Consumes: mevcut `scanDir`, `readLock` (geçici olarak `wise-skill-hub.js` içinde; Task 4'te `src/sync.js`'e taşınınca import güncellenir), `PROTECTED`.
+- Consumes: mevcut `scanDir`, `readLock` (geçici olarak `wisehub.js` içinde; Task 4'te `src/sync.js`'e taşınınca import güncellenir), `PROTECTED`.
 - Produces:
   - `cmdExportHub({ out, hubDir = P.hub, lockFile = P.lockFile, homeDir = HOME, tarImpl } = {}) → number`
   - `cmdImportHub(file, { apply = false, hubDir = P.hub, lockFile = P.lockFile, tarImpl, backupDir, syncImpl, protectedNames = PROTECTED } = {}) → number` (`protectedNames` yeni opsiyonel parametre; `PROTECTED.has(name)` yerine `protectedNames.has(name)`)
@@ -61,7 +61,7 @@ Spec'in ima ettiği ama hiçbir task'ın doğrudan test etmediği, kullanıcıy�
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { cmdExportHub, cmdImportHub } = require('../wise-skill-hub.js');
+const { cmdExportHub, cmdImportHub } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-transfer-')); }
 function mkSkill(dir, name, content) {
@@ -139,14 +139,14 @@ test('import-hub: protectedNames parametresi verilen seti kullanır', () => {
 
 Run: `node --test test/transfer.test.js` — `--force-local` fallback yok → ilk test `code === 0` assertion'ında FAIL.
 
-- [ ] **Step 4: `src/transfer.js` oluştur ve `wise-skill-hub.js`'ten taşı**
+- [ ] **Step 4: `src/transfer.js` oluştur ve `wisehub.js`'ten taşı**
 
 `cmdExportHub`, `cmdImportHub`, `defaultTarImpl`, `tarPlatformArgs`, `EXPORT_LOCK_NAME` buraya taşınır. Tek davranış değişikliği:
 - `runTarWithFallback(args, { tarImpl } = {})` yukarıdaki Interfaces'teki gibi; `cmdExportHub` ve `cmdImportHub` içindeki tüm `tarImpl(tarPlatformArgs([...]))` çağrıları bununla değiştirilir.
 - `cmdImportHub` `PROTECTED.has(name)` → `protectedNames.has(name)` (default `PROTECTED = new Set(['aso','ego-browser'])`).
 - `cmdImportHub` varsayılan `hubDir`/`lockFile` M1'de `require('./sync'...)` yerine parametreyle gelir; modül kendi başına `P`'ye bağımlı olmasın: `hubDir`, `lockFile` zorunlu değilse `os.homedir()` tabanlı legacy yolları (`~/.agents/skills`, `~/.agents/.skill-lock.json`) kullan.
 
-`wise-skill-hub.js` içinde `const transfer = require('./src/transfer.js');` ve `cmdExportHub: transfer.cmdExportHub, cmdImportHub: transfer.cmdImportHub` re-export; `main` içindeki `case 'export-hub'/'import-hub'` aynı fonksiyonları çağırmaya devam eder.
+`wisehub.js` içinde `const transfer = require('./src/transfer.js');` ve `cmdExportHub: transfer.cmdExportHub, cmdImportHub: transfer.cmdImportHub` re-export; `main` içindeki `case 'export-hub'/'import-hub'` aynı fonksiyonları çağırmaya devam eder.
 
 - [ ] **Step 5: Tüm testleri çalıştır — PASS bekleniyor**
 
@@ -155,7 +155,7 @@ Run: `npm test` → tüm testler (34 eski + 3 yeni) PASS. Özellikle önceden k�
 - [ ] **Step 6: Commit**
 
 ```
-git add src/transfer.js test/transfer.test.js wise-skill-hub.js package.json
+git add src/transfer.js test/transfer.test.js wisehub.js package.json
 git commit -m "fix: tar --force-local fallback + transfer modülü ayrımı + node --test keşfi"
 ```
 
@@ -166,7 +166,7 @@ git commit -m "fix: tar --force-local fallback + transfer modülü ayrımı + no
 **Files:**
 - Create: `src/config.js`
 - Create: `test/config.test.js`
-- Modify: `wise-skill-hub.js` (yeni export'ları re-export et)
+- Modify: `wisehub.js` (yeni export'ları re-export et)
 
 **Interfaces:**
 - Produces:
@@ -202,7 +202,7 @@ const fs = require('fs'); const path = require('path'); const os = require('os')
 const {
   expandHome, resolveConfig, legacyResolved, configPaths, isLegacyHubRoot,
   loadJsonFile, mergeConfig, LEGACY_PROTECTED, LEGACY_UPDATES,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-config-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
@@ -309,7 +309,7 @@ test('isLegacyHubRoot + legacyPaths + loadJsonFile yolları', () => {
 
 Run: `node --test test/config.test.js` → `expandHome is not a function` ile FAIL.
 
-- [ ] **Step 3: `src/config.js` implementasyonunu yaz, `wise-skill-hub.js`'ten re-export et**
+- [ ] **Step 3: `src/config.js` implementasyonunu yaz, `wisehub.js`'ten re-export et**
 
 Kurallar Interfaces'te; ek karar: `resolveConfig` önce user config'i `loadJsonFile` ile okur; `exists && error` → `ECONFIG` throw. `legacy = !exists`. hubRoot'u user config'ten hesaplayıp `hubConfigFile`'ı okur; `exists && error` → `ECONFIG` throw. `legacy` ise hub.json okunmaz. `paths = configPaths({ homeDir, hubRoot, userConfigPath })`.
 
@@ -320,7 +320,7 @@ Run: `node --test test/config.test.js` → PASS (7 test).
 - [ ] **Step 5: Commit**
 
 ```
-git add src/config.js test/config.test.js wise-skill-hub.js
+git add src/config.js test/config.test.js wisehub.js
 git commit -m "feat: config çekirdeği — katmanlı config, legacy mod, hub yolları"
 ```
 
@@ -331,7 +331,7 @@ git commit -m "feat: config çekirdeği — katmanlı config, legacy mod, hub yo
 **Files:**
 - Create: `src/harnesses.js`
 - Create: `test/harnesses.test.js`
-- Modify: `wise-skill-hub.js` (re-export)
+- Modify: `wisehub.js` (re-export)
 
 **Interfaces:**
 - Consumes: `expandHome` (Task 2).
@@ -361,7 +361,7 @@ git commit -m "feat: config çekirdeği — katmanlı config, legacy mod, hub yo
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { BUILTIN_HARNESSES, resolveHarnesses, harnessAgents, resolveConfig, legacyResolved } = require('../wise-skill-hub.js');
+const { BUILTIN_HARNESSES, resolveHarnesses, harnessAgents, resolveConfig, legacyResolved } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-harness-')); }
 function resolvedFor(home, userCfg = { version: 1, hub: { root: path.join(home, 'hub') } }) {
@@ -435,7 +435,7 @@ test('harnessAgents: yalnız enabled olanlar {name, dir}; legacy 3 ajan yolları
 
 Run: `node --test test/harnesses.test.js` → `BUILTIN_HARNESSES` undefined / FAIL.
 
-- [ ] **Step 3: `src/harnesses.js` yaz, `wise-skill-hub.js`'ten re-export et**
+- [ ] **Step 3: `src/harnesses.js` yaz, `wisehub.js`'ten re-export et**
 
 Kurallar Interfaces'te. Detection `detectPath` üzerinden; custom `skillsDir`.
 
@@ -446,7 +446,7 @@ Run: `node --test test/harnesses.test.js` → PASS (6 test).
 - [ ] **Step 5: Commit**
 
 ```
-git add src/harnesses.js test/harnesses.test.js wise-skill-hub.js
+git add src/harnesses.js test/harnesses.test.js wisehub.js
 git commit -m "feat: harness adapter tablosu — 6 yerleşik + custom, tespit ve etkinlik kuralları"
 ```
 
@@ -455,9 +455,9 @@ git commit -m "feat: harness adapter tablosu — 6 yerleşik + custom, tespit ve
 ### Task 4: Sync modülü (`src/sync.js`) — config'e duyarlı, `skip-foreign`, dinamik rapor
 
 **Files:**
-- Create: `src/sync.js` (mevcut `wise-skill-hub.js` içindeki `scanDir`, `dirHash`, `isEmptyDir`, `makeLink`, `planSync`, `executePlan`, `readLock`, `ACTION_ORDER`, `defaultBackupDir`, `collectState`, `cmdReport`, `cmdSync` buraya taşınır)
+- Create: `src/sync.js` (mevcut `wisehub.js` içindeki `scanDir`, `dirHash`, `isEmptyDir`, `makeLink`, `planSync`, `executePlan`, `readLock`, `ACTION_ORDER`, `defaultBackupDir`, `collectState`, `cmdReport`, `cmdSync` buraya taşınır)
 - Create: `test/sync.test.js`
-- Modify: `wise-skill-hub.js` (sync fonksiyonlarını re-export et, gövdeleri kaldır)
+- Modify: `wisehub.js` (sync fonksiyonlarını re-export et, gövdeleri kaldır)
 - Modify: `src/transfer.js` (gerekirse `scanDir`/`readLock` importu `./sync.js`'e yönlendirilir)
 
 **Interfaces:**
@@ -479,7 +479,7 @@ git commit -m "feat: harness adapter tablosu — 6 yerleşik + custom, tespit ve
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { scanDir, planSync, executePlan, collectState, cmdSync, isLinkTarget, resolveConfig, legacyResolved } = require('../wise-skill-hub.js');
+const { scanDir, planSync, executePlan, collectState, cmdSync, isLinkTarget, resolveConfig, legacyResolved } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-sync-')); }
 function mkSkill(dir, name, content) { const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }
@@ -576,7 +576,7 @@ Dikkat:
 - `planSync` içindeki tüm `PROTECTED` kullanımları parametreye (`protectedSet`) döner.
 - `cmdReport` / `cmdSync` imzaları Interfaces'teki gibi; `collectState` varsayılan `resolveConfig()` çağırır. `cmdSync` içinde `collectState(resolved)` kullanılır.
 - `cmdReport` hücreleri: etkin harness listesi üzerinden döner; `symlink` → `🔗`/`💀`, `dir` + hub'da dir → `📁=aynı`/`📁⚠FARKLI` + drift kaydı, aksi halde `📁`; tablo başlığı harness `label`'ları; Hub kolonu `✓`/`—`.
-- `wise-skill-hub.js` eski export adlarını (`scanDir`, `dirHash`, `isEmptyDir`, `makeLink`, `planSync`, `executePlan`, `readLock`, `defaultBackupDir`, `collectState`, `cmdReport`, `cmdSync`) `./src/sync.js`'ten re-export eder; `main` içindeki report/sync çağrıları Task 8'e kadar mevcut haliyle derlenebilir kalır (ör. `cmdSync({ dryRun: !!flags['dry-run'] })` zaten varsayılan `resolved` kullanır).
+- `wisehub.js` eski export adlarını (`scanDir`, `dirHash`, `isEmptyDir`, `makeLink`, `planSync`, `executePlan`, `readLock`, `defaultBackupDir`, `collectState`, `cmdReport`, `cmdSync`) `./src/sync.js`'ten re-export eder; `main` içindeki report/sync çağrıları Task 8'e kadar mevcut haliyle derlenebilir kalır (ör. `cmdSync({ dryRun: !!flags['dry-run'] })` zaten varsayılan `resolved` kullanır).
 
 - [ ] **Step 4: Tüm testleri çalıştır — PASS bekleniyor**
 
@@ -594,7 +594,7 @@ test('cmdReport: kolonlar etkin harness\'lardan gelir (label başlık, id hücre
   fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: company } }));
   const r = resolveConfig({ homeDir: home });
   const out = [];
-  require('../wise-skill-hub.js').cmdReport({ resolved: r, log: (...a) => out.push(a.join(' ')) });
+  require('../wisehub.js').cmdReport({ resolved: r, log: (...a) => out.push(a.join(' ')) });
   const text = out.join('\n');
   assert.ok(text.includes('| Skill | Claude | Cursor | Hub |'), text);
   assert.ok(text.includes('| k1 |'));
@@ -604,7 +604,7 @@ test('cmdReport: kolonlar etkin harness\'lardan gelir (label başlık, id hücre
 - [ ] **Step 5: Commit**
 
 ```
-git add src/sync.js src/transfer.js test/sync.test.js wise-skill-hub.js
+git add src/sync.js src/transfer.js test/sync.test.js wisehub.js
 git commit -m "feat: sync modülü config'e duyarlı — skip-foreign, dinamik report, protected parametresi"
 ```
 
@@ -615,8 +615,8 @@ git commit -m "feat: sync modülü config'e duyarlı — skip-foreign, dinamik r
 **Files:**
 - Create: `src/updates.js` (mevcut `repoFromUrl`, `checkUpstream`, `parseBmadManifest`, `parseBmodToml`, `checkBmad`, `cmdCheck`, `shellSplit`, `cmdApply` taşınır)
 - Create: `test/updates.test.js`
-- Modify: `wise-skill-hub.js` (re-export)
-- Modify: `wise-skill-hub.test.js` (yalnız `cmdApply` testlerine `resolved` enjeksiyonu — davranış aynı kalır)
+- Modify: `wisehub.js` (re-export)
+- Modify: `wisehub.test.js` (yalnız `cmdApply` testlerine `resolved` enjeksiyonu — davranış aynı kalır)
 
 **Interfaces:**
 - Consumes: `resolveConfig`, `legacyResolved`, `isLegacyHubRoot`, `expandHome`, `LEGACY_UPDATES` (Task 2), `collectState`, `planSync`, `executePlan`, `readLock`, `defaultBackupDir` (Task 4), `resolveHarnesses`, `harnessAgents` (Task 3).
@@ -641,7 +641,7 @@ git commit -m "feat: sync modülü config'e duyarlı — skip-foreign, dinamik r
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { checkUpdate, cmdCheck, cmdApply, scanDir, legacyResolved, resolveConfig } = require('../wise-skill-hub.js');
+const { checkUpdate, cmdCheck, cmdApply, scanDir, legacyResolved, resolveConfig } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-upd-')); }
 function mkSkill(dir, name, content) { const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }
@@ -745,9 +745,9 @@ Run: `node --test test/updates.test.js` → `checkUpdate is not a function` / `c
 
 - [ ] **Step 3: `src/updates.js` oluştur, kodu taşı ve değişiklikleri uygula**
 
-`cmdCheck`/`cmdApply` yeni imzalar Interfaces'te. `wise-skill-hub.js`'ten `repoFromUrl`, `checkUpstream`, `parseBmadManifest`, `parseBmodToml`, `checkBmad`, `cmdCheck`, `cmdApply` re-export edilir.
+`cmdCheck`/`cmdApply` yeni imzalar Interfaces'te. `wisehub.js`'ten `repoFromUrl`, `checkUpstream`, `parseBmadManifest`, `parseBmodToml`, `checkBmad`, `cmdCheck`, `cmdApply` re-export edilir.
 
-`wise-skill-hub.test.js` içindeki 4 `cmdApply` testi (`cmdApply: isimleri...`, `cmdApply --bmad...`, `cmdApply: skills update BAŞARISIZ...`, `cmdApply: isimsiz apply...`) `deps` nesnesine `resolved: legacyResolved(root)` eklenir (root = testin tmpdir'i; `cmdApply --bmad` testinde `root` zaten var) ve dosyadaki `const { cmdApply } = require('./wise-skill-hub.js');` satırı `legacyResolved`'u da alacak şekilde güncellenir. Davranış/assert'ler değişmez.
+`wisehub.test.js` içindeki 4 `cmdApply` testi (`cmdApply: isimleri...`, `cmdApply --bmad...`, `cmdApply: skills update BAŞARISIZ...`, `cmdApply: isimsiz apply...`) `deps` nesnesine `resolved: legacyResolved(root)` eklenir (root = testin tmpdir'i; `cmdApply --bmad` testinde `root` zaten var) ve dosyadaki `const { cmdApply } = require('./wisehub.js');` satırı `legacyResolved`'u da alacak şekilde güncellenir. Davranış/assert'ler değişmez.
 
 - [ ] **Step 4: Tüm testleri çalıştır — PASS bekleniyor**
 
@@ -756,7 +756,7 @@ Run: `npm test` → tüm testler PASS.
 - [ ] **Step 5: Commit**
 
 ```
-git add src/updates.js test/updates.test.js wise-skill-hub.js wise-skill-hub.test.js
+git add src/updates.js test/updates.test.js wisehub.js wisehub.test.js
 git commit -m "feat: check/apply config'e duyarlı — şirket kökünde skills CLI atlanır, generic updates"
 ```
 
@@ -767,7 +767,7 @@ git commit -m "feat: check/apply config'e duyarlı — şirket kökünde skills 
 **Files:**
 - Create: `src/git.js`
 - Create: `test/git.test.js`
-- Modify: `wise-skill-hub.js` (re-export; `main`'e `hub pull` case'i Task 8'de tam bağlanır, yardımcı burada hazır)
+- Modify: `wisehub.js` (re-export; `main`'e `hub pull` case'i Task 8'de tam bağlanır, yardımcı burada hazır)
 
 **Interfaces:**
 - Consumes: `resolveConfig`, `isLegacyHubRoot` (Task 2), `cmdSync` (Task 4).
@@ -784,7 +784,7 @@ git commit -m "feat: check/apply config'e duyarlı — şirket kökünde skills 
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { gitClone, gitPull, cmdHubPull, resolveConfig } = require('../wise-skill-hub.js');
+const { gitClone, gitPull, cmdHubPull, resolveConfig } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-git-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
@@ -837,7 +837,7 @@ test('cmdHubPull: hata → 1 ve sync çağrılmaz; başarı → sync; noSync →
 
 Run: `node --test test/git.test.js` → `gitClone is not a function` → FAIL.
 
-- [ ] **Step 3: `src/git.js` yaz, `wise-skill-hub.js`'ten re-export et**
+- [ ] **Step 3: `src/git.js` yaz, `wisehub.js`'ten re-export et**
 
 Interfaces'teki gibi. `gitImpl` çağrısı `spawnSync` ile; `spawnSync` `error` alanı varsa (git yoksa) `{ ok:false, status:null, stderr: String(error.message) }` döndür.
 
@@ -848,7 +848,7 @@ Run: `node --test test/git.test.js` → PASS (2 test).
 - [ ] **Step 5: Commit**
 
 ```
-git add src/git.js test/git.test.js wise-skill-hub.js
+git add src/git.js test/git.test.js wisehub.js
 git commit -m "feat: git modülü — clone/pull + hub pull komutu"
 ```
 
@@ -861,7 +861,7 @@ git commit -m "feat: git modülü — clone/pull + hub pull komutu"
 - Create: `src/init.js`
 - Create: `test/init.test.js`
 - Modify: `src/git.js` (`cmdHubPull` başarı/hata mesajları `messages.js` `hubPull.done`/`hubPull.failed` anahtarlarına bağlanır; `t(lang,...)` — dil `resolveConfig` sonucundan; mevcut `test/git.test.js` assert'leri metne bağlı olmadığı için yeşil kalır)
-- Modify: `wise-skill-hub.js` (re-export; `main` bağlantısı Task 8)
+- Modify: `wisehub.js` (re-export; `main` bağlantısı Task 8)
 
 **Interfaces:**
 - Consumes: `resolveConfig`, `legacyResolved`, `configPaths`, `expandHome`, `LEGACY_PROTECTED`, `LEGACY_UPDATES`, `isLegacyHubRoot` (Task 2), `BUILTIN_HARNESSES`, `resolveHarnesses`, `harnessAgents` (Task 3), `collectState`, `planSync`, `executePlan`, `cmdSync`, `scanDir` (Task 4), `gitClone` (Task 6).
@@ -901,7 +901,7 @@ const fs = require('fs'); const path = require('path'); const os = require('os')
 const {
   cmdInit, cmdHarnesses, cmdConfig, buildInitConfig, t, MESSAGES,
   resolveConfig, scanDir, planSync, cmdSync,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-init-')); }
 function mkSkill(dir, name, content) { const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }
@@ -1059,7 +1059,7 @@ test('cmdInit: hub.json defaultSetups ipucu + cmdHarnesses/cmdConfig çıktısı
 
 Run: `node --test test/init.test.js` → `cmdInit is not a function` → FAIL.
 
-- [ ] **Step 3: `src/messages.js` ve `src/init.js` yaz, `wise-skill-hub.js`'ten re-export et**
+- [ ] **Step 3: `src/messages.js` ve `src/init.js` yaz, `wisehub.js`'ten re-export et**
 
 Akış Interfaces'te. `cmdInit`'in default `promptImpl`'i `node:readline` ile stdin/stdout üzerinden `T('init.prompt')` sorusunu sorar (`yes` verilmediyse). `src/git.js`'in `cmdHubPull` mesajları da gerekiyorsa `messages.js` anahtarlarını kullanacak şekilde Task 8'de bağlanır (M1'de düz metin kabul).
 
@@ -1070,7 +1070,7 @@ Run: `node --test test/init.test.js` → PASS (10 test).
 - [ ] **Step 5: Commit**
 
 ```
-git add src/messages.js src/init.js test/init.test.js wise-skill-hub.js
+git add src/messages.js src/init.js test/init.test.js wisehub.js
 git commit -m "feat: init (URL klon/legacy-adopt/fresh-local), harnesses ve config komutları + tr/en mesajlar"
 ```
 
@@ -1079,7 +1079,7 @@ git commit -m "feat: init (URL klon/legacy-adopt/fresh-local), harnesses ve conf
 ### Task 8: CLI girişi, `main` bağlantısı, geriye uyumlu export'lar, README
 
 **Files:**
-- Modify: `wise-skill-hub.js` (tüm modülleri bağla, `main`/arg parser/HELP, export listesi)
+- Modify: `wisehub.js` (tüm modülleri bağla, `main`/arg parser/HELP, export listesi)
 - Create: `test/cli.test.js`
 - Modify: `README.md` (yeni komutlar, config, çoklu harness, onboarding, legacy notu)
 
@@ -1101,7 +1101,7 @@ git commit -m "feat: init (URL klon/legacy-adopt/fresh-local), harnesses ve conf
     - `help`/`-h`/`--help`/undefined → HELP.
     - `init` için `resolved` önceden çözülmez (cmdInit kendi yönetir); diğer komutlarda `resolveConfig()` `try/catch` ile: hata → `console.error(e.message)`, return 1.
   - `HELP` metni yeni komutları içerir: `init`, `harnesses`, `hub pull`, `config` (mevcutlar + not: setup/scan M2).
-  - Geriye uyumlu export'lar `wise-skill-hub.js`'ten aynen: `HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD` (P = legacy yollar `{hub: skillsDir, lockFile, bmadManifest, bmadV7Marker}`; AGENTS = legacy 3 ajan `{name, dir}`; PROTECTED = `new Set(LEGACY_PROTECTED)`; BMAD_UPDATE_CMD = `LEGACY_UPDATES.bmad.cmd`) + mevcut tüm fonksiyonlar + yeni export'lar (`expandHome, loadJsonFile, configPaths, mergeConfig, resolveConfig, legacyResolved, isLegacyHubRoot, legacyPaths, LEGACY_PROTECTED, LEGACY_UPDATES, BUILTIN_HARNESSES, resolveHarnesses, harnessAgents, isLinkTarget, checkUpdate, gitClone, gitPull, cmdHubPull, buildInitConfig, cmdInit, cmdHarnesses, cmdConfig, T? MESSAGES, t, parseCliArgs`).
+  - Geriye uyumlu export'lar `wisehub.js`'ten aynen: `HOME, P, AGENTS, PROTECTED, BMAD_UPDATE_CMD` (P = legacy yollar `{hub: skillsDir, lockFile, bmadManifest, bmadV7Marker}`; AGENTS = legacy 3 ajan `{name, dir}`; PROTECTED = `new Set(LEGACY_PROTECTED)`; BMAD_UPDATE_CMD = `LEGACY_UPDATES.bmad.cmd`) + mevcut tüm fonksiyonlar + yeni export'lar (`expandHome, loadJsonFile, configPaths, mergeConfig, resolveConfig, legacyResolved, isLegacyHubRoot, legacyPaths, LEGACY_PROTECTED, LEGACY_UPDATES, BUILTIN_HARNESSES, resolveHarnesses, harnessAgents, isLinkTarget, checkUpdate, gitClone, gitPull, cmdHubPull, buildInitConfig, cmdInit, cmdHarnesses, cmdConfig, T? MESSAGES, t, parseCliArgs`).
 
 - [ ] **Step 1: Başarısız testleri yaz — `test/cli.test.js`**
 
@@ -1111,9 +1111,9 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { spawnSync } = require('node:child_process');
-const { parseCliArgs, resolveConfig } = require('../wise-skill-hub.js');
+const { parseCliArgs, resolveConfig } = require('../wisehub.js');
 
-const BIN = path.join(__dirname, '..', 'wise-skill-hub.js');
+const BIN = path.join(__dirname, '..', 'wisehub.js');
 
 test('parseCliArgs: değer bayrakları, = formu, boolean ve rest', () => {
   assert.deepEqual(parseCliArgs(['--dir', 'My Hub', '--yes', 'pos']), { flags: { dir: 'My Hub', yes: true }, rest: ['pos'] });
@@ -1167,7 +1167,7 @@ Not: `os.homedir()` Windows'ta `USERPROFILE` öncelikli kullanır; test her iki 
 
 Run: `node --test test/cli.test.js` → `parseCliArgs is not a function` / help yeni komutları içermiyor → FAIL.
 
-- [ ] **Step 3: `wise-skill-hub.js`'i yeniden düzenle**
+- [ ] **Step 3: `wisehub.js`'i yeniden düzenle**
 
 Dosya yapısı:
 - Başlık + `'use strict'`, gerekli modül import'ları (`./src/transfer.js`, `./src/config.js`, `./src/harnesses.js`, `./src/sync.js`, `./src/updates.js`, `./src/git.js`, `./src/init.js`, `./src/messages.js`).
@@ -1177,16 +1177,16 @@ Dosya yapısı:
 - `if (require.main === module) main(process.argv.slice(2)).then(code => { process.exitCode = code ?? 0; });`
 - Eski gövdeler (artık `src/`'de olan tüm fonksiyonlar) dosyadan kaldırılır; dosya ~150 satırın altına iner.
 
-`README.md` güncellemesi (kısa bölümler): komut tablosuna `init`, `harnesses`, `hub pull`, `config`; "Config katmanları" (`~/.wise-skill-hub/config.json` + `<hubRoot>/hub.json`, legacy config'siz davranış); "Çoklu harness" (6 yerleşik + custom); "Şirket onboarding'i" (`npx wise-skill-hub init <hub-url>`, kişisel hub dokunulmaz); "Bilinen sınır (M1)" (setup/scan/web M2'de).
+`README.md` güncellemesi (kısa bölümler): komut tablosuna `init`, `harnesses`, `hub pull`, `config`; "Config katmanları" (`~/.wise-skill-hub/config.json` + `<hubRoot>/hub.json`, legacy config'siz davranış); "Çoklu harness" (6 yerleşik + custom); "Şirket onboarding'i" (`npx wisehub init <hub-url>`, kişisel hub dokunulmaz); "Bilinen sınır (M1)" (setup/scan/web M2'de).
 
 - [ ] **Step 4: Tüm testleri çalıştır — PASS bekleniyor**
 
-Run: `npm test` → tüm testler PASS (eski 34 + yeni testler). Ek duman: `node wise-skill-hub.js --help` çıktıyı gösterir; `git status` yalnız beklenen dosyaları içerir.
+Run: `npm test` → tüm testler PASS (eski 34 + yeni testler). Ek duman: `node wisehub.js --help` çıktıyı gösterir; `git status` yalnız beklenen dosyaları içerir.
 
 - [ ] **Step 5: Commit**
 
 ```
-git add wise-skill-hub.js test/cli.test.js README.md
+git add wisehub.js test/cli.test.js README.md
 git commit -m "feat: CLI girişi yeniden bağlandı — init/harnesses/hub pull/config + README"
 ```
 

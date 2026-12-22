@@ -8,7 +8,7 @@ const { spawnSync } = require('node:child_process');
 const {
   resolveConfig, readProjectProfile, validateProjectProfile,
   cmdProjectDetect, cmdProjectApply, cmdProjectReport, buildLock,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-proj-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -294,7 +294,7 @@ test('CLI project apply --install: preview yazmaz; --apply --install profil + se
     skills: ['alpha'], agents: ['reviewer'], mcp: ['pgbot'],
   });
   const env = { ...process.env, HOME: home, USERPROFILE: home };
-  const bin = path.join(__dirname, '..', 'wise-skill-hub.js');
+  const bin = path.join(__dirname, '..', 'wisehub.js');
   const run = (...args) => spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8', env, cwd: path.join(__dirname, '..') });
   const preview = run('project', 'apply', 'frontend', project, '--install', '--json');
   assert.equal(preview.status, 0, preview.stderr);

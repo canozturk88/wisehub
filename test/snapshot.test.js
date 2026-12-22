@@ -10,7 +10,7 @@ const {
   restoreSnapshot, isValidSnapshotId, cmdSnapshotCreate, cmdSnapshotList,
   cmdSnapshotShow, cmdSnapshotDiff, cmdSnapshotVerify, cmdSnapshotRestore,
   SNAPSHOT_VERSION,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-snap-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }

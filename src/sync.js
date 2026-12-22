@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — sync modülü: tarama, plan, uygulama, rapor, sync komutları.
+// wisehub — sync modülü: tarama, plan, uygulama, rapor, sync komutları.
 // Config'e duyarlı (resolveConfig / resolveHarnesses); legacy modda davranış korunur.
 const fs = require('fs');
 const path = require('path');
@@ -268,7 +268,7 @@ function cmdReport({ mdPath = null, resolved = resolveConfig(), log = console.lo
   }
   const summary = [`hub ${hubScan.size}`, ...agents.map(a => `${a.name} ${a.scan.size}`), `birleşik ${names.size}`].join(' · ');
   const headerCells = ['Skill', ...agents.map(a => labelById[a.name] || a.name), 'Hub'];
-  const lines = [`# wise-skill-hub report`, `_Üretim: ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC_`, '', `**Durum:** ${summary}`, '',
+  const lines = [`# wisehub report`, `_Üretim: ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC_`, '', `**Durum:** ${summary}`, '',
     `| ${headerCells.join(' | ')} |`, `|${headerCells.map(() => '---').join('|')}|`];
   for (const r of rows) {
     const cells = [r.name, ...agents.map(a => r.cells[a.name]), hubScan.has(r.name) ? '✓' : '—'];

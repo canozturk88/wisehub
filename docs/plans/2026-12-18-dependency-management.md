@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** `wise-skill-hub version` (CLI sürümü + `hub.json` `minCliVersion` uyumu) ve `wise-skill-hub deps <list|check|tree>` (opsiyonel `skills/<name>/deps.json` bağımlılık bildirimleri: şema doğrulama, eksik referans/döngü/PATH komutu/env adı kontrolü, geçişli ağaç) komutlarını eklemek.
+**Goal:** `wisehub version` (CLI sürümü + `hub.json` `minCliVersion` uyumu) ve `wisehub deps <list|check|tree>` (opsiyonel `skills/<name>/deps.json` bağımlılık bildirimleri: şema doğrulama, eksik referans/döngü/PATH komutu/env adı kontrolü, geçişli ağaç) komutlarını eklemek.
 
-**Architecture:** `src/deps.js` hub skill'lerindeki `deps.json` dosyalarını doğrular, hub envanteriyle karşılaştırır, döngüleri ve geçişli kapanışı hesaplar; `src/version.js` `package.json` sürümü ile `hub.json` `minCliVersion` değerini karşılaştırır. Komutlar `messages.js` tr/en kullanır; CLI `wise-skill-hub.js`'e `version` ve `deps` grubu olarak bağlanır; dokümanlar README/SKILL/report.
+**Architecture:** `src/deps.js` hub skill'lerindeki `deps.json` dosyalarını doğrular, hub envanteriyle karşılaştırır, döngüleri ve geçişli kapanışı hesaplar; `src/version.js` `package.json` sürümü ile `hub.json` `minCliVersion` değerini karşılaştırır. Komutlar `messages.js` tr/en kullanır; CLI `wisehub.js`'e `version` ve `deps` grubu olarak bağlanır; dokümanlar README/SKILL/report.
 
 **Tech Stack:** Node.js ≥ 18, CommonJS, sıfır npm bağımlılığı, `node:test` + `node:assert`, gömülü `fs`/`path` (`mcp-doctor.resolveExecutable`, `setups.isValidName` yeniden kullanılır).
 
@@ -41,7 +41,7 @@ Spec'in ima ettiği ama task'ların doğrudan kapsamadığı, kullanıcıyı en 
 - Create: `test/deps.test.js`
 - Create: `test/version.test.js`
 - Modify: `src/messages.js` (`version.*` + `deps.*` anahtarları en+tr)
-- Modify: `wise-skill-hub.js` (require + re-export; CLI wiring Task 2'de)
+- Modify: `wisehub.js` (require + re-export; CLI wiring Task 2'de)
 
 **Interfaces:**
 - Consumes: `resolveConfig`, `loadJsonFile` (config.js), `t` (messages.js), `resolveExecutable` (mcp-doctor.js — `resolveExecutable(command, { env, platform })`), `isValidName` (setups.js).
@@ -72,12 +72,12 @@ Spec'in ima ettiği ama task'ların doğrudan kapsamadığı, kullanıcıyı en 
 - Produces (`src/version.js`):
   - `parseSemver(v)` → `[major,minor,patch]` | `null` (yalnız `/^\d+\.\d+\.\d+$/`; baştaki sıfırlar kabul? `/^\d+\.\d+\.\d+$/` yeterli).
   - `compareSemver(a, b)` → `-1|0|1` | `null` (geçersizse null).
-  - `getVersionInfo({ resolved = resolveConfig() } = {})` → `{ name: 'wise-skill-hub', version, node: process.version, hub: { minCliVersion, compatible } }`:
-    - version/name `package.json`'dan (`path.join(__dirname, '..', 'package.json')`; okunamazsa `name: 'wise-skill-hub', version: '0.0.0'`).
+  - `getVersionInfo({ resolved = resolveConfig() } = {})` → `{ name: 'wisehub', version, node: process.version, hub: { minCliVersion, compatible } }`:
+    - version/name `package.json`'dan (`path.join(__dirname, '..', 'package.json')`; okunamazsa `name: 'wisehub', version: '0.0.0'`).
     - `hub.json` `loadJsonFile(resolved.paths.hubConfigFile)`; `minCliVersion` yok/null → `null, compatible:true`; varsa string ise aynen, değilse `JSON.stringify(raw)`; `compatible` = `typeof raw === 'string' && parseSemver(raw) && parseSemver(version) && compareSemver(version, raw) >= 0`.
   - `cmdVersion({ resolved = resolveConfig(), json = false, log = console.log } = {}) → number`: JSON tek `log(JSON.stringify(info, null, 2))`; insan `version.line` (`version`, `node`) + `minCliVersion` varsa: compatible → `version.hubCompatible` (`min`), string+geçerli semver ama uyumsuz → `version.hubIncompatible` (`min`, `version`), geçersiz → `version.hubInvalidRequirement` (`value`). Exit `compatible ? 0 : 1`.
-- `src/messages.js` en+tr anahtarlar: `version.line`, `version.hubCompatible`, `version.hubIncompatible`, `version.hubInvalidRequirement`, `deps.listEmpty`, `deps.listHeader`, `deps.listRow`, `deps.listInvalidRow`, `deps.header`, `deps.noIssues`, `deps.issueLine`, `deps.summary`, `deps.notFound`, `deps.treeHeader`, `deps.treeField`, `deps.treeMissing`, `deps.treeCycle`, `deps.treeInvalid`, `deps.field.skills`, `deps.field.agents`, `deps.field.mcp`, `deps.field.commands`, `deps.field.env`, `deps.msg.invalid`, `deps.msg.missing-skill`, `deps.msg.missing-agent`, `deps.msg.missing-mcp`, `deps.msg.command-not-found`, `deps.msg.env-missing`, `deps.msg.cycle`. Önerilen EN: `deps.field.skills`: `Skills`, `deps.field.agents`: `Agents`, `deps.field.mcp`: `MCP`, `deps.field.commands`: `Commands`, `deps.field.env`: `Env`; `deps.treeMissing`: `  ✗ missing {type}: {name} (required by {from})`; `deps.msg.cycle`: `Dependency cycle: {cycle}`; `version.line`: `wise-skill-hub {version} (Node {node})`.
-- `wise-skill-hub.js` Task 1'de: `require('./src/deps.js')` + `require('./src/version.js')` ve export'lar: `DEPS_FILE, DEPS_VERSION, validateDeps, collectDeps, checkDeps, depsTree, cmdDepsList, cmdDepsCheck, cmdDepsTree, parseSemver, compareSemver, getVersionInfo, cmdVersion` (mevcut export'lar korunur; CLI wiring/HELP/RESOLVED_COMMANDS YOK).
+- `src/messages.js` en+tr anahtarlar: `version.line`, `version.hubCompatible`, `version.hubIncompatible`, `version.hubInvalidRequirement`, `deps.listEmpty`, `deps.listHeader`, `deps.listRow`, `deps.listInvalidRow`, `deps.header`, `deps.noIssues`, `deps.issueLine`, `deps.summary`, `deps.notFound`, `deps.treeHeader`, `deps.treeField`, `deps.treeMissing`, `deps.treeCycle`, `deps.treeInvalid`, `deps.field.skills`, `deps.field.agents`, `deps.field.mcp`, `deps.field.commands`, `deps.field.env`, `deps.msg.invalid`, `deps.msg.missing-skill`, `deps.msg.missing-agent`, `deps.msg.missing-mcp`, `deps.msg.command-not-found`, `deps.msg.env-missing`, `deps.msg.cycle`. Önerilen EN: `deps.field.skills`: `Skills`, `deps.field.agents`: `Agents`, `deps.field.mcp`: `MCP`, `deps.field.commands`: `Commands`, `deps.field.env`: `Env`; `deps.treeMissing`: `  ✗ missing {type}: {name} (required by {from})`; `deps.msg.cycle`: `Dependency cycle: {cycle}`; `version.line`: `wisehub {version} (Node {node})`.
+- `wisehub.js` Task 1'de: `require('./src/deps.js')` + `require('./src/version.js')` ve export'lar: `DEPS_FILE, DEPS_VERSION, validateDeps, collectDeps, checkDeps, depsTree, cmdDepsList, cmdDepsCheck, cmdDepsTree, parseSemver, compareSemver, getVersionInfo, cmdVersion` (mevcut export'lar korunur; CLI wiring/HELP/RESOLVED_COMMANDS YOK).
 
 - [ ] **Step 1: Başarısız testleri yaz — `test/deps.test.js` ve `test/version.test.js`**
 
@@ -92,7 +92,7 @@ const os = require('os');
 const {
   resolveConfig, validateDeps, collectDeps, checkDeps, depsTree,
   cmdDepsList, cmdDepsCheck, cmdDepsTree, DEPS_VERSION,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-deps-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -286,7 +286,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { resolveConfig, parseSemver, compareSemver, getVersionInfo, cmdVersion } = require('../wise-skill-hub.js');
+const { resolveConfig, parseSemver, compareSemver, getVersionInfo, cmdVersion } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-ver-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -317,7 +317,7 @@ test('semver yardımcıları: parseSemver + compareSemver', () => {
 test('version: CLI sürümü + hub minCliVersion uyumluluğu, JSON/human, exit kodları', () => {
   const none = mkHub();
   const info0 = getVersionInfo({ resolved: none });
-  assert.equal(info0.name, 'wise-skill-hub');
+  assert.equal(info0.name, 'wisehub');
   assert.equal(info0.version, pkg.version);
   assert.equal(info0.node, process.version);
   assert.deepEqual(info0.hub, { minCliVersion: null, compatible: true });
@@ -358,14 +358,14 @@ test('version: CLI sürümü + hub minCliVersion uyumluluğu, JSON/human, exit k
 
 Run: `node --test test/deps.test.js test/version.test.js` → export'lar yok → FAIL.
 
-- [ ] **Step 3: `src/deps.js`, `src/version.js` yaz; `src/messages.js` ve `wise-skill-hub.js` güncelle**
+- [ ] **Step 3: `src/deps.js`, `src/version.js` yaz; `src/messages.js` ve `wisehub.js` güncelle**
 
 Interfaces'teki kurallara göre implement et. Dikkat:
 - `depsTree`'de `../evil` gibi isimler `isValidName` ile reddedilsin; hata kodu `DEPS_NOT_FOUND` (cmd `deps.notFound` basar).
 - `checkDeps`'te `commandExists` verilmezse `resolveExecutable(cmd, { env, platform })` kullan; env değeri hiçbir yerde mesaja/JSON'a yazılmasın.
 - `version.js` `package.json`'ı `path.join(__dirname, '..', 'package.json')` üzerinden okusun (repo ve paket içinde mevcut).
 - `messages.js` anahtarlarını hem `en` hem `tr` ekle (mevcut anahtar eşitliği testi vardır).
-- `wise-skill-hub.js`'e require + re-export ekle; main switch/HELP/RESOLVED_COMMANDS'e DOKUNMA (Task 2).
+- `wisehub.js`'e require + re-export ekle; main switch/HELP/RESOLVED_COMMANDS'e DOKUNMA (Task 2).
 
 - [ ] **Step 4: Tüm testleri çalıştır — PASS bekleniyor**
 
@@ -374,7 +374,7 @@ Run: `npm test` → mevcut testler + `test/deps.test.js` (4 test) + `test/versio
 - [ ] **Step 5: Commit**
 
 ```
-git add src/deps.js src/version.js src/messages.js wise-skill-hub.js test/deps.test.js test/version.test.js
+git add src/deps.js src/version.js src/messages.js wisehub.js test/deps.test.js test/version.test.js
 git commit -m "feat: dependency declarations + version check engine"
 ```
 
@@ -383,22 +383,22 @@ git commit -m "feat: dependency declarations + version check engine"
 ### Task 2: CLI (`version`, `deps`) + dokümanlar
 
 **Files:**
-- Modify: `wise-skill-hub.js` (`RESOLVED_COMMANDS`'a `version`, `deps`; main case'leri; HELP_EN/HELP_TR satırları; Task 1 export'ları doğrulanır)
+- Modify: `wisehub.js` (`RESOLVED_COMMANDS`'a `version`, `deps`; main case'leri; HELP_EN/HELP_TR satırları; Task 1 export'ları doğrulanır)
 - Modify: `test/cli.test.js` (yeni test)
-- Modify: `README.md`, `README.tr.md`, `skill/wise-skill-hub/SKILL.md`, `skill/wise-skill-hub/SKILL.tr.md`, `docs/report.md`, `docs/report.tr.md`
+- Modify: `README.md`, `README.tr.md`, `skill/wisehub/SKILL.md`, `skill/wisehub/SKILL.tr.md`, `docs/report.md`, `docs/report.tr.md`
 
 **Interfaces:**
 - Consumes: `cmdVersion` (version.js), `cmdDepsList/Check/Tree` (deps.js).
 - Produces:
-  - `wise-skill-hub.js`: `RESOLVED_COMMANDS.add('version')`, `RESOLVED_COMMANDS.add('deps')`; main:
+  - `wisehub.js`: `RESOLVED_COMMANDS.add('version')`, `RESOLVED_COMMANDS.add('deps')`; main:
     - `case 'version': return await versionMod.cmdVersion({ resolved, json: !!flags.json });`
-    - `case 'deps'`: `list` → `cmdDepsList({ resolved, json: !!flags.json })`; `check` → `cmdDepsCheck({ resolved, strict: !!flags.strict, json: !!flags.json })`; `tree` → `rest[1]` yoksa `usage('wise-skill-hub deps tree <skill> [--json]')` + 1, varsa `cmdDepsTree({ skill: rest[1], resolved, json: !!flags.json })`; diğer → `usage('wise-skill-hub deps <list|check|tree> ...')` + 1.
+    - `case 'deps'`: `list` → `cmdDepsList({ resolved, json: !!flags.json })`; `check` → `cmdDepsCheck({ resolved, strict: !!flags.strict, json: !!flags.json })`; `tree` → `rest[1]` yoksa `usage('wisehub deps tree <skill> [--json]')` + 1, varsa `cmdDepsTree({ skill: rest[1], resolved, json: !!flags.json })`; diğer → `usage('wisehub deps <list|check|tree> ...')` + 1.
   - HELP_EN satırları:
     ```
-      wise-skill-hub version [--json]        Print CLI version and check hub minCliVersion compatibility
-      wise-skill-hub deps list [--json]      List skill dependency declarations (deps.json)
-      wise-skill-hub deps check [--strict] [--json]  Check hub refs, cycles, PATH commands and env names (--strict fails on warnings)
-      wise-skill-hub deps tree <skill> [--json]  Show transitive dependencies for a skill
+      wisehub version [--json]        Print CLI version and check hub minCliVersion compatibility
+      wisehub deps list [--json]      List skill dependency declarations (deps.json)
+      wisehub deps check [--strict] [--json]  Check hub refs, cycles, PATH commands and env names (--strict fails on warnings)
+      wisehub deps tree <skill> [--json]  Show transitive dependencies for a skill
     ```
   - HELP_TR satırları (Türkçe karşılıkları; komut adları aynı).
   - Docs: README.md/README.tr.md highlights + komut tablosu satırları + dil satırına `version`, `deps` + "Dependencies and version (`deps`, `version`)" / "Bağımlılıklar ve sürüm (`deps`, `version`)" bölümü (`deps.json` örneği/alan tablosu, `deps list/check/tree`, `--strict`/exit kodları, JSON sözleşmeleri, env değerlerinin asla yazdırılmadığı, `hub.json` `minCliVersion` + `version` davranışı); SKILL.md/SKILL.tr.md tablo satırları + kural 14 (deps check/tree salt-okunur; env değeri asla yazdırılmaz/kurulmaz; `version` uyumsuzsa exit 1; otomatik kurulum yok); report.md/report.tr.md bölüm + `deps.js`/`version.js` mimari satırları + kalite katmanı + test sayısı güncel + bilinen sınırlar (opt-in deps.json, semver aralığı yok, otomatik kurulum yok).
@@ -423,7 +423,7 @@ test('CLI version + deps: version --json, deps list/check/tree, --strict, exit k
   const ver = run('version', '--json');
   assert.equal(ver.status, 0, ver.stderr);
   const vinfo = JSON.parse(ver.stdout);
-  assert.equal(vinfo.name, 'wise-skill-hub');
+  assert.equal(vinfo.name, 'wisehub');
   assert.equal(vinfo.hub.compatible, true);
   assert.equal(vinfo.hub.minCliVersion, '0.0.1');
 
@@ -464,18 +464,18 @@ test('CLI version + deps: version --json, deps list/check/tree, --strict, exit k
 
 Run: `node --test test/cli.test.js` → `version`/`deps` bilinmeyen komut → FAIL.
 
-- [ ] **Step 3: `wise-skill-hub.js`, README*, SKILL*, report* güncelle**
+- [ ] **Step 3: `wisehub.js`, README*, SKILL*, report* güncelle**
 
 Interfaces'teki gibi. Report test sayısını `npm test` sonucundaki güncel sayıyla yaz. `SKILL.md`/`SKILL.tr.md` yalnız repo dosyası olarak güncellenir (gerçek HOME'a kopyalama yok).
 
 - [ ] **Step 4: Tüm testleri çalıştır — PASS bekleniyor**
 
-Run: `npm test` → tüm testler PASS; `node wise-skill-hub.js --help` `version` ve `deps` satırlarını gösterir.
+Run: `npm test` → tüm testler PASS; `node wisehub.js --help` `version` ve `deps` satırlarını gösterir.
 
 - [ ] **Step 5: Commit**
 
 ```
-git add wise-skill-hub.js test/cli.test.js README.md README.tr.md skill/wise-skill-hub/SKILL.md skill/wise-skill-hub/SKILL.tr.md docs/report.md docs/report.tr.md
+git add wisehub.js test/cli.test.js README.md README.tr.md skill/wisehub/SKILL.md skill/wisehub/SKILL.tr.md docs/report.md docs/report.tr.md
 git commit -m "feat: version + deps CLI + docs"
 ```
 

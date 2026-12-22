@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — registry gönderimleri: setup/profile doğrulama, statik güvenlik taraması, güvenli hub yazımı.
+// wisehub — registry gönderimleri: setup/profile doğrulama, statik güvenlik taraması, güvenli hub yazımı.
 // Sıfır bağımlılık, Node >= 22. Bulgular yalnız kod/önem/alan içerir; ham değerler asla raporlanmaz.
 const fs = require('fs');
 const path = require('path');

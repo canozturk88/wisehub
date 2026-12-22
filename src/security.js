@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — statik güvenlik taraması: hub içeriğinde risk desenleri + MCP literal secret kontrolü.
+// wisehub — statik güvenlik taraması: hub içeriğinde risk desenleri + MCP literal secret kontrolü.
 // Salt-okunur, çevrimdışı, sıfır bağımlılık. Hiçbir dosya yazılmaz; eşleşen secret değerleri çıktıya yazılmaz.
 
 const fs = require('fs');

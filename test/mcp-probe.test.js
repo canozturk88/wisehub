@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const http = require('node:http');
-const { probeMcpServer } = require('../wise-skill-hub.js');
+const { probeMcpServer } = require('../wisehub.js');
 
 const FAKE_STDIO = `const readline = require('readline');
 const rl = readline.createInterface({ input: process.stdin });

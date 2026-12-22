@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — ansiklopedi kataloğu: metadata + güven rozetleri + arama/filtre.
+// wisehub — ansiklopedi kataloğu: metadata + güven rozetleri + arama/filtre.
 // Sıfır bağımlılık, Node >= 22. Salt-okunur; mevcut doctor/security/eval/deps/lock çıktılarını özetler.
 const {
   CATALOG_META_FILE,

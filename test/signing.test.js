@@ -10,7 +10,7 @@ const {
   loadTrustedKeys, saveTrustedKeys, signHubArtifacts, verifyHubSignatures, readSignaturesFile,
   validateEnvelope, cmdRegistryKeygen, cmdRegistrySign, cmdRegistryVerifySignature,
   cmdRegistryTrustKey, createSnapshot, cmdHubPull,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-sign-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }

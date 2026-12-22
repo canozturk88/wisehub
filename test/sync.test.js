@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { scanDir, planSync, executePlan, collectState, cmdSync, isLinkTarget, resolveConfig, legacyResolved } = require('../wise-skill-hub.js');
+const { scanDir, planSync, executePlan, collectState, cmdSync, isLinkTarget, resolveConfig, legacyResolved } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-sync-')); }
 function mkSkill(dir, name, content) { const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }
@@ -97,7 +97,7 @@ test('cmdReport: kolonlar etkin harness\'lardan gelir (label başlık, id hücre
   fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: company } }));
   const r = resolveConfig({ homeDir: home });
   const out = [];
-  require('../wise-skill-hub.js').cmdReport({ resolved: r, log: (...a) => out.push(a.join(' ')) });
+  require('../wisehub.js').cmdReport({ resolved: r, log: (...a) => out.push(a.join(' ')) });
   const text = out.join('\n');
   assert.ok(text.includes('| Skill | Claude | Cursor | Hub |'), text);
   assert.ok(text.includes('| k1 |'));

@@ -8,10 +8,10 @@ const { spawnSync } = require('node:child_process');
 const {
   resolveConfig, mergeConfig, statsEnabled, recordUse, recordInstall, readStats, aggregateStats,
   cmdRegistryStats, cmdSetupInstall,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 const ROOT = path.join(__dirname, '..');
-const BIN = path.join(ROOT, 'wise-skill-hub.js');
+const BIN = path.join(ROOT, 'wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-stats-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }

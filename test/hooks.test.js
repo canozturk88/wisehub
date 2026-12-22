@@ -7,9 +7,9 @@ const {
   resolveConfig, validateHookDefinition, collectHookDefinitions, buildHooksPlan, applyHooksPlan,
   cmdHooksList, cmdHooksStatus, cmdHooksInstall, cmdHooksRemove, HOOK_EVENTS, MANAGED_HARNESS_IDS,
   runDoctor,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
-const BIN = path.join(__dirname, '..', 'wise-skill-hub.js');
+const BIN = path.join(__dirname, '..', 'wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-hooks-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -389,7 +389,7 @@ test('CLI hooks: list/status/install preview+apply/remove --json ve help', () =>
   const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env, cwd: path.join(__dirname, '..') });
   const help = run('--help');
   assert.equal(help.status, 0);
-  assert.ok(help.stdout.includes('wise-skill-hub hooks list'));
+  assert.ok(help.stdout.includes('wisehub hooks list'));
   const listed = run('hooks', 'list', '--json');
   assert.equal(listed.status, 0, listed.stderr);
   assert.equal(JSON.parse(listed.stdout).hooks[0].name, 'guard');

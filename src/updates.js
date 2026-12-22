@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — updates modülü: upstream check, checkUpdate, cmdCheck, cmdApply.
+// wisehub — updates modülü: upstream check, checkUpdate, cmdCheck, cmdApply.
 // Config'e duyarlı (resolveConfig / resolved); legacy modda davranış korunur.
 const fs = require('fs');
 const path = require('path');
@@ -99,7 +99,7 @@ function checkUpdate(id, def, { homeDir = os.homedir(), runImpl } = {}) {
 async function cmdCheck({ resolved = resolveConfig(), fetchImpl = fetch, runImpl, log = console.log } = {}) {
   const lock = readLock(resolved.paths.lockFile);
   const hubScan = scanDir(resolved.paths.skillsDir);
-  log('=== wise-skill-hub check (salt-rapor) ===\n');
+  log('=== wisehub check (salt-rapor) ===\n');
   const lockSkills = lock && lock.skills && typeof lock.skills === 'object' && !Array.isArray(lock.skills) ? lock.skills : {};
   const updatable = Object.fromEntries(
     Object.entries(lockSkills).filter(([, e]) => e && typeof e === 'object' && !Array.isArray(e) && e.sourceType !== 'setup')
@@ -121,12 +121,12 @@ async function cmdCheck({ resolved = resolveConfig(), fetchImpl = fetch, runImpl
     updateResults.push(u);
     log(`\n${u.id}: yerel ${u.local || 'bilinmiyor'}${u.lastUpdated ? ` (${u.lastUpdated.slice(0, 10)})` : ''} · npm latest ${u.latest || (u.npmError ? `? (${u.npmError})` : '?')}${u.outdated ? ' ⬆ GÜNCELLEME VAR' : ''}`);
   }
-  if (outdated.length) log(`\nUygulamak için: wise-skill-hub apply ${outdated.map(r => r.name).join(' ')}`);
+  if (outdated.length) log(`\nUygulamak için: wisehub apply ${outdated.map(r => r.name).join(' ')}`);
   for (const u of updateResults) {
     if (!u.outdated) continue;
     const def = updates[u.id];
     if (def && typeof def.cmd === 'string' && def.cmd.trim()) {
-      log(`\n${u.id} güncellemesi için: wise-skill-hub apply --update ${u.id}`);
+      log(`\n${u.id} güncellemesi için: wisehub apply --update ${u.id}`);
     }
   }
   return 0;
@@ -150,7 +150,7 @@ async function cmdApply(names, flags, deps = {}) {
   const backupDir = deps.backupDir !== undefined
     ? deps.backupDir
     : (resolved.paths.backupDir || defaultBackupDir(resolved.paths.home));
-  console.log('=== wise-skill-hub apply ===');
+  console.log('=== wisehub apply ===');
   // 1) Hub yedeği (güncellenecek skill'ler; isimsiz apply = full update → TÜM hub yedeklenir)
   if (backupDir) {
     const st0 = collect();

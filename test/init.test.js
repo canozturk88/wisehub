@@ -5,7 +5,7 @@ const fs = require('fs'); const path = require('path'); const os = require('os')
 const {
   cmdInit, cmdHarnesses, cmdConfig, buildInitConfig, buildHarnessOverrides, t, MESSAGES,
   resolveConfig, scanDir, planSync, cmdSync,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-init-')); }
 function mkSkill(dir, name, content) { const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }

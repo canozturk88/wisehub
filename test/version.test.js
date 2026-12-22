@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { resolveConfig, parseSemver, compareSemver, getVersionInfo, cmdVersion } = require('../wise-skill-hub.js');
+const { resolveConfig, parseSemver, compareSemver, getVersionInfo, cmdVersion } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-ver-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -36,7 +36,7 @@ test('semver yardımcıları: parseSemver + compareSemver', () => {
 test('version: CLI sürümü + hub minCliVersion uyumluluğu, JSON/human, exit kodları', () => {
   const none = mkHub();
   const info0 = getVersionInfo({ resolved: none });
-  assert.equal(info0.name, 'wise-skill-hub');
+  assert.equal(info0.name, 'wisehub');
   assert.equal(info0.version, pkg.version);
   assert.equal(info0.node, process.version);
   assert.deepEqual(info0.hub, { minCliVersion: null, compatible: true });
@@ -70,4 +70,19 @@ test('version: CLI sürümü + hub minCliVersion uyumluluğu, JSON/human, exit k
   const human3 = [];
   assert.equal(cmdVersion({ resolved: invalid, log: (...a) => human3.push(a.join(' ')) }), 1);
   assert.ok(human3.join('\n').includes('v1'));
+});
+
+test('package: wisehub CLI adı, wsh + legacy alias binleri ve korunan legacy durum dizinleri', () => {
+  assert.equal(pkg.name, 'wisehub');
+  assert.equal(pkg.main, 'wisehub.js');
+  assert.deepEqual(pkg.bin, {
+    wisehub: './wisehub.js',
+    wsh: './wisehub.js',
+    'wise-skill-hub': './wisehub.js',
+  });
+  assert.ok(pkg.files.includes('wisehub.js'));
+  assert.ok(!pkg.files.includes('wise-skill-hub.js'));
+  const mainSource = fs.readFileSync(path.join(__dirname, '..', 'wisehub.js'), 'utf8');
+  assert.ok(mainSource.includes('aliases: wsh'));
+  assert.ok(mainSource.includes('legacy wise-skill-hub'));
 });

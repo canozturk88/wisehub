@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { EventEmitter } = require('node:events');
 const http = require('node:http');
-const { createCatalogServer, cmdServe, parsePort, resolveConfig } = require('../wise-skill-hub.js');
+const { createCatalogServer, cmdServe, parsePort, resolveConfig } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-serve-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }

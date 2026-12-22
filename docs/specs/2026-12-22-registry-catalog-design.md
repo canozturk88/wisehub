@@ -42,7 +42,7 @@ Hub deposunu şirket içi bir "AI geliştirme ortamı ansiklopedisi" olarak gezi
 {
   "schemaVersion": 1,
   "generatedAt": "...",
-  "generator": { "name": "wise-skill-hub", "version": "1.8.0" },
+  "generator": { "name": "wisehub", "version": "1.8.0" },
   "counts": { "skills": 1, "agents": 1, "mcp": 1, "setups": 1, "profiles": 1 },
   "items": { "skills": [], "agents": [], "mcp": [], "setups": [], "profiles": [] },
   "catalog": {
@@ -103,6 +103,6 @@ Hub deposunu şirket içi bir "AI geliştirme ortamı ansiklopedisi" olarak gezi
 
 ## Modüller ve testler
 
-`src/catalog-meta.js` (doğrulama/yükleme), `src/catalog.js` (zenginleştirme + arama), `src/audit.js` (günlük), `src/registry.js` (belge/API/dashboard/komutlar), `src/config.js` (`catalogFile`, `auditLogFile`), `src/snapshot.js` (`catalog.json`), `src/messages.js` (tr/en anahtar eşliği), `wise-skill-hub.js` (CLI/export/help).
+`src/catalog-meta.js` (doğrulama/yükleme), `src/catalog.js` (zenginleştirme + arama), `src/audit.js` (günlük), `src/registry.js` (belge/API/dashboard/komutlar), `src/config.js` (`catalogFile`, `auditLogFile`), `src/snapshot.js` (`catalog.json`), `src/messages.js` (tr/en anahtar eşliği), `wisehub.js` (CLI/export/help).
 
 Testler: `test/catalog.test.js` (metadata doğrulama/symlink/boyut/secret, rozetler, durum, arama filtreleri, snapshot kapsamı, audit birim/symlink), `test/registry.test.js` (search/items/audit API, dashboard escaping/filtreler, publish audit token/body sızıntısı, read-only yazmama), `test/safety.test.js` (`registry audit` salt-okunur + symlink `catalog.json` canary), `test/cli.test.js` (`registry audit`, help).

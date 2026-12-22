@@ -68,7 +68,7 @@ Ansiklopedi katmanına güven ve yaşam döngüsü görünürlüğü eklemek: ö
   - agents/mcp/setups/profiles: ilgili dizindeki gerçek `.md`/`.json` dosyaları; dosya baytlarının sha256'sı.
   - `metadata`: `catalog.json` yoksa `{present:false, sha256:null}`; düzenli dosyaysa bayt hash'i; symlink/özel dosyaysa `{present:true, sha256:null}`.
   - Tüm listeler isim sıralı, alan sırası sabit → `sha256(JSON.stringify(summary))` deterministik.
-- İmzalanan yük: `Buffer.from("wise-skill-hub-signature-v1\n" + name + "\n" + sha256 + "\n", "utf8")`; `name ∈ {"catalog-summary","hub.lock.json"}`; Ed25519 `crypto.sign(null, payload, privateKey)` → base64.
+- İmzalanan yük: `Buffer.from("wisehub-signature-v1\n" + name + "\n" + sha256 + "\n", "utf8")`; `name ∈ {"catalog-summary","hub.lock.json"}`; Ed25519 `crypto.sign(null, payload, privateKey)` → base64.
 - `registry sign [--apply] [--json]`: yerel özel anahtar yoksa `key-missing`; `hub.lock.json` symlink/düzenli değilse `lock-unsafe`; varsa ham baytların sha256'sı imzalanır, yoksa yalnız `catalog-summary` imzalanır.
 - Envelope `<hubRoot>/hub.signatures.json`:
   ```json
@@ -110,6 +110,6 @@ Ansiklopedi katmanına güven ve yaşam döngüsü görünürlüğü eklemek: ö
 
 ## 4. Modüller, testler, dokümanlar
 
-- Modüller: `src/history.js`, `src/signing.js`, `src/stats.js`; `src/config.js` (`stats`, `signaturesFile`, `signingKeyFile`, `signingPublicKeyFile`, `trustedKeysFile`, `statsFile`); `src/snapshot.js` (`hub.signatures.json`, `loadManifest` export); `src/git.js` (`--verify-signature`/`--key` + lazy signing require); `src/setup-install.js`/`src/project.js` (install stats); `src/messages.js` (tr/en eşliği); `wise-skill-hub.js` (CLI rotaları/help/`main` stats sarmalayıcısı/export).
+- Modüller: `src/history.js`, `src/signing.js`, `src/stats.js`; `src/config.js` (`stats`, `signaturesFile`, `signingKeyFile`, `signingPublicKeyFile`, `trustedKeysFile`, `statsFile`); `src/snapshot.js` (`hub.signatures.json`, `loadManifest` export); `src/git.js` (`--verify-signature`/`--key` + lazy signing require); `src/setup-install.js`/`src/project.js` (install stats); `src/messages.js` (tr/en eşliği); `wisehub.js` (CLI rotaları/help/`main` stats sarmalayıcısı/export).
 - Testler: `test/history.test.js`, `test/signing.test.js`, `test/stats.test.js`, `test/cli.test.js` (CLI rotaları/help/TR help), `test/safety.test.js` (salt-okunur komut değişmezliği: history/stats/verify-signature).
 - Dokümanlar: README/README.tr, SKILL/SKILL.tr, report/report.tr, CHANGELOG, bu spec, `docs/templates/hub-pr-ci.yml` sürüm pini.

@@ -14,7 +14,7 @@ Hub kataloğunu makine-okunur tek bir belge olarak sunmak (`registry index`) ve 
 {
   "schemaVersion": 1,
   "generatedAt": "2026-12-18T17:30:00.000Z",
-  "generator": { "name": "wise-skill-hub", "version": "1.0.0" },
+  "generator": { "name": "wisehub", "version": "1.0.0" },
   "counts": { "skills": 1, "agents": 1, "mcp": 1, "setups": 1, "profiles": 1 },
   "items": {
     "skills": [{ "name": "alpha", "description": "Alpha skill" }],
@@ -35,7 +35,7 @@ Hub kataloğunu makine-okunur tek bir belge olarak sunmak (`registry index`) ve 
 - `registry index [--json]` → `--json` tam belge; insan çıktısı `registry.header` (sayımlar) + `registry.generated`. Exit 0; boş hub sayımları 0 ile çalışır.
 - `registry serve [--port <port>]` (varsayılan 4180; yalnız `127.0.0.1`): `createRegistryServer({ resolved, now })` HTTP sunucusu:
   - `GET /`, `GET /index.html` → `renderSiteHtml(collectCatalogData(...))` (statik katalog portalı, `text/html; charset=utf-8`);
-  - `GET /api/v1/health` → `{ ok: true, name: "wise-skill-hub", version }`;
+  - `GET /api/v1/health` → `{ ok: true, name: "wisehub", version }`;
   - `GET /api/v1/catalog` → registry belgesi (istek başına yeniden üretilir → canlı içerik);
   - `GET /api/v1/items/<type>/<name>` → `{ type, name, item }`; `type` ∈ `skills|agents|mcp|setups|profiles`, `name` `isValidName`; bulunamazsa `404 { error: "not-found" }`;
   - diğer yollar `404 { error: "not-found" }`; yalnız `GET`/`HEAD` (`405` + `Allow: GET, HEAD`); yanıtlarda `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`; `HEAD` gövdesiz; iç hata `500 { error: "internal-error" }` (detay sızmaz);
@@ -45,4 +45,4 @@ Hub kataloğunu makine-okunur tek bir belge olarak sunmak (`registry index`) ve 
 
 ## Modüller
 
-`src/registry.js` (+ `messages.js` `registry.*`, `wise-skill-hub.js` CLI/export, `test/registry.test.js`, `test/cli.test.js`). `site.js`, `profiles.js`, `version.js`, `serve.js` yeniden kullanılır. Dokümanlar: README/README.tr, SKILL.md/SKILL.tr.md, docs/report*.
+`src/registry.js` (+ `messages.js` `registry.*`, `wisehub.js` CLI/export, `test/registry.test.js`, `test/cli.test.js`). `site.js`, `profiles.js`, `version.js`, `serve.js` yeniden kullanılır. Dokümanlar: README/README.tr, SKILL.md/SKILL.tr.md, docs/report*.

@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — MCP doctor statik motoru + mcp list/doctor komutları.
+// wisehub — MCP doctor statik motoru + mcp list/doctor komutları.
 // Statik varsayılan: ağa çıkmaz, süreç başlatmaz. Sıfır bağımlılık, Node >= 22.
 const fs = require('fs');
 const path = require('path');

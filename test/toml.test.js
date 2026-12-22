@@ -5,7 +5,7 @@ const fs = require('fs'); const path = require('path'); const os = require('os')
 const {
   formatTomlString, formatTomlKey, formatTomlTablePath, serializeTomlValue,
   toTomlMcpServer, parseTomlMcpServers, mergeTomlMcpServer, readTomlMcpConfig,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 test('TOML yazım: string/key/table/value kaçışları ve tipler', () => {
   assert.equal(formatTomlString('a"b\\c\nd\te\u0001'), '"a\\"b\\\\c\\nd\\te\\u0001"');

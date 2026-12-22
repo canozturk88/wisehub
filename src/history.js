@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — katalog öğesi geçmişi: Git commit/tag geçmişi + hub.lock.json + snapshot manifestleri.
+// wisehub — katalog öğesi geçmişi: Git commit/tag geçmişi + hub.lock.json + snapshot manifestleri.
 // Salt-okunur, çevrimdışı (yalnız yerel git çağrısı). Kırıcı değişiklik uyarıları sezgisel işaretlerdir.
 const fs = require('fs');
 const path = require('path');

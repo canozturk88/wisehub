@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — statik skill değerlendirme rubriği (çevrimdışı, deterministik, LLM'siz).
+// wisehub — statik skill değerlendirme rubriği (çevrimdışı, deterministik, LLM'siz).
 // Sıfır bağımlılık, Node >= 22. Salt-okunur; güvenlik bulguları security.js'ten yeniden kullanılır.
 const fs = require('fs');
 const path = require('path');

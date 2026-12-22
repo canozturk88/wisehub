@@ -1,15 +1,15 @@
 {
-  "name": "wise-skill-hub",
-  "version": "1.11.0",
-  "description": "Hub-based skill/agent/MCP setup sync, catalog and update checker for coding agent harnesses (Claude Code, opencode, pi, Codex, Cursor, Copilot)",
+  "name": "wisehub",
+  "version": "1.12.0",
+  "description": "wisehub — Hub-based skill/agent/MCP setup sync, catalog and update checker for coding agent harnesses (Claude Code, opencode, pi, Codex, Cursor, Copilot)",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/canozturk88/wise-skill-hub.git"
+    "url": "git+https://github.com/canozturk88/wisehub.git"
   },
-  "homepage": "https://github.com/canozturk88/wise-skill-hub#readme",
+  "homepage": "https://github.com/canozturk88/wisehub#readme",
   "bugs": {
-    "url": "https://github.com/canozturk88/wise-skill-hub/issues"
+    "url": "https://github.com/canozturk88/wisehub/issues"
   },
   "keywords": [
     "skills",
@@ -23,12 +23,14 @@
     "cli"
   ],
   "type": "commonjs",
-  "main": "wise-skill-hub.js",
+  "main": "wisehub.js",
   "bin": {
-    "wise-skill-hub": "./wise-skill-hub.js"
+    "wisehub": "./wisehub.js",
+    "wsh": "./wisehub.js",
+    "wise-skill-hub": "./wisehub.js"
   },
   "files": [
-    "wise-skill-hub.js",
+    "wisehub.js",
     "src/",
     "skill/",
     "README.md",

@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — hub hook definitions (hooks/*.json) and managed hook installation.
+// wisehub — hub hook definitions (hooks/*.json) and managed hook installation.
 // Zero dependencies, Node >= 22. Preview by default; symlink targets are never written.
 const fs = require('fs');
 const path = require('path');

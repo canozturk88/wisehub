@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — registry kimlik doğrulama/yetkilendirme: trusted-proxy SSO başlıkları, opsiyonel JWKS/JWT,
+// wisehub — registry kimlik doğrulama/yetkilendirme: trusted-proxy SSO başlıkları, opsiyonel JWKS/JWT,
 // grup→rol eşlemesi ve IP/CIDR güven kontrolü. Sıfır bağımlılık, Node >= 22. Token/başlık değerleri asla loglanmaz.
 const fs = require('fs');
 const crypto = require('crypto');

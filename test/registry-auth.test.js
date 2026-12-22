@@ -12,7 +12,7 @@ const {
   ipInCidr, isTrustedProxyAddress, isLoopbackAddress, validateRolesConfig, loadRolesFile,
   resolveRole, roleCapabilities, hasCapability, validateJwks, loadJwksFile, verifyJwt,
   authenticateRequest, DEFAULT_ROLES, DEFAULT_TRUSTED_PROXIES,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-auth-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -365,7 +365,7 @@ test('JWKS/JWT modu: RS256 doğrulama, claim kontrolleri, hatalar ve dosya güve
   const now = new Date('2026-12-22T10:00:00.000Z');
   const nowSec = Math.floor(now.getTime() / 1000);
   const basePayload = {
-    iss: 'https://issuer.example.test', aud: 'wise-skill-hub',
+    iss: 'https://issuer.example.test', aud: 'wisehub',
     exp: nowSec + 300, nbf: nowSec - 10, sub: 'jwt-user',
     email: 'jwt-reviewer@example.test', groups: ['reviewers'],
   };
@@ -511,7 +511,7 @@ test('cmdRegistryServe auth seçenekleri: doğrulama, dosya yükleme ve bind ile
     rolesFile,
     jwksFile,
     jwtIssuer: 'https://issuer.example.test',
-    jwtAudience: 'wise-skill-hub',
+    jwtAudience: 'wisehub',
     rateLimit: '60',
     serverFactory: (opts) => { seenOpts = opts; fake = new FakeServer(); return fake; },
     log: (...a) => logs.push(a.join(' ')),
@@ -523,7 +523,7 @@ test('cmdRegistryServe auth seçenekleri: doğrulama, dosya yükleme ve bind ile
   assert.equal(seenOpts.roles.groups.reviewers, 'reviewer');
   assert.equal(seenOpts.jwks.keys[0].kid, 'rsa1');
   assert.equal(seenOpts.jwtIssuer, 'https://issuer.example.test');
-  assert.equal(seenOpts.jwtAudience, 'wise-skill-hub');
+  assert.equal(seenOpts.jwtAudience, 'wisehub');
   assert.equal(seenOpts.rateLimit, 60);
   assert.deepEqual(fake.listenArgs, [0, '127.0.0.1']);
   assert.ok(logs.join('\n').includes('127.0.0.1:4997'));

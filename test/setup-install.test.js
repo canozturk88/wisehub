@@ -6,7 +6,7 @@ const { spawnSync } = require('node:child_process');
 const {
   buildInstallPlan, applyInstallPlan, loadSetupPlan, cmdSetupShow, cmdSetupInstall,
   resolveConfig, resolveHarnesses, scanDir, parseTomlMcpServers, buildLock, computeOutdated,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-install-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
@@ -671,7 +671,7 @@ test('CLI setup install --locked: lock yokken exit 1 yazmaz; eşleşen lock ile 
   const home = makeHome();
   const r = hubFixture(home);
   const env = { ...process.env, HOME: home, USERPROFILE: home, DATABASE_URL: 'postgres://x' };
-  const bin = path.join(__dirname, '..', 'wise-skill-hub.js');
+  const bin = path.join(__dirname, '..', 'wisehub.js');
   const run = (...args) => spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8', env, cwd: path.join(__dirname, '..') });
   const blocked = run('setup', 'install', 'postgres', '--locked');
   assert.equal(blocked.status, 1, blocked.stderr);

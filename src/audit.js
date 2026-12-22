@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — yerel registry denetim günlüğü (JSONL).
+// wisehub — yerel registry denetim günlüğü (JSONL).
 // Sıfır bağımlılık, Node >= 22. Token/Authorization/gövde/IP gibi veriler asla yazılmaz.
 // Yalnız secure: symlink/regular olmayan hedefe yazmaz; boyut sınırını aşınca ekleme yapmaz.
 const fs = require('fs');

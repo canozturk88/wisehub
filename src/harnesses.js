@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — harness adapter tablosu: 6 yerleşik + config'ten custom harness.
+// wisehub — harness adapter tablosu: 6 yerleşik + config'ten custom harness.
 // Sıfır bağımlılık, Node >= 22. Sadece okur; dosya yazmaz.
 
 const fs = require('fs');

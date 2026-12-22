@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — registry CI kapısı: catalog metadata + doctor + security + eval + deps + lock.
+// wisehub — registry CI kapısı: catalog metadata + doctor + security + eval + deps + lock.
 // Salt-okunur, çevrimdışı; CI'da 0/1 çıkış kodu üretir. Bulgu mesajları/secret değerleri yazdırılmaz.
 const { resolveConfig } = require('./config.js');
 const { loadCatalogMetadata } = require('./catalog-meta.js');

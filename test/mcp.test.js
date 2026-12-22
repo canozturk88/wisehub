@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const {
   stripMcpDef, expandMcpEnv, mergeMcpServer, readMcpConfig, SERVER_FIELDS,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 test('stripMcpDef: yalnız server alanları; metadata atılır; geçersiz EINVALID', () => {
   const { server } = stripMcpDef({

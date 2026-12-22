@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Sıfır npm bağımlılığı; yalnız Node gömülü modülleri (`fs`, `path`, `os`, `crypto`, `child_process`, `node:test`, `node:readline`). CommonJS (`require`). Node ≥ 18; Windows + macOS + Linux; yollar `path.join` / `expandHome` ile.
-- M1 modülleri ve export'ları korunur: `src/{config,harnesses,sync,updates,transfer,git,init,messages}.js` + `wise-skill-hub.js` (tüm yeni fonksiyonlar her task'ta `wise-skill-hub.js`'ten re-export edilir).
+- M1 modülleri ve export'ları korunur: `src/{config,harnesses,sync,updates,transfer,git,init,messages}.js` + `wisehub.js` (tüm yeni fonksiyonlar her task'ta `wisehub.js`'ten re-export edilir).
 - **Onaysız mutation yok:** `setup install` varsayılanı yalnız önizlemedir; yazma yalnız `--apply` ile. `setup publish` kullanıcının açık komutudur (dosyayı hub'a kopyalar, farklıysa yedeğini alır). `init` onayı (`--yes` veya prompt) defaultSetups kurulumunu da kapsar.
 - **Ağ kuralı:** yalnız `setup list --refresh` git clone/pull yapar; `setup list/show/install/publish`, `scan` ağa çıkmaz. Önbellekte olmayan kaynak → uyarı satırı + devam (çökmez).
 - **Gizlilik:** `scan` `.env*` dosyalarını okumaz; yalnız dosya adı/manifest sinyalleri.
@@ -48,7 +48,7 @@ Spec'in ima ettiği ama task'ların doğrudan kapsamadığı, kullanıcıyı en 
 - Create: `src/setups.js`
 - Create: `test/setups.test.js`
 - Modify: `src/messages.js` (yeni `setup.*` anahtarları en + tr)
-- Modify: `wise-skill-hub.js` (yeni export'ları re-export et; main wiring Task 5'te)
+- Modify: `wisehub.js` (yeni export'ları re-export et; main wiring Task 5'te)
 
 **Interfaces:**
 - Consumes: `resolveConfig` (src/config.js), `gitClone`, `gitPull` (src/git.js), `loadJsonFile` (src/config.js), `t` (src/messages.js).
@@ -79,7 +79,7 @@ const {
   isValidName, normalizeTags, validateSetup, readSetupFile, parseQualifiedName,
   sourceCacheDir, refreshSources, loadCatalog, findCatalogEntry,
   cmdSetupList, cmdSetupPublish, resolveConfig,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-setups-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
@@ -224,9 +224,9 @@ test('cmdSetupPublish: doğrular, kopyalar; farklıysa yedekler; aynıysa dokunm
 
 Run: `node --test test/setups.test.js` → `isValidName is not a function` / FAIL.
 
-- [ ] **Step 3: `src/setups.js` yaz; `src/messages.js`'e `setup.*` anahtarlarını (en+tr) ekle; `wise-skill-hub.js`'ten re-export et**
+- [ ] **Step 3: `src/setups.js` yaz; `src/messages.js`'e `setup.*` anahtarlarını (en+tr) ekle; `wisehub.js`'ten re-export et**
 
-Kurallar Interfaces'te. `wise-skill-hub.js` export'una ekle: `isValidName, normalizeTags, validateSetup, readSetupFile, parseQualifiedName, sourceCacheDir, refreshSources, loadCatalog, findCatalogEntry, cmdSetupList, cmdSetupPublish`.
+Kurallar Interfaces'te. `wisehub.js` export'una ekle: `isValidName, normalizeTags, validateSetup, readSetupFile, parseQualifiedName, sourceCacheDir, refreshSources, loadCatalog, findCatalogEntry, cmdSetupList, cmdSetupPublish`.
 
 - [ ] **Step 4: Tüm testleri çalıştır — PASS bekleniyor**
 
@@ -235,7 +235,7 @@ Run: `npm test` → M1 testleri + test/setups.test.js (6 test) PASS.
 - [ ] **Step 5: Commit**
 
 ```
-git add src/setups.js test/setups.test.js src/messages.js wise-skill-hub.js
+git add src/setups.js test/setups.test.js src/messages.js wisehub.js
 git commit -m "feat: setup şeması, kaynak kataloğu, setup list + publish"
 ```
 
@@ -248,7 +248,7 @@ git commit -m "feat: setup şeması, kaynak kataloğu, setup list + publish"
 - Create: `src/mcp.js`
 - Create: `test/agents.test.js`
 - Create: `test/mcp.test.js`
-- Modify: `wise-skill-hub.js` (re-export)
+- Modify: `wisehub.js` (re-export)
 
 **Interfaces:**
 - Consumes: `isValidName` (src/setups.js), `loadJsonFile` (src/config.js).
@@ -281,7 +281,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const {
   parseAgentMarkdown, validateAgentFile, renderCodexAgent, agentFileForHarness, sameText,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 const SAMPLE = `---
 name: code-reviewer
@@ -335,7 +335,7 @@ test('agentFileForHarness: markdown vs codex toml, agentsDir yoksa null', () => 
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { stripMcpDef, expandMcpEnv, mergeMcpServer, readMcpConfig } = require('../wise-skill-hub.js');
+const { stripMcpDef, expandMcpEnv, mergeMcpServer, readMcpConfig } = require('../wisehub.js');
 
 test('stripMcpDef: yalnız server alanları; metadata atılır; geçersiz EINVALID', () => {
   const { server } = stripMcpDef({
@@ -395,7 +395,7 @@ test('readMcpConfig: yok/geçerli/bozuk JSON/nesne değil', () => {
 
 Run: `node --test test/agents.test.js test/mcp.test.js` → `parseAgentMarkdown is not a function` / FAIL.
 
-- [ ] **Step 4: `src/agents.js` ve `src/mcp.js` yaz; `wise-skill-hub.js`'ten re-export et**
+- [ ] **Step 4: `src/agents.js` ve `src/mcp.js` yaz; `wisehub.js`'ten re-export et**
 
 Kurallar Interfaces'te. Export'a ekle: `parseAgentMarkdown, validateAgentFile, normalizeNewlines, sameText, renderCodexAgent, agentFileForHarness, SERVER_FIELDS, stripMcpDef, expandMcpEnv, mergeMcpServer, readMcpConfig`.
 
@@ -406,7 +406,7 @@ Run: `npm test` → tüm testler PASS.
 - [ ] **Step 6: Commit**
 
 ```
-git add src/agents.js src/mcp.js test/agents.test.js test/mcp.test.js wise-skill-hub.js
+git add src/agents.js src/mcp.js test/agents.test.js test/mcp.test.js wisehub.js
 git commit -m "feat: agent (md/toML) ve MCP (tanım/merge) primitifleri"
 ```
 
@@ -418,7 +418,7 @@ git commit -m "feat: agent (md/toML) ve MCP (tanım/merge) primitifleri"
 - Create: `src/setup-install.js`
 - Create: `test/setup-install.test.js`
 - Modify: `src/messages.js` (yeni `setup.*` anahtarları en+tr)
-- Modify: `wise-skill-hub.js` (re-export)
+- Modify: `wisehub.js` (re-export)
 
 **Interfaces:**
 - Consumes: `resolveConfig` (config.js), `resolveHarnesses` (harnesses.js), `scanDir`, `dirHash`, `readLock`, `cmdSync` (sync.js), `loadCatalog`, `findCatalogEntry`, `sourceCacheDir` (setups.js), `validateAgentFile`, `agentFileForHarness`, `sameText` (agents.js), `stripMcpDef`, `expandMcpEnv`, `mergeMcpServer`, `readMcpConfig` (mcp.js), `t` (messages.js).
@@ -466,7 +466,7 @@ const fs = require('fs'); const path = require('path'); const os = require('os')
 const {
   buildInstallPlan, applyInstallPlan, loadSetupPlan, cmdSetupShow, cmdSetupInstall,
   resolveConfig, resolveHarnesses, scanDir,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-install-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
@@ -652,7 +652,7 @@ test('protected/symlink hub skill atlanır; eksik item; show/install önizleme y
 
 Run: `node --test test/setup-install.test.js` → `buildInstallPlan is not a function` → FAIL.
 
-- [ ] **Step 3: `src/setup-install.js` yaz; `src/messages.js`'e gerekli `setup.*` anahtarlarını ekle; `wise-skill-hub.js`'ten re-export et**
+- [ ] **Step 3: `src/setup-install.js` yaz; `src/messages.js`'e gerekli `setup.*` anahtarlarını ekle; `wisehub.js`'ten re-export et**
 
 Kurallar Interfaces'te. Export'a ekle: `FAILURE_KINDS, loadSetupPlan, buildInstallPlan, applyInstallPlan, cmdSetupShow, cmdSetupInstall`.
 
@@ -663,7 +663,7 @@ Run: `npm test` → tüm testler PASS.
 - [ ] **Step 5: Commit**
 
 ```
-git add src/setup-install.js test/setup-install.test.js src/messages.js wise-skill-hub.js
+git add src/setup-install.js test/setup-install.test.js src/messages.js wisehub.js
 git commit -m "feat: setup install plan/apply + show (skill/agent/MCP, backup, lockfile)"
 ```
 
@@ -675,7 +675,7 @@ git commit -m "feat: setup install plan/apply + show (skill/agent/MCP, backup, l
 - Create: `src/scan.js`
 - Create: `test/scan.test.js`
 - Modify: `src/messages.js` (gerekli `scan.*` anahtarları en+tr)
-- Modify: `wise-skill-hub.js` (re-export)
+- Modify: `wisehub.js` (re-export)
 
 **Interfaces:**
 - Consumes: `resolveConfig` (config.js), `loadCatalog` (setups.js), `t` (messages.js).
@@ -697,7 +697,7 @@ git commit -m "feat: setup install plan/apply + show (skill/agent/MCP, backup, l
     - `github-actions`: `.github/workflows` dizini var.
     - **Yalnız** bu dosyalar okunur; `.env*` asla okunmaz; ağ yok. Bozuk/okunamayan JSON içerik sinyal vermez (çökmez).
   - `buildRecommendations({ tags, config, paths }) → Array<{ name, source, recommendedBy, matchedTags, score, skills, agents, mcp, description }>` — `loadCatalog({config, paths})`; her setup için `matched = setup.tags.filter(tg => tags.includes(tg))`; `matched.length === 0` → atla; `score = matched.length`; `recommendedBy = setup.recommendedBy || null`; sıralama: `score` azalan, sonra `name` artan, sonra `source` artan (dil-bağımsız `localeCompare('en')` değil basit `<`/`>` karşılaştırma).
-  - `cmdScan({ projectDir = '.', json = false, resolved = resolveConfig(), log = console.log } = {}) → number` — `detectedTags = detectProjectTags(projectDir)`; `recommendations = buildRecommendations(...)`; `json` ise yalnız `JSON.stringify({ detectedTags, recommendations }, null, 2)` log'lanır; değilse: tespit satırı (etiketler veya `scan.noTags`), öneriler her biri ad + eşleşen etiketler + kaynak + recommendedBy + `wise-skill-hub setup install <name>` satırı; hiç öneri yoksa `scan.noRecommendations` satırı; return 0.
+  - `cmdScan({ projectDir = '.', json = false, resolved = resolveConfig(), log = console.log } = {}) → number` — `detectedTags = detectProjectTags(projectDir)`; `recommendations = buildRecommendations(...)`; `json` ise yalnız `JSON.stringify({ detectedTags, recommendations }, null, 2)` log'lanır; değilse: tespit satırı (etiketler veya `scan.noTags`), öneriler her biri ad + eşleşen etiketler + kaynak + recommendedBy + `wisehub setup install <name>` satırı; hiç öneri yoksa `scan.noRecommendations` satırı; return 0.
 
 - [ ] **Step 1: Başarısız testleri yaz — `test/scan.test.js`**
 
@@ -706,7 +706,7 @@ git commit -m "feat: setup install plan/apply + show (skill/agent/MCP, backup, l
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { TAG_VOCABULARY, detectProjectTags, buildRecommendations, cmdScan, resolveConfig } = require('../wise-skill-hub.js');
+const { TAG_VOCABULARY, detectProjectTags, buildRecommendations, cmdScan, resolveConfig } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-scan-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
@@ -779,7 +779,7 @@ test('cmdScan: önbelleksiz kaynak ağa çıkmaz, boş proje 0 döner', () => {
 
 Run: `node --test test/scan.test.js` → `TAG_VOCABULARY is not a function`/undefined → FAIL.
 
-- [ ] **Step 3: `src/scan.js` yaz; `wise-skill-hub.js`'ten re-export et**
+- [ ] **Step 3: `src/scan.js` yaz; `wisehub.js`'ten re-export et**
 
 Kurallar Interfaces'te. Export'a ekle: `TAG_VOCABULARY, detectProjectTags, buildRecommendations, cmdScan`.
 
@@ -790,7 +790,7 @@ Run: `npm test` → tüm testler PASS.
 - [ ] **Step 5: Commit**
 
 ```
-git add src/scan.js test/scan.test.js src/messages.js wise-skill-hub.js
+git add src/scan.js test/scan.test.js src/messages.js wisehub.js
 git commit -m "feat: scan — proje teknoloji tespiti ve setup önerileri"
 ```
 
@@ -801,8 +801,8 @@ git commit -m "feat: scan — proje teknoloji tespiti ve setup önerileri"
 **Files:**
 - Modify: `src/init.js` (defaultSetups preview + apply)
 - Modify: `src/messages.js` (gerekli yeni anahtarlar en+tr, ör. `init.defaultSetupMissing`, `init.setupSummary`)
-- Modify: `wise-skill-hub.js` (VALUE_FLAGS, RESOLVED_COMMANDS, HELP, main `setup`/`scan` yönlendirmesi, export'lar)
-- Modify: `skill/wise-skill-hub/SKILL.md` (setup + scan komutları ve kuralları)
+- Modify: `wisehub.js` (VALUE_FLAGS, RESOLVED_COMMANDS, HELP, main `setup`/`scan` yönlendirmesi, export'lar)
+- Modify: `skill/wisehub/SKILL.md` (setup + scan komutları ve kuralları)
 - Modify: `README.md` (setup/scan bölümleri, kaynak/refresh, pgbot örneği)
 - Create: `test/init-setup.test.js` (veya `test/init.test.js`'e ek testler) + `test/cli.test.js` yeni CLI testleri
 
@@ -814,7 +814,7 @@ git commit -m "feat: scan — proje teknoloji tespiti ve setup önerileri"
     - Onay (`!yes` prompt) aynı — vazgeçilirse hiçbir setup kurulmaz.
     - Adım 11: `executePlan(actions, ...)` sonrası her `defaultPlans` için `applyInstallPlan(plan, { resolved, log })`; `setupFailed += res.failed.length`; en az bir plan hub skill'i eklediyse/üzerine yazdıysa `syncCode2 = cmdSync({ resolved, log })` çalıştır (yoksa 0). Dönüş: `initialFailed || setupFailed || syncCode2 ? 1 : 0` (M1 `init.done` log'u korunur; sayaçlara setup dahil edilebilir). `init.defaultSetups` mesajı artık "kurulum planlandı" anlamında güncellenir; mevcut test `log.includes('frontend')` korunur.
     - Mevcut M1 `test/init.test.js`'deki `defaultSetups ['frontend']` (var olmayan setup) testi artık `init.defaultSetupMissing` log'u alır ve exit 0 kalır — testin davranışı değişmez.
-  - `wise-skill-hub.js`:
+  - `wisehub.js`:
     - `VALUE_FLAGS` = `['dir','harnesses','lang','md','source']`.
     - `RESOLVED_COMMANDS`'a `'setup'`, `'scan'` eklenir.
     - `main` switch:
@@ -822,10 +822,10 @@ git commit -m "feat: scan — proje teknoloji tespiti ve setup önerileri"
       - `case 'scan'`: `scan.cmdScan({ projectDir: rest[0] || '.', json: !!flags.json, resolved })`.
     - `HELP`: `setup list [--refresh] [--source <ad>]`, `setup show <ad>`, `setup install <ad> [--apply]`, `setup publish <dosya>`, `scan [dizin] [--json]` satırları; "M2'de gelecek" notu kaldırılır (yerine M2.5 web kataloğu notu).
     - Export'a ekle: Task 1-4 tüm yeni export'lar zaten eklenmiş olur; bu task'ta export listesi tam mı diye kontrol edilir.
-  - `skill/wise-skill-hub/SKILL.md`: komut tablosuna `setup list/show/install/publish`, `scan` satırları; kurallar:
+  - `skill/wisehub/SKILL.md`: komut tablosuna `setup list/show/install/publish`, `scan` satırları; kurallar:
     - `setup install` yalnız önizleme sonrası kullanıcı onayıyla `--apply` ile çalıştırılır.
     - `setup list --refresh` dışında setup komutları ağa çıkmaz.
-    - Proje önerisi için ajan `wise-skill-hub scan --json` çalıştırır, sonucu kullanıcıya özetler, kurulum için onay ister.
+    - Proje önerisi için ajan `wisehub scan --json` çalıştırır, sonucu kullanıcıya özetler, kurulum için onay ister.
     - DRIFT/korumalı isim kuralları geçerli.
   - `README.md`: "Setup'lar (tavsiye)" bölümü (format, `setup list/show/install/publish`, `--refresh`, kaynaklar `setupSources`), "Proje tarama (`scan`)" bölümü (örnek çıktı, `--json`), pgbot örneği (mcp + skill + setup json), backup/lockfile notları, M2 durumu.
 
@@ -836,7 +836,7 @@ git commit -m "feat: scan — proje teknoloji tespiti ve setup önerileri"
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { cmdInit } = require('../wise-skill-hub.js');
+const { cmdInit } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-init-setup-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
@@ -935,18 +935,18 @@ test('CLI setup/scan: geçici HOME ile list + scan --json çalışır', () => {
 
 Run: `node --test test/init-setup.test.js test/cli.test.js` → init defaultSetups kurulmuyor / CLI bilinmeyen komut → FAIL.
 
-- [ ] **Step 3: `src/init.js`, `src/messages.js`, `wise-skill-hub.js`, `skill/wise-skill-hub/SKILL.md`, `README.md` güncelle**
+- [ ] **Step 3: `src/init.js`, `src/messages.js`, `wisehub.js`, `skill/wisehub/SKILL.md`, `README.md` güncelle**
 
 Interfaces'teki akış. Dikkat: `init.js` → `setup-install.js` require'u döngü yaratmaz (`setup-install.js` init'i import etmez). `cmdInit`'te `defaultPlans` üzerinden `applyInstallPlan` hataları `failed` sayılır. `HELP` metninden M2 notu kaldırılır; M2.5 web katalog notu eklenir. `SKILL.md` `cp -R` ile hub'a kopyalanır (gerçek kullanıcı HOME'una yazma YOK; yalnız repo dosyası güncellenir).
 
 - [ ] **Step 4: Tüm testleri çalıştır — PASS bekleniyor**
 
-Run: `npm test` → tüm testler PASS; `node wise-skill-hub.js --help` yeni komutları gösterir.
+Run: `npm test` → tüm testler PASS; `node wisehub.js --help` yeni komutları gösterir.
 
 - [ ] **Step 5: Commit**
 
 ```
-git add src/init.js src/messages.js wise-skill-hub.js skill/wise-skill-hub/SKILL.md README.md test/init-setup.test.js test/cli.test.js
+git add src/init.js src/messages.js wisehub.js skill/wisehub/SKILL.md README.md test/init-setup.test.js test/cli.test.js
 git commit -m "feat: init defaultSetups + CLI setup/scan wiring + SKILL.md/README"
 ```
 

@@ -6,7 +6,7 @@ const {
   isValidName, normalizeTags, validateSetup, readSetupFile, parseQualifiedName,
   sourceCacheDir, refreshSources, loadCatalog, findCatalogEntry,
   cmdSetupList, cmdSetupPublish, resolveConfig,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-setups-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }

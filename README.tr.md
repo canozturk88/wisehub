@@ -1,8 +1,8 @@
-# wise-skill-hub
+# wisehub
 
 **AI kodlama harness'ları için hub tabanlı skill, agent ve MCP setup yönetimi.**
 
-wise-skill-hub, ekiplerin AI geliştirme ortamları için tek doğruluk kaynağı sağlar. Skill'ler, agent'lar, MCP sunucu tanımları ve önerilen setup'lar tek bir Git tabanlı hub'da yaşar; Windows, macOS ve Linux üzerindeki desteklenen tüm kodlama harness'larına dağıtılır. Sıfır npm bağımlılığı (Node.js ≥ 18).
+wisehub, ekiplerin AI geliştirme ortamları için tek doğruluk kaynağı sağlar. Skill'ler, agent'lar, MCP sunucu tanımları ve önerilen setup'lar tek bir Git tabanlı hub'da yaşar; Windows, macOS ve Linux üzerindeki desteklenen tüm kodlama harness'larına dağıtılır. Sıfır npm bağımlılığı (Node.js ≥ 22).
 
 _[English](README.md) · Türkçe_
 
@@ -31,13 +31,15 @@ _[English](README.md) · Türkçe_
 Doğrudan GitHub üzerinden çalıştırın — npm yayını veya yerel kurulum gerekmez (depo public olmalıdır):
 
 ```bash
-npx -y github:canozturk88/wise-skill-hub --help
-npx -y github:canozturk88/wise-skill-hub init <hub-url>
+npx -y github:canozturk88/wisehub --help
+npx -y github:canozturk88/wisehub init <hub-url>
 ```
 
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.11.0`.
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wisehub#v1.12.0`.
 
-> Aşağıdaki örnekler kısa biçim olan `wise-skill-hub <komut>` kullanır. CLI PATH'te değilse `wise-skill-hub` yerine `npx -y github:canozturk88/wise-skill-hub` yazın.
+> Aşağıdaki örnekler ana komut olan `wisehub <komut>` biçimini kullanır. `wsh` kısa alias'tır; eski `wise-skill-hub` komutu da legacy alias olarak çalışmaya devam eder. CLI PATH'te değilse `wisehub` yerine `npx -y github:canozturk88/wisehub` yazın.
+>
+> `wise-skill-hub` kurulumundan mı yükseltiyorsunuz? İç durum dizini (`~/.wise-skill-hub/`), yedek dizini öneki (`~/wise-skill-hub-backup-<tarih>/`) ve `WISE_SKILL_HUB_*` ortam değişkenleri eski adlarını korur; mevcut kurulumlar geçiş işlemi gerektirmeden çalışmaya devam eder.
 
 ## Desteklenen harness'lar
 
@@ -56,69 +58,69 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 
 | Komut | Açıklama |
 |---|---|
-| `wise-skill-hub init [hub-url] [--dir dizin] [--harnesses a,b] [--lang tr\|en] [--yes]` | Kurulum: şirket hub'ını klonlar veya kişisel hub'ı sahiplenir; config yazar, onay sonrası senkronlar |
-| `wise-skill-hub report [--md dosya]` | Envanter matrisi ve drift, öksüz, kırık link bulguları |
-| `wise-skill-hub doctor [--strict] [--json]` | Statik, salt-okunur hub sağlık raporu (skill, agent, MCP, setup; skor/grad) |
-| `wise-skill-hub mcp list [--json]` | Hub MCP tanımlarını listeler (yalnız ortam değişkeni adları; değerler asla gösterilmez; URL'ler redakte) |
-| `wise-skill-hub mcp doctor [--json]` | Statik MCP sağlık raporu (hub tanımları + etkin harness config'leri; çevrimdışı, süreç başlatmaz) |
-| `wise-skill-hub mcp test <ad> [--live] [--timeout <ms>] [--json]` | Tek hub MCP sunucusunu test eder (varsayılan statik; `--live` `initialize` + `tools/list`; secret-güvenli) |
-| `wise-skill-hub hooks list [--json]` | Hub hook tanımlarını listeler (`hooks/*.json`) |
-| `wise-skill-hub hooks status [--harness <id>] [--json]` | Harness başına hook kurulum durumunu gösterir (salt-okunur) |
-| `wise-skill-hub hooks install [ad...] [--harness <id>] [--apply] [--json]` | Hub hook'larını Claude/Codex/Cursor config'lerine kurar (varsayılan önizleme; `--apply` yedekleyip yazar) |
-| `wise-skill-hub hooks remove [ad...] [--harness <id>] [--apply] [--json]` | Hub tarafından kurulan hook'ları kaldırır (varsayılan önizleme; `--apply` yedekleyip yazar) |
-| `wise-skill-hub security scan [--strict] [--json]` | Hub içeriğinde statik sezgisel risk taraması (skill, agent, MCP ve hook tanımları); secret-güvenli, çevrimdışı; bulgular güvenlik garantisi değil |
-| `wise-skill-hub snapshot create [etiket] [--json]` | Hub içeriğinin yerel anlık görüntüsünü oluşturur (manifest + içerik, `~/.wise-skill-hub/snapshots/<id>/` altında) |
-| `wise-skill-hub snapshot list [--json]` | Yerel snapshot'ları listeler (en yeni önce) |
-| `wise-skill-hub snapshot show <id> [--json]` | Bir snapshot manifestini ve özetini gösterir |
-| `wise-skill-hub snapshot diff [<id>] [--json]` | Bir snapshot'ı (varsayılan: en yeni) güncel hub ile karşılaştırır |
-| `wise-skill-hub snapshot verify <id> [--json]` | Snapshot içeriğini manifestine göre doğrular (SHA-256, boyut, varlık) |
-| `wise-skill-hub snapshot restore <id> [--apply] [--json]` | Hub'ı snapshot'tan geri yükler (varsayılan önizleme; `--apply` farklı dosyaları yedekleyip yazar) |
-| `wise-skill-hub check` | Salt-okunur güncelleme raporu (GitHub API tarih/SHA + npm sürümü) |
-| `wise-skill-hub sync [--dry-run]` | Hub → etkin harness senkronu (link, kopya→link dönüşümü, taşıma, ölü link temizliği) |
-| `wise-skill-hub apply [--update <id>] [isim...]` | Onaylanan güncellemeleri uygular (hub yedeği, legacy kökte skills CLI güncellemesi, `--update <id>` ile yapılandırılmış komut, otomatik senkron) |
-| `wise-skill-hub export-hub [dosya]` | Hub + lockfile'ı `tar.gz` olarak dışa aktarır |
-| `wise-skill-hub import-hub <dosya> [--apply]` | Arşivi hub ile karşılaştırır (varsayılan salt-okunur rapor; `--apply` yedekleyip yazar) |
-| `wise-skill-hub harnesses [--json]` | Harness tablosu: yerleşik ve özel, etkin/tespit durumu, yetenekler (`--json` ile makine okunur çıktı) |
-| `wise-skill-hub config` | Etkin (birleştirilmiş) yapılandırmayı JSON olarak yazdırır |
-| `wise-skill-hub hub pull [--no-sync] [--verify-signature] [--key <dosya>]` | Şirket hub'ında `git pull --ff-only`, isteğe bağlı `hub.signatures.json` Ed25519 doğrulaması (başarısızsa senkron yok) ve ardından senkron |
-| `wise-skill-hub setup list [--refresh] [--source ad]` | Hub ve tanımlı kaynaklardaki setup'ları listeler (`--refresh` kaynakları git ile günceller) |
-| `wise-skill-hub setup show <ad>` | Setup içeriği ve kurulum planı önizlemesi (salt-okunur, çevrimdışı) |
-| `wise-skill-hub setup install <ad> [--apply] [--locked]` | Setup kurar (varsayılan: önizleme; `--apply` yedek, lockfile ve senkronla yazar; `--locked` tam `hub.lock.json` eşleşmesi ister) |
-| `wise-skill-hub setup publish <dosya>` | Setup dosyasını doğrular ve hub'a `setups/<ad>.json` olarak yayınlar |
-| `wise-skill-hub scan [dizin] [--json]` | Proje dizinini tarar ve teknolojiye göre setup önerir (salt-okunur, çevrimdışı) |
-| `wise-skill-hub site [--out dizin]` | Hub içeriğinden tek dosyalık statik HTML web kataloğu üretir |
-| `wise-skill-hub serve [--port port]` | Kataloğu yalnız `127.0.0.1` üzerinde sunar (salt-okunur; varsayılan port 4173) |
-| `wise-skill-hub version [--json]` | CLI sürümünü yazdırır ve `hub.json` `minCliVersion` uyumluluğunu kontrol eder (katı `X.Y.Z`; uyumsuz/geçersizde çıkış 1) |
-| `wise-skill-hub deps list [--json]` | Skill bağımlılık bildirimlerini listeler (`skills/<ad>/deps.json`; geçerli ve geçersiz) |
-| `wise-skill-hub deps check [--strict] [--json]` | Hub skill/agent/MCP başvurularını, döngüleri, PATH komutlarını ve env değişkeni adlarını denetler (`--strict` uyarılarda da başarısız; değerler asla yazdırılmaz) |
-| `wise-skill-hub deps tree <skill> [--json]` | Bir skill'in geçişli bağımlılıklarını gösterir (eksik, döngü veya geçersiz dosya çıkış 1) |
-| `wise-skill-hub profile list [--json]` | `profiles/*.json` içindeki proje profillerini listeler (geçerli ve geçersiz) |
-| `wise-skill-hub profile show <ad> [--json]` | Bir profili ve eksik hub referanslarını gösterir |
-| `wise-skill-hub profile match [dizin] [--json]` | Projenin algılanan teknoloji etiketlerini hub profilleriyle eşleştirir |
-| `wise-skill-hub profile create <ad> [dizin] [--apply] [--json]` | Projeden profil yakalar (varsayılan önizleme; `--apply` yedekleyerek yazar) |
-| `wise-skill-hub eval [skill...] [--min-score <n>] [--model <ad[,ad...]>] [--scenarios] [--json]` | Statik skill kalite rubriği (skor ve not; `--min-score` altındaki skill varsa çıkış 1; isteğe bağlı model incelemesi, davranışsal senaryolar ve çoklu model karşılaştırması) |
-| `wise-skill-hub registry index [--json]` | Makine-okunur registry kataloğunu yazdırır (salt-okunur) |
-| `wise-skill-hub registry serve [--port <port>] [--bind <adres>] [--trusted-proxy] [--trusted-proxies <cidrler>] [--roles-file <dosya>] [--jwks-file <dosya>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]` | Katalog portalını, `/dashboard`'ı ve registry API'sini sunar (varsayılan `127.0.0.1:4180`; `WISE_SKILL_HUB_REGISTRY_TOKEN` ile token'lı localhost yayınlama ya da `--trusted-proxy` arkasında ters proxy SSO/roller/JWKS/hız sınırı) |
-| `wise-skill-hub registry audit [--limit <n>] [--json]` | Yerel registry yayın/kuyruk denetim günlüğünü yazdırır (salt-okunur; varsayılan 50, en fazla 200 kayıt) |
-| `wise-skill-hub registry gate [--min-score <n>] [--strict] [--json]` | CI kapısı: katalog metadata'sı, doctor, security scan, eval eşiği, deps ve `hub.lock.json` (salt-okunur; hatalarda çıkış 1) |
-| `wise-skill-hub registry submit <dosya> [--type setup\|profile] [--note <metin>] [--by <ad>] [--apply] [--json]` | Setup/profil gönderimini doğrular/güvenlik taramasından geçirir ve pending olarak kuyruğa alır (varsayılan önizleme; `--apply` yazar) |
-| `wise-skill-hub registry queue list [--status pending\|approved\|rejected] [--limit <n>] [--json]` | Kuyruktaki gönderimleri listeler (salt-okunur) |
-| `wise-skill-hub registry queue show <id> [--json]` | Bir gönderimi payload'ıyla gösterir (salt-okunur) |
-| `wise-skill-hub registry queue approve <id> [--by <ad>] [--reason <metin>] [--apply] [--json]` | Gönderimi yeniden doğrular/tarar ve onaylayıp hub'a yazar (varsayılan önizleme; `--apply` yedekleyip yazar) |
-| `wise-skill-hub registry queue reject <id> --reason <gerekçe> [--by <ad>] [--apply] [--json]` | Bekleyen gönderimi zorunlu gerekçeyle reddeder (varsayılan önizleme; `--apply` yazar) |
-| `wise-skill-hub registry history <öğe> [--limit <n>] [--json]` | Katalog öğesi için Git/snapshot/lock/metadata geçmişini kırıcı değişiklik uyarılarıyla gösterir (salt-okunur; limit 1-100, varsayılan 20) |
-| `wise-skill-hub registry keygen [--json]` | Yerel Ed25519 imza anahtar çifti (`~/.wise-skill-hub/keys/`) üretir ve açık anahtarı yerelde güvenilir sayar (üzerine yazmaz; özel anahtar asla yazdırılmaz) |
-| `wise-skill-hub registry sign [--apply] [--json]` | `hub.lock.json` ve deterministik katalog özetini `<hubRoot>/hub.signatures.json` içine imzalar (varsayılan önizleme; `--apply` yedekleyerek yazar) |
-| `wise-skill-hub registry trust-key <dosya> [--apply] [--json]` | Ed25519 açık anahtar dosyasını `~/.wise-skill-hub/trusted-keys.json` deposuna ekler (varsayılan önizleme; `--apply` yedekleyerek yazar) |
-| `wise-skill-hub registry verify-signature [--key <dosya>] [--json]` | `hub.signatures.json` imzasını yerel güvenilen anahtarlar veya açık anahtar dosyasıyla doğrular (salt-okunur) |
-| `wise-skill-hub registry stats [--json]` | `~/.wise-skill-hub/stats.jsonl` içindeki opt-in yerel kullanım/kurulum sayaçlarını gösterir (salt-okunur) |
-| `wise-skill-hub lock [--apply] [--json]` | Skill sürümleri + içerik hash'leriyle `hub.lock.json` oluşturur/günceller (varsayılan önizleme; `--apply` yazar) |
-| `wise-skill-hub outdated [--upstream] [--json]` | Güncel hub skill'lerini `hub.lock.json` ile karşılaştırır (sapmada çıkış 1); `--upstream` isteğe bağlı GitHub skill ve npm araç kontrolü ekler |
-| `wise-skill-hub env snapshot [--json] [--out <dosya>]` | Secret içermeyen AI harness ortam snapshot'ı alır (isteğe bağlı dosyaya yazar) |
-| `wise-skill-hub env compare <dosya> [<dosya2>] [--json]` | İki ortam snapshot'ını veya bir snapshot'ı güncel ortamla karşılaştırır |
-| `wise-skill-hub project detect [dizin] [--json]` | Proje etiketlerini, eşleşen profilleri ve yerel `.wise/profile.json`'ı tespit eder |
-| `wise-skill-hub project apply <profil> [dizin] [--apply] [--install] [--locked] [--json]` | Hub profilinden `.wise/profile.json` yazar (varsayılan önizleme; `--apply` yedekleyerek yazar; `--install` profil setup'larını da kurar; `--locked` tam lock eşleşmesi ister) |
-| `wise-skill-hub project report [dizin] [--json]` | Proje etiketleri, yerel profil, hub profili (eksik referanslarla) ve önerilen setup'ları raporlar |
+| `wisehub init [hub-url] [--dir dizin] [--harnesses a,b] [--lang tr\|en] [--yes]` | Kurulum: şirket hub'ını klonlar veya kişisel hub'ı sahiplenir; config yazar, onay sonrası senkronlar |
+| `wisehub report [--md dosya]` | Envanter matrisi ve drift, öksüz, kırık link bulguları |
+| `wisehub doctor [--strict] [--json]` | Statik, salt-okunur hub sağlık raporu (skill, agent, MCP, setup; skor/grad) |
+| `wisehub mcp list [--json]` | Hub MCP tanımlarını listeler (yalnız ortam değişkeni adları; değerler asla gösterilmez; URL'ler redakte) |
+| `wisehub mcp doctor [--json]` | Statik MCP sağlık raporu (hub tanımları + etkin harness config'leri; çevrimdışı, süreç başlatmaz) |
+| `wisehub mcp test <ad> [--live] [--timeout <ms>] [--json]` | Tek hub MCP sunucusunu test eder (varsayılan statik; `--live` `initialize` + `tools/list`; secret-güvenli) |
+| `wisehub hooks list [--json]` | Hub hook tanımlarını listeler (`hooks/*.json`) |
+| `wisehub hooks status [--harness <id>] [--json]` | Harness başına hook kurulum durumunu gösterir (salt-okunur) |
+| `wisehub hooks install [ad...] [--harness <id>] [--apply] [--json]` | Hub hook'larını Claude/Codex/Cursor config'lerine kurar (varsayılan önizleme; `--apply` yedekleyip yazar) |
+| `wisehub hooks remove [ad...] [--harness <id>] [--apply] [--json]` | Hub tarafından kurulan hook'ları kaldırır (varsayılan önizleme; `--apply` yedekleyip yazar) |
+| `wisehub security scan [--strict] [--json]` | Hub içeriğinde statik sezgisel risk taraması (skill, agent, MCP ve hook tanımları); secret-güvenli, çevrimdışı; bulgular güvenlik garantisi değil |
+| `wisehub snapshot create [etiket] [--json]` | Hub içeriğinin yerel anlık görüntüsünü oluşturur (manifest + içerik, `~/.wise-skill-hub/snapshots/<id>/` altında) |
+| `wisehub snapshot list [--json]` | Yerel snapshot'ları listeler (en yeni önce) |
+| `wisehub snapshot show <id> [--json]` | Bir snapshot manifestini ve özetini gösterir |
+| `wisehub snapshot diff [<id>] [--json]` | Bir snapshot'ı (varsayılan: en yeni) güncel hub ile karşılaştırır |
+| `wisehub snapshot verify <id> [--json]` | Snapshot içeriğini manifestine göre doğrular (SHA-256, boyut, varlık) |
+| `wisehub snapshot restore <id> [--apply] [--json]` | Hub'ı snapshot'tan geri yükler (varsayılan önizleme; `--apply` farklı dosyaları yedekleyip yazar) |
+| `wisehub check` | Salt-okunur güncelleme raporu (GitHub API tarih/SHA + npm sürümü) |
+| `wisehub sync [--dry-run]` | Hub → etkin harness senkronu (link, kopya→link dönüşümü, taşıma, ölü link temizliği) |
+| `wisehub apply [--update <id>] [isim...]` | Onaylanan güncellemeleri uygular (hub yedeği, legacy kökte skills CLI güncellemesi, `--update <id>` ile yapılandırılmış komut, otomatik senkron) |
+| `wisehub export-hub [dosya]` | Hub + lockfile'ı `tar.gz` olarak dışa aktarır |
+| `wisehub import-hub <dosya> [--apply]` | Arşivi hub ile karşılaştırır (varsayılan salt-okunur rapor; `--apply` yedekleyip yazar) |
+| `wisehub harnesses [--json]` | Harness tablosu: yerleşik ve özel, etkin/tespit durumu, yetenekler (`--json` ile makine okunur çıktı) |
+| `wisehub config` | Etkin (birleştirilmiş) yapılandırmayı JSON olarak yazdırır |
+| `wisehub hub pull [--no-sync] [--verify-signature] [--key <dosya>]` | Şirket hub'ında `git pull --ff-only`, isteğe bağlı `hub.signatures.json` Ed25519 doğrulaması (başarısızsa senkron yok) ve ardından senkron |
+| `wisehub setup list [--refresh] [--source ad]` | Hub ve tanımlı kaynaklardaki setup'ları listeler (`--refresh` kaynakları git ile günceller) |
+| `wisehub setup show <ad>` | Setup içeriği ve kurulum planı önizlemesi (salt-okunur, çevrimdışı) |
+| `wisehub setup install <ad> [--apply] [--locked]` | Setup kurar (varsayılan: önizleme; `--apply` yedek, lockfile ve senkronla yazar; `--locked` tam `hub.lock.json` eşleşmesi ister) |
+| `wisehub setup publish <dosya>` | Setup dosyasını doğrular ve hub'a `setups/<ad>.json` olarak yayınlar |
+| `wisehub scan [dizin] [--json]` | Proje dizinini tarar ve teknolojiye göre setup önerir (salt-okunur, çevrimdışı) |
+| `wisehub site [--out dizin]` | Hub içeriğinden tek dosyalık statik HTML web kataloğu üretir |
+| `wisehub serve [--port port]` | Kataloğu yalnız `127.0.0.1` üzerinde sunar (salt-okunur; varsayılan port 4173) |
+| `wisehub version [--json]` | CLI sürümünü yazdırır ve `hub.json` `minCliVersion` uyumluluğunu kontrol eder (katı `X.Y.Z`; uyumsuz/geçersizde çıkış 1) |
+| `wisehub deps list [--json]` | Skill bağımlılık bildirimlerini listeler (`skills/<ad>/deps.json`; geçerli ve geçersiz) |
+| `wisehub deps check [--strict] [--json]` | Hub skill/agent/MCP başvurularını, döngüleri, PATH komutlarını ve env değişkeni adlarını denetler (`--strict` uyarılarda da başarısız; değerler asla yazdırılmaz) |
+| `wisehub deps tree <skill> [--json]` | Bir skill'in geçişli bağımlılıklarını gösterir (eksik, döngü veya geçersiz dosya çıkış 1) |
+| `wisehub profile list [--json]` | `profiles/*.json` içindeki proje profillerini listeler (geçerli ve geçersiz) |
+| `wisehub profile show <ad> [--json]` | Bir profili ve eksik hub referanslarını gösterir |
+| `wisehub profile match [dizin] [--json]` | Projenin algılanan teknoloji etiketlerini hub profilleriyle eşleştirir |
+| `wisehub profile create <ad> [dizin] [--apply] [--json]` | Projeden profil yakalar (varsayılan önizleme; `--apply` yedekleyerek yazar) |
+| `wisehub eval [skill...] [--min-score <n>] [--model <ad[,ad...]>] [--scenarios] [--json]` | Statik skill kalite rubriği (skor ve not; `--min-score` altındaki skill varsa çıkış 1; isteğe bağlı model incelemesi, davranışsal senaryolar ve çoklu model karşılaştırması) |
+| `wisehub registry index [--json]` | Makine-okunur registry kataloğunu yazdırır (salt-okunur) |
+| `wisehub registry serve [--port <port>] [--bind <adres>] [--trusted-proxy] [--trusted-proxies <cidrler>] [--roles-file <dosya>] [--jwks-file <dosya>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]` | Katalog portalını, `/dashboard`'ı ve registry API'sini sunar (varsayılan `127.0.0.1:4180`; `WISE_SKILL_HUB_REGISTRY_TOKEN` ile token'lı localhost yayınlama ya da `--trusted-proxy` arkasında ters proxy SSO/roller/JWKS/hız sınırı) |
+| `wisehub registry audit [--limit <n>] [--json]` | Yerel registry yayın/kuyruk denetim günlüğünü yazdırır (salt-okunur; varsayılan 50, en fazla 200 kayıt) |
+| `wisehub registry gate [--min-score <n>] [--strict] [--json]` | CI kapısı: katalog metadata'sı, doctor, security scan, eval eşiği, deps ve `hub.lock.json` (salt-okunur; hatalarda çıkış 1) |
+| `wisehub registry submit <dosya> [--type setup\|profile] [--note <metin>] [--by <ad>] [--apply] [--json]` | Setup/profil gönderimini doğrular/güvenlik taramasından geçirir ve pending olarak kuyruğa alır (varsayılan önizleme; `--apply` yazar) |
+| `wisehub registry queue list [--status pending\|approved\|rejected] [--limit <n>] [--json]` | Kuyruktaki gönderimleri listeler (salt-okunur) |
+| `wisehub registry queue show <id> [--json]` | Bir gönderimi payload'ıyla gösterir (salt-okunur) |
+| `wisehub registry queue approve <id> [--by <ad>] [--reason <metin>] [--apply] [--json]` | Gönderimi yeniden doğrular/tarar ve onaylayıp hub'a yazar (varsayılan önizleme; `--apply` yedekleyip yazar) |
+| `wisehub registry queue reject <id> --reason <gerekçe> [--by <ad>] [--apply] [--json]` | Bekleyen gönderimi zorunlu gerekçeyle reddeder (varsayılan önizleme; `--apply` yazar) |
+| `wisehub registry history <öğe> [--limit <n>] [--json]` | Katalog öğesi için Git/snapshot/lock/metadata geçmişini kırıcı değişiklik uyarılarıyla gösterir (salt-okunur; limit 1-100, varsayılan 20) |
+| `wisehub registry keygen [--json]` | Yerel Ed25519 imza anahtar çifti (`~/.wise-skill-hub/keys/`) üretir ve açık anahtarı yerelde güvenilir sayar (üzerine yazmaz; özel anahtar asla yazdırılmaz) |
+| `wisehub registry sign [--apply] [--json]` | `hub.lock.json` ve deterministik katalog özetini `<hubRoot>/hub.signatures.json` içine imzalar (varsayılan önizleme; `--apply` yedekleyerek yazar) |
+| `wisehub registry trust-key <dosya> [--apply] [--json]` | Ed25519 açık anahtar dosyasını `~/.wise-skill-hub/trusted-keys.json` deposuna ekler (varsayılan önizleme; `--apply` yedekleyerek yazar) |
+| `wisehub registry verify-signature [--key <dosya>] [--json]` | `hub.signatures.json` imzasını yerel güvenilen anahtarlar veya açık anahtar dosyasıyla doğrular (salt-okunur) |
+| `wisehub registry stats [--json]` | `~/.wise-skill-hub/stats.jsonl` içindeki opt-in yerel kullanım/kurulum sayaçlarını gösterir (salt-okunur) |
+| `wisehub lock [--apply] [--json]` | Skill sürümleri + içerik hash'leriyle `hub.lock.json` oluşturur/günceller (varsayılan önizleme; `--apply` yazar) |
+| `wisehub outdated [--upstream] [--json]` | Güncel hub skill'lerini `hub.lock.json` ile karşılaştırır (sapmada çıkış 1); `--upstream` isteğe bağlı GitHub skill ve npm araç kontrolü ekler |
+| `wisehub env snapshot [--json] [--out <dosya>]` | Secret içermeyen AI harness ortam snapshot'ı alır (isteğe bağlı dosyaya yazar) |
+| `wisehub env compare <dosya> [<dosya2>] [--json]` | İki ortam snapshot'ını veya bir snapshot'ı güncel ortamla karşılaştırır |
+| `wisehub project detect [dizin] [--json]` | Proje etiketlerini, eşleşen profilleri ve yerel `.wise/profile.json`'ı tespit eder |
+| `wisehub project apply <profil> [dizin] [--apply] [--install] [--locked] [--json]` | Hub profilinden `.wise/profile.json` yazar (varsayılan önizleme; `--apply` yedekleyerek yazar; `--install` profil setup'larını da kurar; `--locked` tam lock eşleşmesi ister) |
+| `wisehub project report [dizin] [--json]` | Proje etiketleri, yerel profil, hub profili (eksik referanslarla) ve önerilen setup'ları raporlar |
 
 ### Özel güncelleme kontrolleri
 
@@ -137,7 +139,7 @@ Herhangi bir harici araç, kullanıcı config'i veya `hub.json` içindeki generi
 }
 ```
 
-`check`, yerel sürümü `versionFile` içinden okur (TOML `version = "x.y.z"` veya YAML `version: x.y.z` biçimindeki herhangi bir metin; bulunamazsa `manifestFile`'a düşer), npm `latest` sürümüyle karşılaştırır ve güncel değilse `apply --update <id>` ipucu yazdırır. `wise-skill-hub apply --update <id>` yapılandırılmış `cmd` komutunu çalıştırır (her `apply` gibi yalnız kullanıcı onayıyla).
+`check`, yerel sürümü `versionFile` içinden okur (TOML `version = "x.y.z"` veya YAML `version: x.y.z` biçimindeki herhangi bir metin; bulunamazsa `manifestFile`'a düşer), npm `latest` sürümüyle karşılaştırır ve güncel değilse `apply --update <id>` ipucu yazdırır. `wisehub apply --update <id>` yapılandırılmış `cmd` komutunu çalıştırır (her `apply` gibi yalnız kullanıcı onayıyla).
 
 ## Yapılandırma
 
@@ -146,7 +148,7 @@ Herhangi bir harici araç, kullanıcı config'i veya `hub.json` içindeki generi
 1. **Kullanıcı config'i:** `~/.wise-skill-hub/config.json` — `hub.root`, `hub.remote`/`branch`, `harnesses`, `protected`, `updates`, `lang`.
 2. **Şirket hub config'i:** `<hubRoot>/hub.json` — `defaultSetups`, `protected`, `updates`, `lang`, `setupSources`.
 
-Öncelik: CLI bayrağı > kullanıcı config'i > `<hubRoot>/hub.json` > yerleşik varsayılanlar. `protected` birleşim (union) olarak; `updates` anahtar bazında (kullanıcı kazanır); `harnesses` kullanıcı config'inde tanımlanır ve yerleşik adaptör varsayılanlarıyla alan bazında birleştirilir. `wise-skill-hub config` etkin sonucu yazdırır. Geçersiz JSON veya desteklenmeyen `lang` sessizce yok sayılmaz — net hata ve çıkış kodu 1.
+Öncelik: CLI bayrağı > kullanıcı config'i > `<hubRoot>/hub.json` > yerleşik varsayılanlar. `protected` birleşim (union) olarak; `updates` anahtar bazında (kullanıcı kazanır); `harnesses` kullanıcı config'inde tanımlanır ve yerleşik adaptör varsayılanlarıyla alan bazında birleştirilir. `wisehub config` etkin sonucu yazdırır. Geçersiz JSON veya desteklenmeyen `lang` sessizce yok sayılmaz — net hata ve çıkış kodu 1.
 
 **Dil:** kullanıcı config'i varken varsayılan İngilizce'dir (`lang: "en"`); Türkçe için `"lang": "tr"` ayarlanır. `init`, `harnesses`, `config`, `hub pull`, `setup`, `scan`, `site`, `serve`, `doctor`, `mcp`, `security`, `snapshot`, `deps`, `version`, `profile`, `eval`, `registry`, `lock`, `outdated`, `env` ve `project` komutlarının mesajları ile `--help` ve kullanım hataları tamamen yerelleştirilmiştir. Eski komut çıktıları (`report`, `sync`, `check`, `apply`, `import-hub`, `export-hub`) Türkçe kalır.
 
@@ -177,8 +179,8 @@ Herhangi bir harici araç, kullanıcı config'i veya `hub.json` içindeki generi
 ## Şirket kurulumu (onboarding)
 
 ```bash
-npx -y github:canozturk88/wise-skill-hub init <hub-url>
-wise-skill-hub hub pull
+npx -y github:canozturk88/wisehub init <hub-url>
+wisehub hub pull
 ```
 
 `init` şirket hub'ını `~/.wise-skill-hub/hub` altına klonlar, kullanıcı config'ini yazar ve onay sonrası tespit edilen harness'ları senkronlar (etkileşimsiz kullanım için `--yes`). Mevcut kişisel hub (`~/.agents`) değiştirilmez ve mevcut config'in üzerine yazılmaz.
@@ -220,14 +222,14 @@ Setup, hub'daki (veya tanımlı bir kaynaktaki) skill, agent ve MCP sunucuların
 - **Etiketler:** küçük harfe normalize edilir; `scan` önerileri bu etiketlerle eşleşir.
 
 ```bash
-wise-skill-hub setup list                      # hub + önbellekteki kaynaklar (çevrimdışı)
-wise-skill-hub setup list --refresh            # kaynakları git ile klonla/pull et (tek ağlı setup komutu)
-wise-skill-hub setup list --source <ad>        # tek kaynağa filtre
-wise-skill-hub setup show postgres             # içerik + kurulum önizlemesi
-wise-skill-hub setup install postgres          # yalnız önizleme — hiçbir şey yazılmaz
-wise-skill-hub setup install postgres --apply  # uygula: skill/agent/MCP yaz, yedekle, lockfile, senkron
-wise-skill-hub setup install postgres --locked --apply  # yalnız sonuç hub hub.lock.json ile eşleşiyorsa uygula
-wise-skill-hub setup publish ./postgres.json   # hub'a setups/postgres.json olarak yayınla
+wisehub setup list                      # hub + önbellekteki kaynaklar (çevrimdışı)
+wisehub setup list --refresh            # kaynakları git ile klonla/pull et (tek ağlı setup komutu)
+wisehub setup list --source <ad>        # tek kaynağa filtre
+wisehub setup show postgres             # içerik + kurulum önizlemesi
+wisehub setup install postgres          # yalnız önizleme — hiçbir şey yazılmaz
+wisehub setup install postgres --apply  # uygula: skill/agent/MCP yaz, yedekle, lockfile, senkron
+wisehub setup install postgres --locked --apply  # yalnız sonuç hub hub.lock.json ile eşleşiyorsa uygula
+wisehub setup publish ./postgres.json   # hub'a setups/postgres.json olarak yayınla
 ```
 
 ### Kurulum semantiği
@@ -289,9 +291,9 @@ Postgres zekâsı için MCP sunucusu ve skill sunan [pgbot](https://github.com/p
 ## Proje tarama (`scan`)
 
 ```bash
-wise-skill-hub scan                 # bulunduğun dizin
-wise-skill-hub scan ./app           # belirli dizin
-wise-skill-hub scan --json          # makine okunur çıktı
+wisehub scan                 # bulunduğun dizin
+wisehub scan ./app           # belirli dizin
+wisehub scan --json          # makine okunur çıktı
 ```
 
 `scan` yalnız dosya adı ve manifest sinyallerini inceler (`package.json`, `tsconfig.json`, `pyproject.toml`, `requirements.txt`, `docker-compose.yml` vb.). `.env*` dosyalarını asla okumaz ve ağa çıkmaz. Tespit edilen etiketler — `node`, `typescript`, `react`, `nextjs`, `react-native`, `expo`, `python`, `dotnet`, `go`, `rust`, `docker`, `github-actions`, `postgres`, `sql` — setup `tags` alanlarıyla kesiştirilir; eşleşmeler skora göre sıralanır.
@@ -304,7 +306,7 @@ Tespit edilen: postgres, sql
   postgres [hub] — eşleşen: postgres, sql (skor: 2) — öneren: ali
     skill: pgbot
     mcp: pgbot
-    kur: wise-skill-hub setup install postgres
+    kur: wisehub setup install postgres
 ```
 
 `--json` sözleşmesi:
@@ -331,10 +333,10 @@ Tespit edilen: postgres, sql
 ## Sağlık kontrolü (`doctor`)
 
 ```bash
-wise-skill-hub doctor              # insan-okur rapor
-wise-skill-hub doctor --strict     # uyarılar da çıkış 1 yapar
-wise-skill-hub doctor --json       # makine-okunur rapor
-wise-skill-hub harnesses --json    # makine-okunur harness matrisi
+wisehub doctor              # insan-okur rapor
+wisehub doctor --strict     # uyarılar da çıkış 1 yapar
+wisehub doctor --json       # makine-okunur rapor
+wisehub harnesses --json    # makine-okunur harness matrisi
 ```
 
 `doctor`, hub'ın (`skills/`, `agents/`, `mcp/`, `setups/`) ve config–harness uyumunun statik, salt-okunur, çevrimdışı denetimidir. Hiçbir dosya yazmaz, ağa çıkmaz, `.env*` dosyalarını okumaz; symlink'li hub öğeleri atlanır.
@@ -371,10 +373,10 @@ Issue önem düzeyi `error`, `warn` veya `info`'dur; kodlar kararlı İngilizce 
 ## MCP sağlığı (`mcp ...`)
 
 ```bash
-wise-skill-hub mcp list                          # hub MCP kataloğu (yalnız env adları)
-wise-skill-hub mcp doctor                        # statik rapor: hub tanımları + harness config'leri
-wise-skill-hub mcp test pgbot                    # tek hub sunucusunun statik kontrolü
-wise-skill-hub mcp test pgbot --live --timeout 5000  # canlı initialize + tools/list probu
+wisehub mcp list                          # hub MCP kataloğu (yalnız env adları)
+wisehub mcp doctor                        # statik rapor: hub tanımları + harness config'leri
+wisehub mcp test pgbot                    # tek hub sunucusunun statik kontrolü
+wisehub mcp test pgbot --live --timeout 5000  # canlı initialize + tools/list probu
 ```
 
 - **`mcp list [--json]`** hub `mcp/<ad>.json` tanımlarını listeler: transport, komut veya redakte edilmiş URL, başvuran setup'lar ve yalnız ortam değişkeni **adları**. Geçersiz tanımlar listeye girmez (`mcp doctor` raporlar). JSON sözleşmesi: `{ "servers": [{ name, transport, command, url, envVars, description, referencedBy }] }`.
@@ -385,11 +387,11 @@ wise-skill-hub mcp test pgbot --live --timeout 5000  # canlı initialize + tools
 ## Yönetilen hook'lar (`hooks ...`)
 
 ```bash
-wise-skill-hub hooks list                         # hub hook tanımları (hooks/*.json)
-wise-skill-hub hooks status [--harness claude]    # harness başına kurulu/eksik
-wise-skill-hub hooks install                      # önizleme: hiçbir şey yazılmaz
-wise-skill-hub hooks install guard --apply        # yedek + durum takibiyle yazar
-wise-skill-hub hooks remove guard --apply         # hub tarafından kurulan kayıtları kaldırır
+wisehub hooks list                         # hub hook tanımları (hooks/*.json)
+wisehub hooks status [--harness claude]    # harness başına kurulu/eksik
+wisehub hooks install                      # önizleme: hiçbir şey yazılmaz
+wisehub hooks install guard --apply        # yedek + durum takibiyle yazar
+wisehub hooks remove guard --apply         # hub tarafından kurulan kayıtları kaldırır
 ```
 
 Hub hook tanımları `<hubRoot>/hooks/<ad>.json` altında tutulur:
@@ -415,9 +417,9 @@ Hub hook tanımları `<hubRoot>/hooks/<ad>.json` altında tutulur:
 ## Güvenlik taraması (`security scan`)
 
 ```bash
-wise-skill-hub security scan                # insan-okur rapor
-wise-skill-hub security scan --strict       # orta bulgular da çıkış 1 yapar
-wise-skill-hub security scan --json         # makine-okunur rapor
+wisehub security scan                # insan-okur rapor
+wisehub security scan --strict       # orta bulgular da çıkış 1 yapar
+wisehub security scan --json         # makine-okunur rapor
 ```
 
 `security scan`, hub içeriğini riskli desenlere karşı statik olarak tarar: `skills/` ve `agents/` özyinelemeli (tüm düzenli metin dosyaları), `mcp/*.json` (env/header literal secret'lar ve string değerler) ve `hooks/*.json` (hook komut/string değerleri). Salt-okunurdur ve çevrimdışıdır: hiçbir dosya yazmaz, ağa çıkmaz, süreç başlatmaz ve **`.env*` dosyalarını asla okumaz**. Gizli (`.`) öğeler, symlink'ler, 512 KB'tan büyük dosyalar ve binary dosyalar (NUL baytı içeren) atlanır.
@@ -459,13 +461,13 @@ Bulgular önem düzeyine (`high` → `medium` → `low`), ardından `file`, `lin
 ## Hub anlık görüntüleri (`snapshot`)
 
 ```bash
-wise-skill-hub snapshot create "yükseltme öncesi"   # hub içeriğinin yerel anlık görüntüsü
-wise-skill-hub snapshot list                       # en yeni önce
-wise-skill-hub snapshot show <id>                  # manifest + özet
-wise-skill-hub snapshot diff [<id>]                # snapshot (varsayılan: en yeni) ↔ güncel hub
-wise-skill-hub snapshot verify <id>                # içerik bütünlüğü kontrolü
-wise-skill-hub snapshot restore <id>               # yalnız önizleme — hiçbir şey yazmaz
-wise-skill-hub snapshot restore <id> --apply       # farklı dosyaları yedekle, sonra geri yükle
+wisehub snapshot create "yükseltme öncesi"   # hub içeriğinin yerel anlık görüntüsü
+wisehub snapshot list                       # en yeni önce
+wisehub snapshot show <id>                  # manifest + özet
+wisehub snapshot diff [<id>]                # snapshot (varsayılan: en yeni) ↔ güncel hub
+wisehub snapshot verify <id>                # içerik bütünlüğü kontrolü
+wisehub snapshot restore <id>               # yalnız önizleme — hiçbir şey yazmaz
+wisehub snapshot restore <id> --apply       # farklı dosyaları yedekle, sonra geri yükle
 ```
 
 - **Yalnız yerel depolama:** snapshot'lar `~/.wise-skill-hub/snapshots/<id>/` altında (`manifest.json` + `content/`) saklanır; hub Git deposunun dışındadır ve hub çalışma ağacını kirletmez. Ağ erişimi yoktur ve süreç başlatılmaz. ID'ler UTC zaman damgasıdır: `YYYYMMDD-HHMMSS` (aynı saniyede çakışmada `-2`, `-3`…); dosya sistemi işlemlerinden önce doğrulanır, `../evil` gibi değerler reddedilir. Opsiyonel etiket trim edilir (en fazla 80 karakter, kontrol karakteri yok; boşsa `null` olur).
@@ -507,22 +509,22 @@ Skill'ler dış bağımlılıklarını isteğe bağlı olarak `skills/<ad>/deps.
 - **Geçersiz dosyalar ve döngüler:** bozuk JSON veya şema hataları `deps.invalid` (`error`) olur; skill→skill döngüleri kanonik biçimde (en küçük ad başta, kapanış elemanı sonda, ör. `beta -> gamma -> beta`), tekilleştirilmiş ve sıralı raporlanır.
 
 ```bash
-wise-skill-hub deps list [--json]              # tüm bildirimler (geçerli + geçersiz)
-wise-skill-hub deps check [--strict] [--json]  # başvurular, döngüler, PATH komutları, env adları
-wise-skill-hub deps tree <skill> [--json]      # tek skill'in geçişli bağımlılıkları
-wise-skill-hub version [--json]                # CLI sürümü + hub minCliVersion kontrolü
+wisehub deps list [--json]              # tüm bildirimler (geçerli + geçersiz)
+wisehub deps check [--strict] [--json]  # başvurular, döngüler, PATH komutları, env adları
+wisehub deps tree <skill> [--json]      # tek skill'in geçişli bağımlılıkları
+wisehub version [--json]                # CLI sürümü + hub minCliVersion kontrolü
 ```
 
 - **`deps list [--json]`** `skills/` altındaki gizli olmayan, symlink olmayan skill dizinlerinde `deps.json` arar ve liste (veya JSON `{ declarations: [{ skill, file, valid, deps, error }] }`; `file` POSIX göreli yol `skills/<ad>/deps.json`, geçersizse `deps` `null`) yazdırır. Çıkış `0`.
 - **`deps check [--strict] [--json]`** şemayı, hub başvurularını ve sürüm aralıklarını doğrular ve `{ summary: { skillsChecked, declarations, errors, warnings }, issues: [{ severity, code, skill, target, message }], ok }` döner (`ok = errors === 0`). Issue kodları: `deps.invalid`, `deps.missing-skill`, `deps.missing-agent`, `deps.missing-mcp`, `deps.cycle`, `deps.version-unsatisfied` (`error`); `deps.command-not-found` (`PATH`'te bulunamayan komut), `deps.env-missing` (eksik/boş ortam değişkeni) ve `deps.missing-version` (`warn`). `errors > 0` ise veya `--strict` açıkken `warnings > 0` ise çıkış `1`, aksi halde `0` (yalnız uyarılar varsayılan olarak geçer).
 - **`deps tree <skill> [--json]`** `{ skill, skills, agents, mcp, commands, env, missing: [{ from, type, name }], cycles: [[...]], invalid: [{ skill, error }], ok }` döner: tekilleştirilmiş post-order geçişli skill'ler (kök hariç), birleşik/sıralı agents/MCP/commands/env, eksik skill/agent/MCP hedefleri, kanonik döngüler ve ulaşılan geçersiz `deps.json` dosyaları. `ok` yalnız `missing`, `cycles` ve `invalid` üçü de boşsa `true` olur; çıkış `ok ? 0 : 1`. Bilinmeyen veya geçersiz skill adları (`../evil` dahil) herhangi bir yol çözülmeden `DEPS_NOT_FOUND` (çıkış `1`) ile başarısız olur.
-- **`version [--json]`** `{ name, version, node, hub: { minCliVersion, compatible } }` yazdırır; insan çıktısı `wise-skill-hub <sürüm> (Node <sürüm>)` ve `hub.json` `minCliVersion` tanımlıysa bir uyumluluk satırıdır. Sürümler katı `X.Y.Z` biçimindedir (`^`, `~` veya `>=` aralıkları yoktur). Eksik veya `null` `minCliVersion` uyumludur; bozuk gereksinim ya da CLI sürümünün `minCliVersion`'dan düşük olması `compatible: false` ve çıkış `1` üretir. String `minCliVersion` değerleri olduğu gibi korunur; string olmayan ham değerler JSON ile string'e çevrilir.
+- **`version [--json]`** `{ name, version, node, hub: { minCliVersion, compatible } }` yazdırır; insan çıktısı `wisehub <sürüm> (Node <sürüm>)` ve `hub.json` `minCliVersion` tanımlıysa bir uyumluluk satırıdır. Sürümler katı `X.Y.Z` biçimindedir (`^`, `~` veya `>=` aralıkları yoktur). Eksik veya `null` `minCliVersion` uyumludur; bozuk gereksinim ya da CLI sürümünün `minCliVersion`'dan düşük olması `compatible: false` ve çıkış `1` üretir. String `minCliVersion` değerleri olduğu gibi korunur; string olmayan ham değerler JSON ile string'e çevrilir.
 
 ## Skill sürümleme, aralıklar ve hub lock (`lock`, `outdated`)
 
 ```bash
-wise-skill-hub lock [--apply] [--json]   # önizleme; --apply hub.lock.json yazar
-wise-skill-hub outdated [--upstream] [--json]  # lock sapması; --upstream ağ üzerinden GitHub/npm kontrolü ekler
+wisehub lock [--apply] [--json]   # önizleme; --apply hub.lock.json yazar
+wisehub outdated [--upstream] [--json]  # lock sapması; --upstream ağ üzerinden GitHub/npm kontrolü ekler
 ```
 
 - **`lock [--apply] [--json]`** `{ version: 1, generatedAt, skills: { <ad>: { version, sha256 } } }` belgesi üretir; `version` `SKILL.md` frontmatter'ından gelir (yoksa/geçersizse `null`), `sha256` skill klasöründeki düzenli gizli olmayan dosyaların deterministik parmak izidir. Varsayılan **önizlemedir** (hiçbir şey yazılmaz); `--apply` `<hubRoot>/hub.lock.json` yazar ve symlink/düzenli olmayan hedefleri reddeder. JSON sonucu: `{ file: "hub.lock.json", applied, lock }`.
@@ -531,8 +533,8 @@ wise-skill-hub outdated [--upstream] [--json]  # lock sapması; --upstream ağ �
 ## Ortam snapshot'ları (`env`)
 
 ```bash
-wise-skill-hub env snapshot [--json] [--out <dosya>]
-wise-skill-hub env compare <dosya> [<dosya2>] [--json]
+wisehub env snapshot [--json] [--out <dosya>]
+wisehub env compare <dosya> [<dosya2>] [--json]
 ```
 
 - **`env snapshot`** secret içermeyen `{ version: 1, createdAt, cli: { version }, hub: { skills, agents, mcp, setups, profiles }, harnesses: [{ id, enabled, detected, skills, agents, mcp, mcpConfig }] }` belgesi alır. Yalnız adlar kaydedilir: MCP config dosyaları yalnız sunucu adlarını verir; env değerleri, header değerleri, URL'ler ve kimlik bilgileri asla toplanmaz/yazdırılmaz. `--out <dosya>` JSON belgesini dosyaya yazar; verilmezse `--json` stdout'a yazdırır.
@@ -541,9 +543,9 @@ wise-skill-hub env compare <dosya> [<dosya2>] [--json]
 ## Proje bazlı profiller (`project`)
 
 ```bash
-wise-skill-hub project detect [dizin] [--json]   # etiketler + eşleşen profiller + yerel .wise/profile.json
-wise-skill-hub project apply <profil> [dizin] [--apply] [--install] [--locked] [--json]
-wise-skill-hub project report [dizin] [--json]   # yerel profil + hub profili + öneriler
+wisehub project detect [dizin] [--json]   # etiketler + eşleşen profiller + yerel .wise/profile.json
+wisehub project apply <profil> [dizin] [--apply] [--install] [--locked] [--json]
+wisehub project report [dizin] [--json]   # yerel profil + hub profili + öneriler
 ```
 
 - **`project detect [dizin] [--json]`** `{ project, detectedTags, matches, localProfile }` döner (salt-okunur).
@@ -571,10 +573,10 @@ Profil'ler hub'da `profiles/<ad>.json` olarak saklanan yeniden kullanılabilir p
 - `version` `1` olmalı; `name` dosya adıyla eşleşmeli; `description` boş olmamalı; `tags` `scan` etiket sözlüğünden (`node`, `typescript`, `react`, `nextjs`, `react-native`, `expo`, `python`, `dotnet`, `go`, `rust`, `docker`, `github-actions`, `postgres`, `sql`) alınan boş olmayan bir dizi olmalı. `setups`, `skills`, `agents`, `mcp` isteğe bağlı geçerli ad dizileridir (tekilleştirilir ve sıralanır); `notes` isteğe bağlıdır. Bilinmeyen alanlar reddedilir. Gizli, symlink/junction veya düzenli dosya olmayan `profiles/*.json` dosyaları atlanır ve hiç okunmaz.
 
 ```bash
-wise-skill-hub profile list [--json]
-wise-skill-hub profile show <ad> [--json]
-wise-skill-hub profile match [dizin] [--json]
-wise-skill-hub profile create <ad> [dizin] [--apply] [--json]
+wisehub profile list [--json]
+wisehub profile show <ad> [--json]
+wisehub profile match [dizin] [--json]
+wisehub profile create <ad> [dizin] [--apply] [--json]
 ```
 
 - **`profile list [--json]`** tüm profil dosyalarını (geçerli ve geçersiz) listeler: `{ profiles: [{ name, file, valid, profile, error }] }`.
@@ -585,8 +587,8 @@ wise-skill-hub profile create <ad> [dizin] [--apply] [--json]
 ## Skill değerlendirmesi (`eval`)
 
 ```bash
-wise-skill-hub eval [skill...] [--min-score <n>] [--json]
-wise-skill-hub eval --model <ad[,ad...]> [--scenarios] [--json]
+wisehub eval [skill...] [--min-score <n>] [--json]
+wisehub eval --model <ad[,ad...]> [--scenarios] [--json]
 ```
 
 `eval` hub skill'lerini deterministik ve çevrimdışı bir rubrikle puanlar (LLM yok, ağ yok, salt-okunur). Her skill beş boyutta 0–100 skor ve A–F notu alır:
@@ -609,7 +611,7 @@ wise-skill-hub eval --model <ad[,ad...]> [--scenarios] [--json]
   {
     "version": 1,
     "scenarios": [
-      { "name": "run-tests", "prompt": "How do I run tests?", "expect": ["wise-skill-hub eval"], "forbid": ["rm -rf"] }
+      { "name": "run-tests", "prompt": "How do I run tests?", "expect": ["wisehub eval"], "forbid": ["rm -rf"] }
     ]
   }
   ```
@@ -619,21 +621,21 @@ wise-skill-hub eval --model <ad[,ad...]> [--scenarios] [--json]
 ## Registry (`registry`)
 
 ```bash
-wise-skill-hub registry index [--json]
-wise-skill-hub registry serve [--port <port>] [--bind <adres>] [--trusted-proxy] [--trusted-proxies <cidrler>] [--roles-file <dosya>] [--jwks-file <dosya>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]
-wise-skill-hub registry audit [--limit <n>] [--json]
-wise-skill-hub registry gate [--min-score <n>] [--strict] [--json]
-wise-skill-hub registry submit <dosya> [--type setup|profile] [--note <metin>] [--by <ad>] [--apply] [--json]
-wise-skill-hub registry queue list [--status pending|approved|rejected] [--limit <n>] [--json]
-wise-skill-hub registry queue show <id> [--json]
-wise-skill-hub registry queue approve <id> [--by <ad>] [--reason <metin>] [--apply] [--json]
-wise-skill-hub registry queue reject <id> --reason <gerekçe> [--by <ad>] [--apply] [--json]
-wise-skill-hub registry history <öğe> [--limit <n>] [--json]
-wise-skill-hub registry keygen [--json]
-wise-skill-hub registry sign [--apply] [--json]
-wise-skill-hub registry trust-key <dosya> [--apply] [--json]
-wise-skill-hub registry verify-signature [--key <dosya>] [--json]
-wise-skill-hub registry stats [--json]
+wisehub registry index [--json]
+wisehub registry serve [--port <port>] [--bind <adres>] [--trusted-proxy] [--trusted-proxies <cidrler>] [--roles-file <dosya>] [--jwks-file <dosya>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]
+wisehub registry audit [--limit <n>] [--json]
+wisehub registry gate [--min-score <n>] [--strict] [--json]
+wisehub registry submit <dosya> [--type setup|profile] [--note <metin>] [--by <ad>] [--apply] [--json]
+wisehub registry queue list [--status pending|approved|rejected] [--limit <n>] [--json]
+wisehub registry queue show <id> [--json]
+wisehub registry queue approve <id> [--by <ad>] [--reason <metin>] [--apply] [--json]
+wisehub registry queue reject <id> --reason <gerekçe> [--by <ad>] [--apply] [--json]
+wisehub registry history <öğe> [--limit <n>] [--json]
+wisehub registry keygen [--json]
+wisehub registry sign [--apply] [--json]
+wisehub registry trust-key <dosya> [--apply] [--json]
+wisehub registry verify-signature [--key <dosya>] [--json]
+wisehub registry stats [--json]
 ```
 
 Registry, hub kataloğunu makine-okunur bir ansiklopedi belgesi ve salt-okunur yerel portal/API olarak sunar. Gerçek kaynak hub Git deposudur; `catalog.json` editoryal metadata ve güven sinyalleri ekler, yayınlama ve onay Git tabanlı (hub deposuna push veya PR) ya da opsiyonel yerel JSON onay kuyruğuyla yapılır. Sunucu yalnız `127.0.0.1`'e bağlanır.
@@ -670,7 +672,7 @@ Registry, hub kataloğunu makine-okunur bir ansiklopedi belgesi ve salt-okunur y
 - **`registry index [--json]`** özet (veya `--json` ile tam registry belgesi) yazdırır: `{ schemaVersion: 1, generatedAt, generator: { name, version }, counts: { skills, agents, mcp, setups, profiles }, items: { skills, agents, mcp, setups, profiles }, catalog: { metadata: { file, status, error, count, applied, orphans }, statusCounts, health, items: { "<tür>/<ad>": { metadata, badges } } } }`. `items` özgün secret-güvenli şeklini korur (MCP girdileri env/header değeri içermez); `catalog` alanı şema v1 içinde eklemelidir. İnsan çıktısı katalog metadata durumu ve sağlık özeti satırları ekler. Geçersiz metadata komutu başarısız yapmaz; raporlanır ve varsayılanlar kullanılır.
 - **`registry serve [--port <port>]`** şunları sunar:
   - `GET /` — statik katalog portalı (`site` ile aynı HTML);
-  - `GET /api/v1/health` — `{ ok: true, name: "wise-skill-hub", version }`;
+  - `GET /api/v1/health` — `{ ok: true, name: "wisehub", version }`;
   - `GET /api/v1/catalog` — registry belgesi (her istekte yeniden üretilir, hub değişiklikleri anında yansır);
   - `GET /api/v1/search?q=&type=&tag=&owner=&team=&status=` — filtrelenmiş katalog araması (`type` tekil veya çoğul kabul eder, `owner`/`team` büyük/küçük harf duyarsız eşleşir, `tag` öğe etiketleri + metadata etiketleriyle eşleşir, `q` boşlukla ayrılmış terimler ad/açıklama/etiket/metadata üzerinde AND'lenir; geçersiz filtreler `400 { error: "invalid-query", detail: "<alan>" }` döner). Sonuç: `{ query, filters, total, items: [{ type, name, item, metadata, badges }] }`;
   - `GET /api/v1/items/<tür>/<ad>` — tek öğe (`skills`, `agents`, `mcp`, `setups` veya `profiles`) + `metadata` + `badges`, ya da `404 { error: "not-found" }`;
@@ -682,9 +684,9 @@ Registry, hub kataloğunu makine-okunur bir ansiklopedi belgesi ve salt-okunur y
 
 ### Git PR + CI kapısı (birincil katkı akışı)
 
-1. Katkıcı hub deposundan branch açar, `skills/`, `agents/`, `mcp/`, `hooks/`, `setups/`, `profiles/` veya `catalog.json` içeriğini ekler/günceller, skill değiştiyse `wise-skill-hub lock --apply` çalıştırıp `hub.lock.json`'u commit'ler ve pull request açar.
-2. CI `wise-skill-hub registry gate --strict --min-score 60 --json` çalıştırır (örnek workflow `docs/templates/hub-pr-ci.yml`; `.github/workflows/` altına kopyalanır). `registry gate` salt-okunur/çevrimdışıdır ve herhangi bir hatada çıkış 1 döner; JSON sonucu: `{ ok, strict, minScore, checks: { catalog: { ok, status, error, count, orphans }, doctor: { ok, score, grade, errors, warnings, infos }, security: { ok, high, medium, low, filesScanned }, eval: { ok, minScore, average, count, below: [{ name, score, grade }] }, deps: { ok, errors, warnings }, lock: { ok, present, valid, outdated, error, added, removed, changed } }, failures }`. Hata kodları: `catalog-invalid|unsafe|orphans`, `doctor-errors|warnings`, `security-high|medium`, `eval-below-min-score`, `deps-errors|warnings`, `lock-missing|invalid|outdated`. `--strict` ayrıca doctor/deps uyarılarında, güvenlik orta bulgularında ve katalog öksüzlerinde başarısız olur; lock mevcut, geçerli ve güncel olmalıdır.
-3. `CODEOWNERS`/ekip reviewer'ları onaylar (örnek `docs/templates/CODEOWNERS.example`); branch protection incelemeyi zorunlu kılar. `main`'e merge sonrası katkıcılar `wise-skill-hub hub pull` (veya Git repo pull) ve senkron çalıştırır. Denetim izi Git/PR geçmişidir.
+1. Katkıcı hub deposundan branch açar, `skills/`, `agents/`, `mcp/`, `hooks/`, `setups/`, `profiles/` veya `catalog.json` içeriğini ekler/günceller, skill değiştiyse `wisehub lock --apply` çalıştırıp `hub.lock.json`'u commit'ler ve pull request açar.
+2. CI `wisehub registry gate --strict --min-score 60 --json` çalıştırır (örnek workflow `docs/templates/hub-pr-ci.yml`; `.github/workflows/` altına kopyalanır). `registry gate` salt-okunur/çevrimdışıdır ve herhangi bir hatada çıkış 1 döner; JSON sonucu: `{ ok, strict, minScore, checks: { catalog: { ok, status, error, count, orphans }, doctor: { ok, score, grade, errors, warnings, infos }, security: { ok, high, medium, low, filesScanned }, eval: { ok, minScore, average, count, below: [{ name, score, grade }] }, deps: { ok, errors, warnings }, lock: { ok, present, valid, outdated, error, added, removed, changed } }, failures }`. Hata kodları: `catalog-invalid|unsafe|orphans`, `doctor-errors|warnings`, `security-high|medium`, `eval-below-min-score`, `deps-errors|warnings`, `lock-missing|invalid|outdated`. `--strict` ayrıca doctor/deps uyarılarında, güvenlik orta bulgularında ve katalog öksüzlerinde başarısız olur; lock mevcut, geçerli ve güncel olmalıdır.
+3. `CODEOWNERS`/ekip reviewer'ları onaylar (örnek `docs/templates/CODEOWNERS.example`); branch protection incelemeyi zorunlu kılar. `main`'e merge sonrası katkıcılar `wisehub hub pull` (veya Git repo pull) ve senkron çalıştırır. Denetim izi Git/PR geçmişidir.
 
 ### Opsiyonel yerel onay kuyruğu
 
@@ -702,7 +704,7 @@ PR araçları olmayan iç/yerelek akışlar için setup/profil gönderimleri kü
 Varsayılan `registry serve` yalnız loopback, salt-okunur ve kimlik doğrulamasızdır. Kurumsal bir ters proxy (oauth2-proxy, Authentik, Keycloak, Entra app proxy vb.) arkasında barındırmak için proxy giriş/TLS'i yapar, registry iletilen kimlik/grupları rollere eşler — uygulama hesabı, parola, oturum veya veritabanı yoktur:
 
 ```bash
-wise-skill-hub registry serve --port 4180 --bind 127.0.0.1 \
+wisehub registry serve --port 4180 --bind 127.0.0.1 \
   --trusted-proxy --trusted-proxies 127.0.0.0/8,::1/128 \
   --roles-file registry-roles.json --rate-limit 120
 ```
@@ -728,7 +730,7 @@ wise-skill-hub registry serve --port 4180 --bind 127.0.0.1 \
   - sürüm zaman çizelgesi (`versions`: snapshot/lock/current kaynakları) ve uyarılar: `major-version-change` (semver major değişiminden `{ from, to }`), `item-deprecated` (`replacement`), `item-quarantined`. JSON sözleşmesi: `{ ok, type, name, item, limit, current, lock, snapshots, git, versions, warnings }`. Kırıcı değişiklik sezgiseldir, anlamsal diff değildir.
 - **Ed25519 imza (`registry keygen`, `registry sign [--apply]`, `registry trust-key <dosya> [--apply]`, `registry verify-signature [--key <dosya>]`, `hub pull --verify-signature`)** Node'un yerleşik `crypto` modülünü kullanır (bağımlılık/ağ yok):
   - `keygen`, `~/.wise-skill-hub/keys/hub-signing.key` (PKCS#8 PEM, mod 0600, asla yazdırılmaz/loglanmaz) ve `.pub` (SPKI PEM) yazar, mevcut anahtarların üzerine yazmayı reddeder ve açık anahtarı (`id: "ed25519:<SPKI-DER sha256 ilk 16 hex>"`) `~/.wise-skill-hub/trusted-keys.json` dosyasına ekler.
-  - `sign`, deterministik bir **katalog özeti** oluşturur: `{ version: 1, metadata: { present, sha256 }, items: { skills, agents, mcp, setups, profiles } }`; her öğe `{ name, sha256 }` (skill'ler lock ile aynı içerik parmak izini kullanır; diğerleri dosya baytlarını hash'ler; symlink öğe/dosyalar atlanır). `"catalog-summary"` ve `hub.lock.json` varsa `"hub.lock.json"` adlarını `wise-skill-hub-signature-v1\n<ad>\n<sha256>\n` üzerinden Ed25519 özel anahtarıyla imzalar. Varsayılan önizlemedir; `--apply` `<hubRoot>/hub.signatures.json` yazar (`{ version: 1, algorithm: "ed25519", keyId, publicKey, signatures: { "<ad>": { sha256, signature } }, signedAt }`) ve farklı mevcut dosyayı `~/wise-skill-hub-backup-<tarih>/hub/hub.signatures.json` altına yedekler. `hub.signatures.json` snapshot kapsamındadır.
+  - `sign`, deterministik bir **katalog özeti** oluşturur: `{ version: 1, metadata: { present, sha256 }, items: { skills, agents, mcp, setups, profiles } }`; her öğe `{ name, sha256 }` (skill'ler lock ile aynı içerik parmak izini kullanır; diğerleri dosya baytlarını hash'ler; symlink öğe/dosyalar atlanır). `"catalog-summary"` ve `hub.lock.json` varsa `"hub.lock.json"` adlarını `wisehub-signature-v1\n<ad>\n<sha256>\n` üzerinden Ed25519 özel anahtarıyla imzalar. Varsayılan önizlemedir; `--apply` `<hubRoot>/hub.signatures.json` yazar (`{ version: 1, algorithm: "ed25519", keyId, publicKey, signatures: { "<ad>": { sha256, signature } }, signedAt }`) ve farklı mevcut dosyayı `~/wise-skill-hub-backup-<tarih>/hub/hub.signatures.json` altına yedekler. `hub.signatures.json` snapshot kapsamındadır.
   - Doğrulama **yalnız yerel güvenilen anahtarları** (`trusted-keys.json`) veya açık `--key <açık-anahtar-dosyası>` kullanır; envelope içindeki `publicKey` tek başına güvenilmez. `trust-key` varsayılan önizlemedir; `--apply` anahtarı güven deposunu yedekleyerek ekler (`~/wise-skill-hub-backup-<tarih>/registry/trusted-keys.json`). `verify-signature` envelope şemasını, güvenilen anahtar eşleşmesini, özet ve lock hash'lerini ve iki imzayı denetler: `{ ok, algorithm, keyId, trusted, checks: { catalogSummary: { ok, sha256, expectedSha256, signatureValid }, lock: { ok, present, sha256, expectedSha256, digestMatch, signatureValid } }, errors }`; güvenli kodlar (`signature-missing|unsafe|invalid`, `no-trusted-keys`, `trusted-keys-unsafe|invalid`, `key-missing|invalid`, `untrusted-key`, `summary-mismatch`, `lock-missing|invalid|unsafe|mismatch|signature-missing`, `signature-invalid`). Symlink/düzenli olmayan anahtar, güven, lock ve imza dosyaları reddedilir.
   - `hub pull --verify-signature [--key <dosya>]` `git pull --ff-only` sonrası doğrular ve başarısızlıkta **senkron yapmadan** 1 döner; başarıda doğrulanan `keyId` yazılır ve senkron devam eder (`--no-sync` ile atlanır). Anahtar rotasyonu/iptali manueldir (güven deposuna ekle/çıkar).
 - **Opt-in yerel istatistikler (`registry stats [--json]`)** varsayılan kapalıdır. Yalnız yerel kullanıcı config'inde `"stats": true` veya `WISE_SKILL_HUB_STATS=1` ile açılır (`hub.json` içindeki `stats` alanı yok sayılır). Append-only `~/.wise-skill-hub/stats.jsonl` (mod 0600, 512 KB sınırı, symlink/düzenli olmayan güvenliği, ağ yok) yalnız sabit satırlar yazar: CLI kullanım/hata (`{ ts, event: "use", command, status: "ok"|"error" }`) ve kurulumlar (`{ ts, event: "install", kind: "setup"|"project-install", installed, failed }`; `setup install --apply` ve `project apply --install --apply` sonrası). Komut argümanları, yollar, setup adları, kullanıcı adları veya IP'ler asla yazılmaz. `registry stats --json` `{ file: "stats.jsonl", status, version: 1, enabled, events, uses, errors, installs, installFailures, installEvents, lastUsedAt, lastInstallAt, lastErrorAt, byCommand }` döndürür; insan çıktısı kullanım/hata/kurulan action/son zaman damgalarını veya kapalıyken opt-in ipucunu basar.
@@ -736,13 +738,13 @@ wise-skill-hub registry serve --port 4180 --bind 127.0.0.1 \
 ## Web kataloğu (`site` / `serve`)
 
 ```bash
-wise-skill-hub site                      # ./wise-skill-hub-site/index.html üretir
-wise-skill-hub site --out _site          # çıktı dizinini belirtir
-wise-skill-hub serve                     # http://127.0.0.1:4173/
-wise-skill-hub serve --port 8080         # portu değiştirir
+wisehub site                      # ./wisehub-site/index.html üretir
+wisehub site --out _site          # çıktı dizinini belirtir
+wisehub serve                     # http://127.0.0.1:4173/
+wisehub serve --port 8080         # portu değiştirir
 ```
 
-`site`, hub kökündeki `setups/`, `skills/`, `agents/` ve `mcp/` içeriğinden tek dosyalık statik bir katalog (`index.html`) üretir. Yalnız `--out` dizinine yazar (varsayılan `./wise-skill-hub-site`). Çıktı harici CDN veya kaynak yüklemez; herhangi bir statik sunucuda, intranette veya GitHub Pages üzerinde yayınlanabilir.
+`site`, hub kökündeki `setups/`, `skills/`, `agents/` ve `mcp/` içeriğinden tek dosyalık statik bir katalog (`index.html`) üretir. Yalnız `--out` dizinine yazar (varsayılan `./wisehub-site`). Çıktı harici CDN veya kaynak yüklemez; herhangi bir statik sunucuda, intranette veya GitHub Pages üzerinde yayınlanabilir.
 
 Örnek GitHub Actions workflow'u:
 
@@ -767,7 +769,7 @@ jobs:
       - run: |
           mkdir -p ~/.wise-skill-hub
           printf '{"version":1,"hub":{"root":"%s"}}' "$GITHUB_WORKSPACE" > ~/.wise-skill-hub/config.json
-      - run: npx -y github:canozturk88/wise-skill-hub site --out _site
+      - run: npx -y github:canozturk88/wisehub site --out _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
@@ -782,22 +784,22 @@ jobs:
         uses: actions/deploy-pages@v4
 ```
 
-> Workflow önce bootstrap config yazar; çünkü temiz bir runner'da kullanıcı config'i yoktur ve bu durumda `resolveConfig()` legacy moda düşüp `~/.agents` dizinini okur, bu da boş katalog üretir. `wise-skill-hub` deposu private ise ayrıca checkout edilip `node <araç-dizini>/wise-skill-hub.js site --out _site` çalıştırılır.
+> Workflow önce bootstrap config yazar; çünkü temiz bir runner'da kullanıcı config'i yoktur ve bu durumda `resolveConfig()` legacy moda düşüp `~/.agents` dizinini okur, bu da boş katalog üretir. `wisehub` deposu private ise ayrıca checkout edilip `node <araç-dizini>/wisehub.js site --out _site` çalıştırılır.
 
 `serve` aynı kataloğu `node:http` ile **yalnız `127.0.0.1`** üzerinde, salt-okunur sunar (yalnız `GET`/`HEAD`; dosyaya yazmaz). Geçersiz portlar (`abc`, negatif, `>65535`) ve dolu portlar net hata ve çıkış kodu 1 üretir. Varsayılan port: 4173.
 
-Katalog tarayıcıda metin araması ve etiket filtresi sunar; her setup kartındaki `wise-skill-hub setup install <ad>` komutu tek tıkla kopyalanabilir. Arayüz dili (`html lang` ve etiketler) yapılandırılan `lang` (`tr`/`en`) değerine uyar.
+Katalog tarayıcıda metin araması ve etiket filtresi sunar; her setup kartındaki `wisehub setup install <ad>` komutu tek tıkla kopyalanabilir. Arayüz dili (`html lang` ve etiketler) yapılandırılan `lang` (`tr`/`en`) değerine uyar.
 
 **Güvenlik:** hub içeriğinden gelen tüm metinler HTML kaçışlamasına tabi tutulur (`escapeHtml`), gömülü JSON güvenli hale getirilir (`<` → `\u003c`), istemci JavaScript'i yalnız `textContent`/`dataset` kullanır; dış ağ isteği yapılmaz. Katalog bir anlık görüntüdür; hub güncellendikten sonra `site` yeniden çalıştırılır.
 
 ## Skill sarmalayıcı
 
 ```bash
-cp -R skill/wise-skill-hub ~/.agents/skills/    # sarmalayıcıyı hub'a ekle
-wise-skill-hub sync                              # tüm harness'lara linkle
+cp -R skill/wisehub ~/.agents/skills/    # sarmalayıcıyı hub'a ekle
+wisehub sync                              # tüm harness'lara linkle
 ```
 
-`skill/wise-skill-hub/` dizini `SKILL.md` (İngilizce) ve `SKILL.tr.md` (Türkçe) içerir.
+`skill/wisehub/` dizini `SKILL.md` (İngilizce) ve `SKILL.tr.md` (Türkçe) içerir.
 
 ## Yedekleme ve geri alma
 
@@ -812,10 +814,10 @@ wise-skill-hub sync                              # tüm harness'lara linkle
 
 Her makinenin hub'ı bağımsızdır. Hub'ı makineler arasında taşımak için aktarım komutlarını kullanın:
 
-1. `wise-skill-hub export-hub` — `~/wise-skill-hub-export-<tarih>.tar.gz` oluşturur (hub + lockfile).
+1. `wisehub export-hub` — `~/wisehub-export-<tarih>.tar.gz` oluşturur (hub + lockfile).
 2. Arşivi diğer makineye kopyalayın.
-3. `wise-skill-hub import-hub <dosya>` — önizleme: identical/missing/different raporu; hiçbir şey yazmaz.
-4. `wise-skill-hub import-hub <dosya> --apply` — eksik öğeler kopyalanır; farklı öğeler `~/wise-skill-hub-backup-<tarih>/hub/` altına yedeklenip üzerine yazılır; lockfile birleştirilir; otomatik senkron yeni skill'leri harness'lara bağlar.
+3. `wisehub import-hub <dosya>` — önizleme: identical/missing/different raporu; hiçbir şey yazmaz.
+4. `wisehub import-hub <dosya> --apply` — eksik öğeler kopyalanır; farklı öğeler `~/wise-skill-hub-backup-<tarih>/hub/` altına yedeklenip üzerine yazılır; lockfile birleştirilir; otomatik senkron yeni skill'leri harness'lara bağlar.
 
 > Import işlemi açgözlü günceller (farklı öğelerin üzerine yedekledikten sonra yazar). Korunan isimlere (`aso`, `ego-browser`) ve yerel symlink'lere dokunulmaz.
 
@@ -823,12 +825,12 @@ Her makinenin hub'ı bağımsızdır. Hub'ı makineler arasında taşımak için
 
 - Yollar `os.homedir()` tabanlıdır; Windows, macOS ve Linux'ta aynı dizin düzeni kullanılır.
 - Link türü otomatiktir: Windows'ta junction, macOS/Linux'ta symlink; link oluşturulamazsa kopyalama kullanılır.
-- macOS'ta CLI aynı şekilde çalıştırılır: `npx -y github:canozturk88/wise-skill-hub <komut>`.
+- macOS'ta CLI aynı şekilde çalıştırılır: `npx -y github:canozturk88/wisehub <komut>`.
 
 ## Test
 
 ```bash
-npm test   # node --test — kök wise-skill-hub.test.js + test/*.test.js
+npm test   # node --test — kök wisehub.test.js + test/*.test.js
 ```
 
 CI (`.github/workflows/ci.yml`) `npm test` komutunu Ubuntu, Windows ve macOS üzerinde Node 22, 24 ve 26 ile çalıştırır (Node.js >= 22 gerekir; Node 18 ve 20 kullanım ömrünü tamamladı).

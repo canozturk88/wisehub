@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — yerel katalog HTTP sunucusu (yalnız 127.0.0.1, salt-okunur).
+// wisehub — yerel katalog HTTP sunucusu (yalnız 127.0.0.1, salt-okunur).
 // Sıfır bağımlılık, Node >= 22.
 const http = require('node:http');
 const { collectCatalogData, renderSiteHtml } = require('./site.js');

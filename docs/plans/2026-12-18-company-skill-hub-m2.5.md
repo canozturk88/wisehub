@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Sıfır npm bağımlılığı; yalnız Node gömülü modülleri (`fs`, `path`, `os`, `node:http`, `node:test`, `node:assert`). CommonJS. Node ≥ 18; Windows + macOS + Linux.
-- M1/M2 modülleri ve export'ları korunur; yeni fonksiyonlar `wise-skill-hub.js`'ten re-export edilir.
+- M1/M2 modülleri ve export'ları korunur; yeni fonksiyonlar `wisehub.js`'ten re-export edilir.
 - **Salt-okunur:** `site` yalnız `--out` dizinine yazar; `serve` hiçbir dosyaya yazmaz, yalnız GET/HEAD kabul eder ve yalnız `127.0.0.1`'e bağlanır.
 - **Güvenlik (XSS):** SKILL.md/agent/MCP/setup içeriklerinden gelen tüm metinler HTML'e yazılırken `escapeHtml` ile kaçışlanır; gömülü JSON `<script type="application/json">` içinde `<` → `\u003c` kaçışlanır; istemci JS'i veriyi `textContent`/`dataset` ile kullanır, veri içeren `innerHTML` yoktur. Harici http(s) kaynak/CDN yüklenmez.
 - **Ağ:** `serve` yalnız localhost; `site`/`serve` dış ağa çıkmaz.
@@ -39,7 +39,7 @@ Spec'in ima ettiği ama task'ların doğrudan kapsamadığı, kullanıcıyı en 
 - Create: `src/site.js`
 - Create: `test/site.test.js`
 - Modify: `src/messages.js` (yeni `site.*` anahtarları en+tr)
-- Modify: `wise-skill-hub.js` (yeni export'ları re-export et; main wiring Task 3'te)
+- Modify: `wisehub.js` (yeni export'ları re-export et; main wiring Task 3'te)
 
 **Interfaces:**
 - Consumes: `resolveConfig` (config.js), `loadJsonFile` (config.js), `parseAgentMarkdown` (agents.js), `readSetupFile`, `stripMcpDef` (mcp.js), `t` (messages.js).
@@ -65,15 +65,15 @@ Spec'in ima ettiği ama task'ların doğrudan kapsamadığı, kullanıcıyı en 
     - Hiçbir okuma throw etmez (try/catch; dizin yoksa boş dizi).
   - `escapeHtml(s) → string` — `& < > " '` → `&amp; &lt; &gt; &quot; &#39;`.
   - `renderSiteHtml(data) → string` — tek HTML dokümanı:
-    - `<!doctype html><html lang="${data.lang}">`, `<meta charset="utf-8">`, viewport, `<title>` (wise-skill-hub — hubName, escape'li).
+    - `<!doctype html><html lang="${data.lang}">`, `<meta charset="utf-8">`, viewport, `<title>` (wisehub — hubName, escape'li).
     - Gömülü veri: `<script type="application/json" id="catalog-data">${escapeJsonForScript(data)}</script>` — `escapeJsonForScript` = `JSON.stringify(obj)` sonrası `<` → `\u003c` (ve `>` → `\u003e` güvenli olsun diye). Toplam `</script>` sayısı dokümanda tam **2** olmalı (veri script'i + istemci JS script'i).
     - Inline `<style>` (koyu/açık okunur sade kart düzeni, `.card`, `.tag`, `.hidden{display:none}` vb.) ve inline `<script>` (harici URL yok).
     - Başlık + hubName + `t(lang,'site.generated',{date})` + arama `<input id="search" placeholder="...">` + tag filtresi: setup'lardan toplanan benzersiz tag'ler (sıralı) `<button class="tag" data-tag="${escapeHtml(tag)}">` + "Tümü" butonu (`data-tag=""`).
-    - **Setups bölümü:** `t(lang,'site.setups')` başlığı; her setup için `<article class="card setup" data-tags="${escapeHtml(tags.join(' '))}" data-text="${escapeHtml(searchText)}">`: `<h3>${escapeHtml(name)}</h3>`, açıklama, `recommendedBy` satırı, tag rozetleri, içerdiği skill/agent/mcp listeleri (escape'li), kurulum komutu `<code>wise-skill-hub setup install ${escapeHtml(name)}</code>` + `<button class="copy" data-copy="${escapeHtml('wise-skill-hub setup install ' + name)}">`. `searchText` = ad + açıklama + recommendedBy + tags + item adları, `.toLowerCase()`. Setup yoksa `<p class="empty">` boş durum mesajı.
+    - **Setups bölümü:** `t(lang,'site.setups')` başlığı; her setup için `<article class="card setup" data-tags="${escapeHtml(tags.join(' '))}" data-text="${escapeHtml(searchText)}">`: `<h3>${escapeHtml(name)}</h3>`, açıklama, `recommendedBy` satırı, tag rozetleri, içerdiği skill/agent/mcp listeleri (escape'li), kurulum komutu `<code>wisehub setup install ${escapeHtml(name)}</code>` + `<button class="copy" data-copy="${escapeHtml('wisehub setup install ' + name)}">`. `searchText` = ad + açıklama + recommendedBy + tags + item adları, `.toLowerCase()`. Setup yoksa `<p class="empty">` boş durum mesajı.
     - **Skills / Agents / MCP bölümleri:** her öğe `<li class="item" data-text="${escapeHtml(searchText)}">` içinde escape'li ad + açıklama (+ MCP'de transport bilgisi, `sourceUrl` varsa düz metin olarak escape'li gösterilir, tıklanabilir link yok). Boşsa boş durum satırı.
     - **İstemci JS (statik metin):** `search` input → `.setup` ve `.item` öğelerini `data-text.includes(q)` ile `hidden` toggle; `.tag` tıklaması → aktif tag (tek seçim; aynı tag'e tekrar tıklama temizler) ve `.setup` öğelerini `data-tags` kelime eşleşmesi + arama ile filtrele; `.copy` tıklaması → `navigator.clipboard.writeText(btn.dataset.copy)` (yoksa sessizce yut). Veri içeren `innerHTML` kullanılmaz; JS kodu sabittir, veri interpolasyonu yapmaz.
   - `cmdSite({ out = null, resolved = resolveConfig(), log = console.log, err = console.error, now = new Date() } = {}) → number`:
-    - `outDir = path.resolve(out || 'wise-skill-hub-site')`; `data = collectCatalogData({ resolved, now })`; `html = renderSiteHtml(data)`; `fs.mkdirSync(outDir, {recursive:true})`; `fs.writeFileSync(path.join(outDir,'index.html'), html, 'utf8')` (try/catch → `err(e.message)` + 1).
+    - `outDir = path.resolve(out || 'wisehub-site')`; `data = collectCatalogData({ resolved, now })`; `html = renderSiteHtml(data)`; `fs.mkdirSync(outDir, {recursive:true})`; `fs.writeFileSync(path.join(outDir,'index.html'), html, 'utf8')` (try/catch → `err(e.message)` + 1).
     - `log(t(data.lang, 'site.written', { file, setups: data.setups.length, skills: data.skills.length, agents: data.agents.length, mcp: data.mcp.length }))`; return 0.
 
 - [ ] **Step 1: Başarısız testleri yaz — `test/site.test.js`**
@@ -85,7 +85,7 @@ const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const {
   collectCatalogData, renderSiteHtml, escapeHtml, cmdSite, resolveConfig, t,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-site-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
@@ -136,7 +136,7 @@ test('escapeHtml + renderSiteHtml: içerik, komut, filtre, gömülü JSON parse 
   assert.ok(html.startsWith('<!doctype html>'));
   assert.ok(html.includes('<html lang="en">'));
   assert.ok(html.includes('id="catalog-data"'));
-  assert.ok(html.includes('wise-skill-hub setup install postgres'));
+  assert.ok(html.includes('wisehub setup install postgres'));
   assert.ok(html.includes('id="search"'));
   assert.ok(html.includes('data-tag="postgres"') && html.includes('data-tag="sql"'));
   assert.ok(html.includes('class="card setup"'));
@@ -188,7 +188,7 @@ test('cmdSite: --out dizinine index.html yazar; dosya hedefinde hata 1 (Review F
 
 Run: `node --test test/site.test.js` → `collectCatalogData is not a function` → FAIL.
 
-- [ ] **Step 3: `src/site.js` yaz; `src/messages.js`'e `site.*` anahtarlarını (en+tr) ekle; `wise-skill-hub.js`'ten re-export et**
+- [ ] **Step 3: `src/site.js` yaz; `src/messages.js`'e `site.*` anahtarlarını (en+tr) ekle; `wisehub.js`'ten re-export et**
 
 Kurallar Interfaces'te. Export'a ekle: `collectCatalogData, renderSiteHtml, escapeHtml, cmdSite` (ek yardımcılar public olmak zorunda değil). `site.*` gerekli anahtarlar: `site.title, site.generated, site.searchPlaceholder, site.allTags, site.setups, site.skills, site.agents, site.mcp, site.noSetups, site.noSkills, site.noAgents, site.noMcp, site.copy, site.recommendedBy, site.written`.
 
@@ -199,7 +199,7 @@ Run: `npm test` → 157 eski + 4 yeni test PASS.
 - [ ] **Step 5: Commit**
 
 ```
-git add src/site.js test/site.test.js src/messages.js wise-skill-hub.js
+git add src/site.js test/site.test.js src/messages.js wisehub.js
 git commit -m "feat: statik katalog üretimi — collectCatalogData, renderSiteHtml, site komutu"
 ```
 
@@ -211,7 +211,7 @@ git commit -m "feat: statik katalog üretimi — collectCatalogData, renderSiteH
 - Create: `src/serve.js`
 - Create: `test/serve.test.js`
 - Modify: `src/messages.js` (`serve.*` anahtarları en+tr)
-- Modify: `wise-skill-hub.js` (re-export; main wiring Task 3'te)
+- Modify: `wisehub.js` (re-export; main wiring Task 3'te)
 
 **Interfaces:**
 - Consumes: `node:http`; `collectCatalogData`, `renderSiteHtml` (site.js); `resolveConfig` (config.js); `t` (messages.js).
@@ -240,7 +240,7 @@ const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { EventEmitter } = require('node:events');
 const http = require('node:http');
-const { createCatalogServer, cmdServe, parsePort, resolveConfig } = require('../wise-skill-hub.js');
+const { createCatalogServer, cmdServe, parsePort, resolveConfig } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-serve-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
@@ -354,7 +354,7 @@ test('parsePort + cmdServe: doğrulama, 127.0.0.1 listen, hata yolları (Review 
 
 Run: `node --test test/serve.test.js` → `createCatalogServer is not a function` → FAIL.
 
-- [ ] **Step 3: `src/serve.js` yaz; `src/messages.js`'e `serve.invalidPort`, `serve.listening`, `serve.failed` (en+tr) ekle; `wise-skill-hub.js`'ten re-export et**
+- [ ] **Step 3: `src/serve.js` yaz; `src/messages.js`'e `serve.invalidPort`, `serve.listening`, `serve.failed` (en+tr) ekle; `wisehub.js`'ten re-export et**
 
 Kurallar Interfaces'te. Export'a ekle: `createCatalogServer, parsePort, cmdServe`.
 
@@ -367,7 +367,7 @@ Run: `npm test` → tüm testler PASS.
 - [ ] **Step 5: Commit**
 
 ```
-git add src/serve.js test/serve.test.js src/messages.js wise-skill-hub.js
+git add src/serve.js test/serve.test.js src/messages.js wisehub.js
 git commit -m "feat: yerel katalog sunucusu — createCatalogServer + serve komutu (127.0.0.1)"
 ```
 
@@ -376,14 +376,14 @@ git commit -m "feat: yerel katalog sunucusu — createCatalogServer + serve komu
 ### Task 3: CLI bağlantısı + `SKILL.md` + README
 
 **Files:**
-- Modify: `wise-skill-hub.js` (VALUE_FLAGS, RESOLVED_COMMANDS, HELP, main `site`/`serve`, export kontrolü)
-- Modify: `skill/wise-skill-hub/SKILL.md`
+- Modify: `wisehub.js` (VALUE_FLAGS, RESOLVED_COMMANDS, HELP, main `site`/`serve`, export kontrolü)
+- Modify: `skill/wisehub/SKILL.md`
 - Modify: `README.md`
 - Modify: `test/cli.test.js`
 
 **Interfaces:**
 - Consumes: `cmdSite` (site.js), `cmdServe` (serve.js).
-- Produces (`wise-skill-hub.js`):
+- Produces (`wisehub.js`):
   - `VALUE_FLAGS = new Set(['dir','harnesses','lang','md','source','out','port'])`.
   - `RESOLVED_COMMANDS`'a `'site'`, `'serve'` eklenir.
   - `main` switch:
@@ -392,13 +392,13 @@ git commit -m "feat: yerel katalog sunucusu — createCatalogServer + serve komu
       (`--port abc` → `Number('abc')` = `NaN` → `parsePort(NaN)` → `EINVALID` → `cmdServe` `err` + 1; `--port` değersiz (false) → varsayılan 4173.)
   - `HELP`'e satırlar:
     ```
-    wise-skill-hub site [--out <dizin>]     Hub içeriğinden statik web kataloğu üret (default: ./wise-skill-hub-site)
-    wise-skill-hub serve [--port <port>]    Kataloğu localhost'ta aç (127.0.0.1, default port 4173)
+    wisehub site [--out <dizin>]     Hub içeriğinden statik web kataloğu üret (default: ./wisehub-site)
+    wisehub serve [--port <port>]    Kataloğu localhost'ta aç (127.0.0.1, default port 4173)
     ```
     Not satırı: `Not: registry/portal M3'te gelecek.` (M2.5 notu kaldırılır).
   - `module.exports` Task 1/2 export'larının tamamını içerir: `collectCatalogData, renderSiteHtml, escapeHtml, cmdSite, createCatalogServer, parsePort, cmdServe`.
-  - `skill/wise-skill-hub/SKILL.md`: komut tablosuna `site`, `serve` satırları; kurallar bölümüne: `serve` salt-okunur ve yalnız `127.0.0.1`; `site` statik çıktıyı paylaşmak için (GitHub Pages/intranet); tarayıcıdan katalogda arama/tag filtresi ve `setup install` komutu kopyalama.
-  - `README.md`: "Web kataloğu (`site` / `serve`)" bölümü: `site` kullanımı + varsayılan çıktı dizini, statik host/GitHub Pages notu + örnek GitHub Actions workflow snippet'i (checkout → `npx wise-skill-hub site --out _site` → upload-pages-artifact/deploy-pages), `serve --port`, arama/filtre, dil (`lang`), güvenlik (salt-okunur, escape, 127.0.0.1); M2.5 durumu güncellenir (sıradaki M3 registry/portal).
+  - `skill/wisehub/SKILL.md`: komut tablosuna `site`, `serve` satırları; kurallar bölümüne: `serve` salt-okunur ve yalnız `127.0.0.1`; `site` statik çıktıyı paylaşmak için (GitHub Pages/intranet); tarayıcıdan katalogda arama/tag filtresi ve `setup install` komutu kopyalama.
+  - `README.md`: "Web kataloğu (`site` / `serve`)" bölümü: `site` kullanımı + varsayılan çıktı dizini, statik host/GitHub Pages notu + örnek GitHub Actions workflow snippet'i (checkout → `npx wisehub site --out _site` → upload-pages-artifact/deploy-pages), `serve --port`, arama/filtre, dil (`lang`), güvenlik (salt-okunur, escape, 127.0.0.1); M2.5 durumu güncellenir (sıradaki M3 registry/portal).
 
 - [ ] **Step 1: Başarısız testleri ekle — `test/cli.test.js`**
 
@@ -438,18 +438,18 @@ test('CLI site/serve: geçici HOME ile site üretir, geçersiz port 1 döner', (
 
 Run: `node --test test/cli.test.js` → `site` bilinmeyen komut / parseCliArgs out/port değer bayrağı değil → FAIL.
 
-- [ ] **Step 3: `wise-skill-hub.js`, `SKILL.md`, `README.md` güncelle**
+- [ ] **Step 3: `wisehub.js`, `SKILL.md`, `README.md` güncelle**
 
-Interfaces'teki bağlantılar. `wise-skill-hub.js`'te `const siteMod = require('./src/site.js'); const serveMod = require('./src/serve.js');` eklenir. `SKILL.md` yalnız repo dosyası güncellenir (gerçek HOME'a kopyalanmaz).
+Interfaces'teki bağlantılar. `wisehub.js`'te `const siteMod = require('./src/site.js'); const serveMod = require('./src/serve.js');` eklenir. `SKILL.md` yalnız repo dosyası güncellenir (gerçek HOME'a kopyalanmaz).
 
 - [ ] **Step 4: Tüm testleri çalıştır — PASS bekleniyor**
 
-Run: `npm test` → tüm testler PASS; `node wise-skill-hub.js --help` site/serve satırlarını gösterir.
+Run: `npm test` → tüm testler PASS; `node wisehub.js --help` site/serve satırlarını gösterir.
 
 - [ ] **Step 5: Commit**
 
 ```
-git add wise-skill-hub.js skill/wise-skill-hub/SKILL.md README.md test/cli.test.js
+git add wisehub.js skill/wisehub/SKILL.md README.md test/cli.test.js
 git commit -m "feat: CLI site/serve wiring + SKILL.md ve README web kataloğu bölümü"
 ```
 

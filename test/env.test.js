@@ -6,7 +6,7 @@ const path = require('path');
 const os = require('os');
 const {
   resolveConfig, collectEnvSnapshot, diffEnvSnapshots, cmdEnvSnapshot, cmdEnvCompare,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-env-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }

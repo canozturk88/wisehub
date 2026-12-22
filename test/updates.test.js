@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { checkUpdate, checkUpstream, cmdCheck, cmdApply, scanDir, legacyResolved, resolveConfig } = require('../wise-skill-hub.js');
+const { checkUpdate, checkUpstream, cmdCheck, cmdApply, scanDir, legacyResolved, resolveConfig } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-upd-')); }
 function mkSkill(dir, name, content) { const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }

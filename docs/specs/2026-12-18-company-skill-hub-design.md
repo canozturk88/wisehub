@@ -7,7 +7,7 @@
 
 ## Vizyon
 
-wise-skill-hub'ı kişisel bir araçtan çıkarıp, **şirketlerin/ekiplerin kendi AI coding ortamlarını (skill, agent, MCP, hazır setup'lar) kendi git hub'larında yönettiği çok-harness'lı bir hub** haline getirmek. Şirket yeni bir geliştiriciye tek bir repo/URL verir; geliştirici tek komutla kendi makinesine (Mac / Windows / Linux) ve kullandığı her harness'a (Claude Code, opencode, pi, Codex, Cursor, Copilot + özel) otomatik kurar. Tavsiye edilen setup'lar hem şirket içi özel hub'dan hem herkese açık repolardan gelebilir. Şirket çalışanları hub'ı **hem CLI'dan hem web'den** kullanır: hub içeriğinden üretilen statik katalog tarayıcıdan gezilir; sunuculu portal (login, web'den yayınlama/onay) M3'te gelir. Merkezi registry sonradan eklenebilecek şekilde tasarlanır.
+wisehub'ı kişisel bir araçtan çıkarıp, **şirketlerin/ekiplerin kendi AI coding ortamlarını (skill, agent, MCP, hazır setup'lar) kendi git hub'larında yönettiği çok-harness'lı bir hub** haline getirmek. Şirket yeni bir geliştiriciye tek bir repo/URL verir; geliştirici tek komutla kendi makinesine (Mac / Windows / Linux) ve kullandığı her harness'a (Claude Code, opencode, pi, Codex, Cursor, Copilot + özel) otomatik kurar. Tavsiye edilen setup'lar hem şirket içi özel hub'dan hem herkese açık repolardan gelebilir. Şirket çalışanları hub'ı **hem CLI'dan hem web'den** kullanır: hub içeriğinden üretilen statik katalog tarayıcıdan gezilir; sunuculu portal (login, web'den yayınlama/onay) M3'te gelir. Merkezi registry sonradan eklenebilecek şekilde tasarlanır.
 
 ## Problem
 
@@ -17,13 +17,13 @@ wise-skill-hub'ı kişisel bir araçtan çıkarıp, **şirketlerin/ekiplerin ken
 
 ## Kullanıcı senaryoları
 
-1. **Onboarding (yeni geliştirici):** `npx wise-skill-hub init <hub-url>` → OS/harness tespiti, hub klonu, config, sync, şirketin `defaultSetups` kurulumu (özet + onay; `--yes` ile otomatik).
+1. **Onboarding (yeni geliştirici):** `npx wisehub init <hub-url>` → OS/harness tespiti, hub klonu, config, sync, şirketin `defaultSetups` kurulumu (özet + onay; `--yes` ile otomatik).
 2. **Günlük kullanım:** `report`, `check`, `sync`, `hub pull` (git pull + sync), `apply [isim...]`.
 3. **Tavsiye/setup paylaşımı:** Ali `setups/frontend-setup.json` ekler (PR) veya `setup publish <dosya>`; başkası `setup list` / `setup show` / `setup install` ile inceler ve kurar.
 4. **Katkı:** geliştirici skill'ini hub reposuna `skills/<ad>/SKILL.md` olarak PR ile ekler.
 5. **Kişisel eski kullanım:** config dosyası yoksa bugünkü davranış aynen sürer.
 6. **Projeye göre öneri:** geliştirici projesini taratır (`scan`); projede kullanılan teknolojiler (ör. React Native + Expo, .NET, Python, Postgres) tespit edilir ve hub'daki etiketli setup'lar önerilir; isterse tek komutla kurar.
-7. **Web'den keşif:** çalışan tarayıcıdan şirket hub kataloğunu açar (statik host / GitHub Pages veya `wise-skill-hub serve`); setup/skill/agent/MCP'leri arar, filtreler, detayı ve kurulum komutunu görür.
+7. **Web'den keşif:** çalışan tarayıcıdan şirket hub kataloğunu açar (statik host / GitHub Pages veya `wisehub serve`); setup/skill/agent/MCP'leri arar, filtreler, detayı ve kurulum komutunu görür.
 
 ## Hedefler / Hedef olmayanlar / Anti-hedefler
 
@@ -223,21 +223,21 @@ Böylece `scan`, Postgres kullanan bir projede bu setup'ı önerir: "Postgres te
   Tespit edilen: typescript, node, postgres
   Önerilen setup'lar:
     ⭐ postgres (2 eşleşme: postgres, sql) — ali · mcp: pgbot, skills: pgbot
-       kur: wise-skill-hub setup install postgres
+       kur: wisehub setup install postgres
     ⭐ expo-mobile-setup (2 eşleşme: react-native, expo) — ayse · skills: ui-ux-pro-max, ...
   ```
 - Gizlilik: `.env` gibi dosyaların içeriği okunmaz/yazdırılmaz; yalnız dosya adı ve manifest sinyalleri kullanılır.
 - `--json` çıktısı ajan/otomasyon içindir (tespit edilen etiketler + önerilen setup'lar + eşleşen etiketler).
-- Ajan destekli akış: `skill/wise-skill-hub/SKILL.md` güncellenir — ajan `scan --json` çalıştırıp kullanıcıya öneri sunar, kurulum için onay ister.
+- Ajan destekli akış: `skill/wisehub/SKILL.md` güncellenir — ajan `scan --json` çalıştırıp kullanıcıya öneri sunar, kurulum için onay ister.
 - v1 bilinçli olarak LLM'siz ve kural tabanlıdır; ağ çağrısı yapmaz. AI destekli sıralama ileride (M3) opsiyoneldir.
 
 ### Web yüzeyi (katalog + portal)
 
 **Kademe 1 — Statik/yerel katalog (M2.5):**
 
-- **`wise-skill-hub site [--out <dizin>]`** — hub kökündeki `skills/` (SKILL.md ad + description), `agents/`, `mcp/`, `setups/` ve `hub.json`'dan tek sayfalık statik HTML (+ gömülü JSON veri) üretir (varsayılan çıktı `./wise-skill-hub-site/`). Vanilla HTML/CSS/JS; harici CDN yok; sıfır bağımlılık.
-- İçerik: setup kartları (ad, açıklama, `recommendedBy`, `tags`, içerdiği skill/agent/MCP, kopyalanabilir kurulum komutu `wise-skill-hub setup install <ad>`), skill/agent/MCP dizini, metin arama + tag filtresi. Dil `lang` config'ine göre tr/en.
-- **`wise-skill-hub serve [--port <port>]`** — aynı kataloğu `node:http` ile yalnız `127.0.0.1` üzerinde sunar (varsayılan port 4173); terminale URL basar; salt-okunur.
+- **`wisehub site [--out <dizin>]`** — hub kökündeki `skills/` (SKILL.md ad + description), `agents/`, `mcp/`, `setups/` ve `hub.json`'dan tek sayfalık statik HTML (+ gömülü JSON veri) üretir (varsayılan çıktı `./wisehub-site/`). Vanilla HTML/CSS/JS; harici CDN yok; sıfır bağımlılık.
+- İçerik: setup kartları (ad, açıklama, `recommendedBy`, `tags`, içerdiği skill/agent/MCP, kopyalanabilir kurulum komutu `wisehub setup install <ad>`), skill/agent/MCP dizini, metin arama + tag filtresi. Dil `lang` config'ine göre tr/en.
+- **`wisehub serve [--port <port>]`** — aynı kataloğu `node:http` ile yalnız `127.0.0.1` üzerinde sunar (varsayılan port 4173); terminale URL basar; salt-okunur.
 - Yayınlama: statik çıktı herhangi bir statik host'a (GitHub Pages / GitLab Pages / intranet) konur; hub reposunda CI ile üretim opsiyonel örnek workflow olarak dokümante edilir.
 - Güvenlik: kullanıcı girdisi yok, salt-okunur; SKILL.md/setup açıklamalarından gelen metinler HTML'e yazılırken escape edilir (XSS).
 
@@ -272,7 +272,7 @@ Yeni komutlar:
 
 ```bash
 # Şirketin onboarding README'sindeki tek satır:
-npx wise-skill-hub init https://github.com/acme/ai-hub
+npx wisehub init https://github.com/acme/ai-hub
 ```
 
 1. OS tespiti (win32 / darwin / linux) — link türü otomatik.
@@ -312,8 +312,8 @@ Linux: symlink + `~` yolları aynı; tar/platform davranışı mevcut; yollar `o
 
 ### Kod düzeni
 
-- Sıfır bağımlılık ve CommonJS kalır; ancak tek dosya büyümeyi taşıyamaz → `src/` altında modüller: `config.js`, `harnesses.js`, `sync.js`, `setups.js`, `mcp.js`, `hub-git.js`, `messages.js` (tr/en). `wise-skill-hub.js` ince bin girişi olur, mevcut export'lar korunur (testler kırılmasın).
-- Testler `node --test` ile; mevcut `wise-skill-hub.test.js` yeşil kalır.
+- Sıfır bağımlılık ve CommonJS kalır; ancak tek dosya büyümeyi taşıyamaz → `src/` altında modüller: `config.js`, `harnesses.js`, `sync.js`, `setups.js`, `mcp.js`, `hub-git.js`, `messages.js` (tr/en). `wisehub.js` ince bin girişi olur, mevcut export'lar korunur (testler kırılmasın).
+- Testler `node --test` ile; mevcut `wisehub.test.js` yeşil kalır.
 
 ### Test stratejisi
 
@@ -335,7 +335,7 @@ Bu bir **proje** — 3 milestone:
 1. Yeni harness'ların (opencode, pi, codex, cursor, copilot) agent ve MCP yolları/formatları — bu makinede canlı inceleme + resmi dokümanlar.
 2. Codex TOML MCP yazımı: v1'de destekle ya da raporla; güvenli minimal yazıcı değerlendirmesi.
 3. `skills` CLI'ın çoklu hedef desteğiyle ilişki (hub tek kaynak; `skills add` ile kaynak ekleme).
-4. npm paket adı/yayın (`wise-skill-hub`), lisans/ticari model, marka adı.
+4. npm paket adı/yayın (`wisehub`), lisans/ticari model, marka adı.
 5. Agent formatlarının harness'lar arası taşınabilirliği (hangi harness agent'ı nasıl tanımlıyor).
 6. `init` sonrası harness yeniden başlatma dışında ek adım gerekli mi.
 7. `scan` dedektör kapsamı ve etiket sözlüğü (v1: node, typescript, react, nextjs, react-native, expo, python, dotnet, go, rust, docker, github-actions, postgres, sql; genişletme config'ten mi kodla mı).

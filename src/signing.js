@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — Ed25519 imza: hub.lock.json + katalog özeti (hub.signatures.json).
+// wisehub — Ed25519 imza: hub.lock.json + katalog özeti (hub.signatures.json).
 // Sıfır bağımlılık, Node >= 22. Özel anahtar asla yazdırılmaz; yalnız yerel güvenilen açık anahtarlarla doğrulanır.
 const fs = require('fs');
 const path = require('path');
@@ -48,7 +48,7 @@ function isIsoDateString(v) {
 }
 
 function signaturePayload(name, sha256) {
-  return Buffer.from(`wise-skill-hub-signature-v1\n${name}\n${sha256}\n`, 'utf8');
+  return Buffer.from(`wisehub-signature-v1\n${name}\n${sha256}\n`, 'utf8');
 }
 
 function keyIdFor(publicKeyObject) {

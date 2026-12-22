@@ -8,7 +8,7 @@ const {
   resolveConfig, buildRegistry, searchCatalog, validateCatalogMetadata, loadCatalogMetadata,
   cmdLock, collectHubFiles, createSnapshot, cmdRegistryIndex, cmdRegistryAudit,
   appendAuditEntry, readAuditLog, parseAuditLimit,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cat-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }

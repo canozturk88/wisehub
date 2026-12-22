@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — agent primitifleri: Markdown frontmatter ayrıştırma, doğrulama, Codex TOML üretimi.
+// wisehub — agent primitifleri: Markdown frontmatter ayrıştırma, doğrulama, Codex TOML üretimi.
 // Sıfır bağımlılık, Node >= 22. Dosya yazmaz.
 
 const { isValidName } = require('./setups.js');

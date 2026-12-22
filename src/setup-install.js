@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — setup install plan/apply + show/install komutları.
+// wisehub — setup install plan/apply + show/install komutları.
 // Sıfır bağımlılık, Node >= 22. Plan/apply/show/install ağa çıkmaz:
 // yalnız hub + önbellekteki kaynaklar ve yerel dosyalar okunur/yazılır.
 const fs = require('fs');
@@ -354,7 +354,7 @@ function actionDetail(a) {
   if (a.kind === 'item-invalid') return a.message ? `: ${a.message}` : '';
   if (a.kind === 'env-missing') return Array.isArray(a.vars) && a.vars.length ? `: ${a.vars.join(', ')}` : '';
   if (a.kind === 'mcp-config-invalid') return a.error ? `: ${a.error}` : '';
-  if (a.kind === 'lock-missing') return ' (hub.lock.json missing; run wise-skill-hub lock --apply)';
+  if (a.kind === 'lock-missing') return ' (hub.lock.json missing; run wisehub lock --apply)';
   if (a.kind === 'lock-invalid') return a.error ? `: ${a.error}` : '';
   if (a.kind === 'lock-mismatch') return a.reason ? `: ${a.reason}` : '';
   return '';

@@ -7,7 +7,7 @@
 ## 1. Komut ve bayraklar
 
 ```bash
-wise-skill-hub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]
+wisehub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]
 ```
 
 - `--install`: profilin `setups` listesindeki her setup için `loadCatalog` + `findCatalogEntry` + `buildInstallPlan({entry, resolved, env, locked:false})` ile setup-install planı üretir.

@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — git modülü: clone/pull sarmalayıcıları + hub pull komutu.
+// wisehub — git modülü: clone/pull sarmalayıcıları + hub pull komutu.
 // Sıfır bağımlılık, Node >= 22.
 const { spawnSync } = require('child_process');
 const { resolveConfig } = require('./config.js');

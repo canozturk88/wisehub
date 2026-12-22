@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** `wise-skill-hub security scan [--strict] [--json]` komutuyla hub içeriğini (skill/agent dosyaları + MCP tanımları) statik risk desenlerine karşı taramak; secret değerlerini asla çıktıya yazmamak.
+**Goal:** `wisehub security scan [--strict] [--json]` komutuyla hub içeriğini (skill/agent dosyaları + MCP tanımları) statik risk desenlerine karşı taramak; secret değerlerini asla çıktıya yazmamak.
 
-**Architecture:** `src/security.js` hub dosyalarını (skills/agents recursive + mcp/*.json) güvenli şekilde toplayıp satır bazlı regex desenleri (`SECURITY_PATTERNS`) ve MCP env/header literal secret kontrolüyle tarar; `scanSecurity` yapısal sonucu, `cmdSecurityScan` insan/JSON çıktısı ve exit kodunu üretir. CLI `wise-skill-hub.js`'e `security scan` olarak bağlanır; mesajlar `messages.js` tr/en, dokümanlar README/SKILL/report.
+**Architecture:** `src/security.js` hub dosyalarını (skills/agents recursive + mcp/*.json) güvenli şekilde toplayıp satır bazlı regex desenleri (`SECURITY_PATTERNS`) ve MCP env/header literal secret kontrolüyle tarar; `scanSecurity` yapısal sonucu, `cmdSecurityScan` insan/JSON çıktısı ve exit kodunu üretir. CLI `wisehub.js`'e `security scan` olarak bağlanır; mesajlar `messages.js` tr/en, dokümanlar README/SKILL/report.
 
 **Tech Stack:** Node.js ≥ 18, CommonJS, sıfır npm bağımlılığı, `node:test` + `node:assert`, gömülü `fs`/`path`.
 
@@ -38,7 +38,7 @@ Spec'in ima ettiği ama task'ların doğrudan kapsamadığı, kullanıcıyı en 
 - Create: `src/security.js`
 - Create: `test/security.test.js`
 - Modify: `src/messages.js` (`security.*` anahtarları en+tr)
-- Modify: `wise-skill-hub.js` (re-export: `scanSecurity`, `cmdSecurityScan`, `SECURITY_PATTERNS`; CLI wiring Task 2'de)
+- Modify: `wisehub.js` (re-export: `scanSecurity`, `cmdSecurityScan`, `SECURITY_PATTERNS`; CLI wiring Task 2'de)
 
 **Interfaces:**
 - Consumes: `resolveConfig` (config.js), `loadJsonFile` (config.js), `t` (messages.js).
@@ -73,7 +73,7 @@ Spec'in ima ettiği ama task'ların doğrudan kapsamadığı, kullanıcıyı en 
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { scanSecurity, cmdSecurityScan, resolveConfig, SECURITY_PATTERNS } = require('../wise-skill-hub.js');
+const { scanSecurity, cmdSecurityScan, resolveConfig, SECURITY_PATTERNS } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-sec-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -215,7 +215,7 @@ test('cmdSecurityScan: exit kodları (high/medium/low) + --json sözleşmesi + d
 
 Run: `node --test test/security.test.js` → `scanSecurity is not a function` → FAIL.
 
-- [ ] **Step 3: `src/security.js` yaz; `src/messages.js`'e `security.*` anahtarlarını (en+tr) ekle; `wise-skill-hub.js`'ten re-export et**
+- [ ] **Step 3: `src/security.js` yaz; `src/messages.js`'e `security.*` anahtarlarını (en+tr) ekle; `wisehub.js`'ten re-export et**
 
 Kurallar Interfaces'te. Export'a ekle: `SECURITY_PATTERNS, scanSecurity, cmdSecurityScan`. Mesaj anahtarları: `security.msg.<code>` (her kod için), `security.header`, `security.noFindings`, `security.findingLine`, `security.summary`, `security.disclaimer`.
 
@@ -226,7 +226,7 @@ Run: `npm test` → mevcut testler + test/security.test.js (5 test) PASS.
 - [ ] **Step 5: Commit**
 
 ```
-git add src/security.js test/security.test.js src/messages.js wise-skill-hub.js
+git add src/security.js test/security.test.js src/messages.js wisehub.js
 git commit -m "feat: security scan engine — static pattern findings, secret-safe"
 ```
 
@@ -235,14 +235,14 @@ git commit -m "feat: security scan engine — static pattern findings, secret-sa
 ### Task 2: CLI (`security scan`) + dokümanlar
 
 **Files:**
-- Modify: `wise-skill-hub.js` (`RESOLVED_COMMANDS`'a `security`, HELP_EN/HELP_TR satırı, main `security` case'i, export listesi tam mı kontrol)
+- Modify: `wisehub.js` (`RESOLVED_COMMANDS`'a `security`, HELP_EN/HELP_TR satırı, main `security` case'i, export listesi tam mı kontrol)
 - Modify: `test/cli.test.js` (yeni testler)
-- Modify: `README.md`, `README.tr.md`, `skill/wise-skill-hub/SKILL.md`, `skill/wise-skill-hub/SKILL.tr.md`, `docs/report.md`, `docs/report.tr.md`
+- Modify: `README.md`, `README.tr.md`, `skill/wisehub/SKILL.md`, `skill/wisehub/SKILL.tr.md`, `docs/report.md`, `docs/report.tr.md`
 
 **Interfaces:**
 - Consumes: `cmdSecurityScan` (security.js).
 - Produces:
-  - `wise-skill-hub.js`: `RESOLVED_COMMANDS.add('security')`; main `case 'security'`: `rest[0] === 'scan'` ise `securityMod.cmdSecurityScan({ resolved, strict: !!flags.strict, json: !!flags.json })`; değilse `usage('wise-skill-hub security scan [--strict] [--json]')` + 1. HELP_EN satırı: `wise-skill-hub security scan [--strict] [--json]  Scan hub content for risky patterns (static heuristics; not a guarantee)`; HELP_TR: `wise-skill-hub security scan [--strict] [--json]  Hub içeriğini risk desenlerine göre tara (statik sezgisel; garanti değil)`. Export `SECURITY_PATTERNS, scanSecurity, cmdSecurityScan` (Task 1'de eklendi; doğrula).
+  - `wisehub.js`: `RESOLVED_COMMANDS.add('security')`; main `case 'security'`: `rest[0] === 'scan'` ise `securityMod.cmdSecurityScan({ resolved, strict: !!flags.strict, json: !!flags.json })`; değilse `usage('wisehub security scan [--strict] [--json]')` + 1. HELP_EN satırı: `wisehub security scan [--strict] [--json]  Scan hub content for risky patterns (static heuristics; not a guarantee)`; HELP_TR: `wisehub security scan [--strict] [--json]  Hub içeriğini risk desenlerine göre tara (statik sezgisel; garanti değil)`. Export `SECURITY_PATTERNS, scanSecurity, cmdSecurityScan` (Task 1'de eklendi; doğrula).
   - Docs: README.md/README.tr.md komut tablosu + "Security scan (`security scan`)" bölümü (statik/heuristik uyarısı, kod/severity tablosu, `--strict`/exit kodları, JSON sözleşmesi, secret güvenliği, `.env` okunmaz); SKILL.md/SKILL.tr.md tablo satırı + kural (security scan salt-okunur/statik; bulgular garanti değil; ajan bulguları kullanıcıya özetler, otomatik düzeltme yapmaz); report.md/report.tr.md "What it does" maddesi + test sayısı güncel.
 
 - [ ] **Step 1: Başarısız testi ekle — `test/cli.test.js`**
@@ -279,18 +279,18 @@ test('CLI security scan: --json sözleşmesi, --strict exit kodları, secret yok
 
 Run: `node --test test/cli.test.js` → `security` bilinmeyen komut → FAIL.
 
-- [ ] **Step 3: `wise-skill-hub.js`, `SKILL.md`/`SKILL.tr.md`, `README*.md`, `docs/report*.md` güncelle**
+- [ ] **Step 3: `wisehub.js`, `SKILL.md`/`SKILL.tr.md`, `README*.md`, `docs/report*.md` güncelle**
 
 Interfaces'teki gibi. Report test sayısını `npm test` sonucundaki güncel sayıyla yaz. SKILL dosyaları yalnız repo dosyası olarak güncellenir.
 
 - [ ] **Step 4: Tüm testleri çalıştır — PASS bekleniyor**
 
-Run: `npm test` → tüm testler PASS; `node wise-skill-hub.js --help` security scan satırını gösterir.
+Run: `npm test` → tüm testler PASS; `node wisehub.js --help` security scan satırını gösterir.
 
 - [ ] **Step 5: Commit**
 
 ```
-git add wise-skill-hub.js test/cli.test.js README.md README.tr.md skill/wise-skill-hub/SKILL.md skill/wise-skill-hub/SKILL.tr.md docs/report.md docs/report.tr.md
+git add wisehub.js test/cli.test.js README.md README.tr.md skill/wisehub/SKILL.md skill/wisehub/SKILL.tr.md docs/report.md docs/report.tr.md
 git commit -m "feat: security scan CLI + docs"
 ```
 

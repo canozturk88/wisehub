@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — export-hub / import-hub (makineler arası hub transferi)
+// wisehub — export-hub / import-hub (makineler arası hub transferi)
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -49,7 +49,7 @@ function cmdExportHub({ out, hubDir, lockFile, homeDir, tarImpl } = {}) {
   hubDir = hubDir || legacyHubDir();
   lockFile = lockFile || legacyLockFile();
   homeDir = homeDir || os.homedir();
-  if (!out) out = path.join(homeDir, `wise-skill-hub-export-${new Date().toISOString().slice(0, 10)}.tar.gz`);
+  if (!out) out = path.join(homeDir, `wisehub-export-${new Date().toISOString().slice(0, 10)}.tar.gz`);
   let st = null;
   try { st = fs.statSync(hubDir); } catch {}
   if (!st || !st.isDirectory()) { console.error(`Hub dizini yok: ${hubDir}`); return 1; }
@@ -75,7 +75,7 @@ function cmdImportHub(file, { apply = false, hubDir, lockFile, tarImpl, backupDi
   hubDir = hubDir || legacyHubDir();
   lockFile = lockFile || legacyLockFile();
   if (syncImpl === undefined) syncImpl = () => hub().cmdSync({});
-  if (!file) { console.error('Kullanım: wise-skill-hub import-hub <dosya> [--apply]'); return 1; }
+  if (!file) { console.error('Kullanım: wisehub import-hub <dosya> [--apply]'); return 1; }
   let fst = null;
   try { fst = fs.statSync(file); } catch {}
   if (!fst || !fst.isFile()) { console.error(`Dosya yok/geçersiz: ${file}`); return 1; }
@@ -114,7 +114,7 @@ function cmdImportHub(file, { apply = false, hubDir, lockFile, tarImpl, backupDi
       } catch { same = false; } // throw → different kabul et (güvenli taraf: yedekle + üzerine yaz)
       (same ? identical : different).push(name);
     }
-    console.log(`=== wise-skill-hub import-hub (${file}) ===`);
+    console.log(`=== wisehub import-hub (${file}) ===`);
     console.log(`Gelen: ${incomingScan.size} · Local: ${localScan.size}`);
     console.log(`identical: ${identical.length} · missing: ${missing.length} · different: ${different.length} · skipped-protected: ${skippedProtected} · skipped-link: ${skippedLink}`);
     if (missing.length) console.log(`Missing: ${missing.join(', ')}`);
@@ -122,7 +122,7 @@ function cmdImportHub(file, { apply = false, hubDir, lockFile, tarImpl, backupDi
     if (skippedLink) console.log('Not: local symlink\'ler üzerine yazılmadı (skipped-link).');
 
     if (!apply) {
-      console.log(`\nÖnizleme — uygulamak için: wise-skill-hub import-hub ${file} --apply`);
+      console.log(`\nÖnizleme — uygulamak için: wisehub import-hub ${file} --apply`);
       return 0;
     }
 

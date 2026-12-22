@@ -5,7 +5,7 @@ const fs = require('fs'); const path = require('path'); const os = require('os')
 const vm = require('node:vm');
 const {
   collectCatalogData, renderSiteHtml, escapeHtml, cmdSite, resolveConfig, t,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-site-')); }
 function extractClientJs(html) {
@@ -61,7 +61,7 @@ test('escapeHtml + renderSiteHtml: içerik, komut, filtre, gömülü JSON parse 
   assert.ok(html.startsWith('<!doctype html>'));
   assert.ok(html.includes('<html lang="en">'));
   assert.ok(html.includes('id="catalog-data"'));
-  assert.ok(html.includes('wise-skill-hub setup install postgres'));
+  assert.ok(html.includes('wisehub setup install postgres'));
   assert.ok(html.includes('id="search"'));
   assert.ok(html.includes('data-tag="postgres"') && html.includes('data-tag="sql"'));
   assert.ok(html.includes('class="card setup"'));
@@ -178,7 +178,7 @@ test('istemci JS: clipboard yoksa/reddederse textarea + execCommand fallback ve 
 
   function makeHarness({ clipboard } = {}) {
     const btn = {
-      dataset: { copy: 'wise-skill-hub setup install postgres', label: 'Copy', copied: 'Copied!' },
+      dataset: { copy: 'wisehub setup install postgres', label: 'Copy', copied: 'Copied!' },
       textContent: 'Copy',
       addEventListener(ev, fn) { if (ev === 'click') btn.click = fn; },
     };
@@ -213,7 +213,7 @@ test('istemci JS: clipboard yoksa/reddederse textarea + execCommand fallback ve 
   rejected.btn.click();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(rejected.execCommands(), 1);
-  assert.equal(rejected.area.value, 'wise-skill-hub setup install postgres');
+  assert.equal(rejected.area.value, 'wisehub setup install postgres');
   assert.equal(rejected.appended.length, 0, 'geçici textarea temizlendi');
   assert.equal(rejected.btn.textContent, 'Copied!');
   assert.deepEqual(rejected.timers.map((t) => t.ms), [1500]);

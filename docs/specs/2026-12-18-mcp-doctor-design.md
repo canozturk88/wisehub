@@ -8,9 +8,9 @@
 
 Hub'daki MCP sunucu tanımlarının ve etkin harness'ların MCP yapılandırmalarının çalışabilirliğini denetlemek:
 
-- `wise-skill-hub mcp list [--json]` — hub MCP kataloğu (env değerleri asla yazılmaz)
-- `wise-skill-hub mcp doctor [--json]` — statik sağlık raporu (ağ yok, süreç başlatmaz)
-- `wise-skill-hub mcp test <ad> [--live] [--timeout <ms>] [--json]` — tek sunucu testi; `--live` ile gerçek initialize + tools/list
+- `wisehub mcp list [--json]` — hub MCP kataloğu (env değerleri asla yazılmaz)
+- `wisehub mcp doctor [--json]` — statik sağlık raporu (ağ yok, süreç başlatmaz)
+- `wisehub mcp test <ad> [--live] [--timeout <ms>] [--json]` — tek sunucu testi; `--live` ile gerçek initialize + tools/list
 
 ## Kapsam
 
@@ -53,7 +53,7 @@ Hub'daki MCP sunucu tanımlarının ve etkin harness'ların MCP yapılandırmala
 7. **`mcp list --json` sözleşmesi:** `{ "servers": [{ name, transport, command, url, envVars, description, referencedBy }] }` — `url` redakte edilmiş; `envVars` benzersiz değişken adları (env değerleri + header değerlerindeki `${VAR}`); `referencedBy` hub setup adları; ad sıralı. Geçersiz tanımlar listeye girmez (doctor raporlar).
 8. **`mcp test` JSON sözleşmesi:** `{ name, source: 'hub', transport, status, issues, live: { ok: boolean, tools: string[] } | null }`. `--live` verilmemişse `live: null`. Statik `error` issue varsa live atlanır (`live: null`). `--live` başarısızsa `mcp.live-failed` error issue eklenir, `live: { ok:false, tools: [] }`; başarılıysa `live: { ok:true, tools:[...] }`.
 9. **Canlı prob (`probeMcpServer(server, {env, timeoutMs, platform, spawnImpl, fetchImpl}) → Promise<{ok, tools, error}>`):**
-   - **stdio:** `spawn(command, args, { env: {...env, ...server.env}, stdio: ['pipe','pipe','pipe'], shell: platform === 'win32' })`; newline-delimited JSON-RPC: `initialize` (id 1, protocolVersion `2024-11-05`, clientInfo `{name:'wise-skill-hub', version:'0.1.0'}`) → yanıt → `notifications/initialized` → `tools/list` (id 2) → `result.tools[].name`. Toplam `timeoutMs` (varsayılan 10000) aşılırsa `timeout after <ms>ms`; spawn `error` / erken `exit` / JSON-RPC `error` → başarısız; süreç her durumda `kill()` ile kapatılır. Sunucu stderr'i okunmaz/yazdırılmaz.
+   - **stdio:** `spawn(command, args, { env: {...env, ...server.env}, stdio: ['pipe','pipe','pipe'], shell: platform === 'win32' })`; newline-delimited JSON-RPC: `initialize` (id 1, protocolVersion `2024-11-05`, clientInfo `{name:'wisehub', version:'0.1.0'}`) → yanıt → `notifications/initialized` → `tools/list` (id 2) → `result.tools[].name`. Toplam `timeoutMs` (varsayılan 10000) aşılırsa `timeout after <ms>ms`; spawn `error` / erken `exit` / JSON-RPC `error` → başarısız; süreç her durumda `kill()` ile kapatılır. Sunucu stderr'i okunmaz/yazdırılmaz.
    - **http:** `fetch(url, { method:'POST', headers: { 'content-type':'application/json', accept:'application/json, text/event-stream', ...server.headers }, body: JSON.stringify(rpc), signal })`; yanıt `text/event-stream` ise `data:` satırlarından JSON-RPC mesajı çıkarılır, `application/json` ise gövde parse edilir; `Mcp-Session-Id` yanıt header'ı sonraki isteklerde `mcp-session-id` olarak gönderilir; `initialize` → notifications/initialized (best-effort) → `tools/list`. Non-2xx → `HTTP <status>`; abort → timeout hatası.
    - Hata metinleri `redactSecrets` ile maskelenir; prob asla throw etmez.
 10. **`mcp test --timeout <ms>`:** pozitif tam sayı; geçersizse net hata + exit 1. Varsayılan 10000 ms.
@@ -63,7 +63,7 @@ Hub'daki MCP sunucu tanımlarının ve etkin harness'ların MCP yapılandırmala
 
 - `src/mcp-doctor.js` — `resolveExecutable`, `redactUrl`, `isValidHttpUrl`, `runMcpDoctor`, `cmdMcpList`, `cmdMcpDoctor`, `cmdMcpTest` (+ iç yardımcılar).
 - `src/mcp-probe.js` — `probeMcpServer` (stdio + HTTP), secret redaksiyonu.
-- `wise-skill-hub.js` — `RESOLVED_COMMANDS`/`VALUE_FLAGS` (`timeout`)/HELP/main (`mcp list|doctor|test`), export'lar.
+- `wisehub.js` — `RESOLVED_COMMANDS`/`VALUE_FLAGS` (`timeout`)/HELP/main (`mcp list|doctor|test`), export'lar.
 - `src/messages.js`, testler, README/SKILL/report.
 
 ## Test odağı

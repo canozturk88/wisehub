@@ -36,4 +36,4 @@ Hub'da yeniden kullanılabilir proje arketipleri (`profiles/<name>.json`) tanım
 
 ## Modüller
 
-`src/profiles.js` (+ `config.js` `profilesDir`, `messages.js` `profile.*`, `wise-skill-hub.js` CLI/export, `test/profiles.test.js`, `test/cli.test.js`). Snapshot kapsamına `profiles/` eklendi. Registry `profiles` items'ını içerir. Dokümanlar: README/README.tr, SKILL.md/SKILL.tr.md, docs/report*.
+`src/profiles.js` (+ `config.js` `profilesDir`, `messages.js` `profile.*`, `wisehub.js` CLI/export, `test/profiles.test.js`, `test/cli.test.js`). Snapshot kapsamına `profiles/` eklendi. Registry `profiles` items'ını içerir. Dokümanlar: README/README.tr, SKILL.md/SKILL.tr.md, docs/report*.

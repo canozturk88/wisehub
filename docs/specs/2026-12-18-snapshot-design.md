@@ -8,12 +8,12 @@
 
 Hub içeriğinin (skills, agents, MCP tanımları, setups, `hub.json`, `.skill-lock.json`) belirli bir andaki SHA-256 manifestini ve içerik kopyasını yerel olarak saklamak; sonraki değişiklikleri raporlamak, bütünlüğü doğrulamak ve istenirse güvenli biçimde geri yüklemek:
 
-- `wise-skill-hub snapshot create [label] [--json]`
-- `wise-skill-hub snapshot list [--json]`
-- `wise-skill-hub snapshot show <id> [--json]`
-- `wise-skill-hub snapshot diff [<id>] [--json]` (id verilmezse en yeni snapshot)
-- `wise-skill-hub snapshot verify <id> [--json]`
-- `wise-skill-hub snapshot restore <id> [--apply] [--json]` (varsayılan önizleme)
+- `wisehub snapshot create [label] [--json]`
+- `wisehub snapshot list [--json]`
+- `wisehub snapshot show <id> [--json]`
+- `wisehub snapshot diff [<id>] [--json]` (id verilmezse en yeni snapshot)
+- `wisehub snapshot verify <id> [--json]`
+- `wisehub snapshot restore <id> [--apply] [--json]` (varsayılan önizleme)
 
 Statik/çevrimdışı, sıfır bağımlılık; ağ çağrısı yok, süreç başlatılmaz. Snapshot'lar hub deposunun dışında, kullanıcı ev dizininde saklanır: `~/.wise-skill-hub/snapshots/<id>/` (`manifest.json` + `content/`). Hub git deposu kirlenmez.
 
@@ -64,7 +64,7 @@ Statik/çevrimdışı, sıfır bağımlılık; ağ çağrısı yok, süreç baş
 - `src/snapshot.js` — motor + komutlar: `SNAPSHOT_VERSION`, `SNAPSHOT_ROOTS`, `SNAPSHOT_ROOT_FILES`, `isValidSnapshotId`, `validateSnapshotLabel`, `collectHubFiles`, `createSnapshot`, `listSnapshots`, `diffSnapshot`, `verifySnapshot`, `restoreSnapshot`, `cmdSnapshotCreate`, `cmdSnapshotList`, `cmdSnapshotShow`, `cmdSnapshotDiff`, `cmdSnapshotVerify`, `cmdSnapshotRestore`.
 - `src/config.js` — `configPaths()` + `Paths` typedef: `snapshotsDir`.
 - `src/messages.js` — `snapshot.*` anahtarları en+tr.
-- `wise-skill-hub.js` — `RESOLVED_COMMANDS`, main `snapshot` switch'i, HELP_EN/HELP_TR satırları, re-export'lar.
+- `wisehub.js` — `RESOLVED_COMMANDS`, main `snapshot` switch'i, HELP_EN/HELP_TR satırları, re-export'lar.
 - `test/snapshot.test.js`, `test/cli.test.js` eklemeleri; README/README.tr, SKILL.md/SKILL.tr.md, docs/report.md/docs/report.tr.md güncellemeleri.
 
 ## Test odağı

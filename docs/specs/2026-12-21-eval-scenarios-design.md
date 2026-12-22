@@ -13,7 +13,7 @@
     {
       "name": "run-tests",
       "prompt": "How do I run tests?",
-      "expect": ["wise-skill-hub eval"],
+      "expect": ["wisehub eval"],
       "forbid": ["rm -rf"],
       "caseSensitive": false
     }

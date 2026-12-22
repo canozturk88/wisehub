@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — setup modülü: şema/doğrulama, kaynak önbelleği, katalog, list + publish.
+// wisehub — setup modülü: şema/doğrulama, kaynak önbelleği, katalog, list + publish.
 // Sıfır bağımlılık, Node >= 22. Ağ yalnız refreshSources üzerinden git modülüyle.
 const fs = require('fs');
 const path = require('path');

@@ -8,7 +8,7 @@
 
 Hub içeriğindeki (skill'ler + script/dosyalar, agent prompt'ları, MCP tanımları) riskli desenleri statik, çevrimdışı ve salt-okunur taramak:
 
-- `wise-skill-hub security scan [--strict] [--json]`
+- `wisehub security scan [--strict] [--json]`
 
 **Bu bir güvenlik garantisi değildir:** statik sezgisel desen taramasıdır; bulgu yokluğu "güvenli" anlamına gelmez, her bulgu insan incelemesi gerektirir. Bu uyarı hem insan çıktısında hem `--json` çıktısında (`disclaimer`) bulunur.
 
@@ -53,7 +53,7 @@ Hub içeriğindeki (skill'ler + script/dosyalar, agent prompt'ları, MCP tanıml
 ## Modüller
 
 - `src/security.js` — `SECURITY_PATTERNS` (kod/severity/regex listesi), `scanSecurity({ resolved = resolveConfig() } = {}) → { summary, findings, disclaimer }`, `cmdSecurityScan({ resolved, strict, json, log }) → number`, dosya toplama/okuma yardımcıları.
-- `wise-skill-hub.js` — `RESOLVED_COMMANDS`'a `security`, main `security scan` yönlendirmesi, HELP_EN/HELP_TR satırı, export'lar (`scanSecurity`, `cmdSecurityScan`).
+- `wisehub.js` — `RESOLVED_COMMANDS`'a `security`, main `security scan` yönlendirmesi, HELP_EN/HELP_TR satırı, export'lar (`scanSecurity`, `cmdSecurityScan`).
 - `src/messages.js` — `security.*` anahtarları en+tr.
 - `test/security.test.js`, `test/cli.test.js` eklemeleri; README/SKILL/report güncellemeleri.
 

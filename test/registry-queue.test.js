@@ -9,7 +9,7 @@ const {
   validateQueueData, loadQueue, cmdRegistrySubmit, cmdRegistryQueueList, cmdRegistryQueueShow,
   cmdRegistryQueueApprove, cmdRegistryQueueReject, cmdRegistryGate, runRegistryGate,
   cmdLock, readAuditLog, cmdRegistryAudit,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-queue-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }

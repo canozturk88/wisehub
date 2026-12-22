@@ -8,10 +8,10 @@
 
 Hub skill'lerinin dış bağımlılıklarını (diğer skill'ler, agent'lar, MCP sunucuları, PATH komutları, ortam değişkeni adları) isteğe bağlı `deps.json` dosyalarıyla bildirmesini sağlamak; bu bildirimleri doğrulamak, eksikleri/döngüleri raporlamak, geçişli bağımlılık ağacını çözmek ve CLI'nın hub'ın istediği en düşük sürümle uyumluluğunu kontrol etmek:
 
-- `wise-skill-hub version [--json]`
-- `wise-skill-hub deps list [--json]`
-- `wise-skill-hub deps check [--strict] [--json]`
-- `wise-skill-hub deps tree <skill> [--json]`
+- `wisehub version [--json]`
+- `wisehub deps list [--json]`
+- `wisehub deps check [--strict] [--json]`
+- `wisehub deps tree <skill> [--json]`
 
 Statik/çevrimdışı, sıfır bağımlılık; kullanıcı ev dizinine yazmaz, hiçbir şey kurmaz/çalıştırmaz. `deps check` yalnız `PATH`'te komut varlığına bakar ve ortam değişkenlerinin **adını** kontrol eder; değerleri asla okumaz/yazdırmaz.
 
@@ -56,11 +56,11 @@ Statik/çevrimdışı, sıfır bağımlılık; kullanıcı ev dizinine yazmaz, h
 7. **Sürüm adımı:**
    - `package.json` `version` okunur (`readPackageInfo`; okunamazsa `0.0.0` fallback).
    - `parseSemver(v)` → `[major,minor,patch]` veya `null` (yalnız `^\d+\.\d+\.\d+$`); `compareSemver(a,b)` → `-1|0|1` veya geçersizse `null`.
-   - `getVersionInfo({ resolved })` → `{ name: 'wise-skill-hub', version, node: process.version, hub: { minCliVersion, compatible } }`:
+   - `getVersionInfo({ resolved })` → `{ name: 'wisehub', version, node: process.version, hub: { minCliVersion, compatible } }`:
      - `hub.json` içinde `minCliVersion` yoksa/null ise `minCliVersion: null, compatible: true`.
      - Varsa ham değer string ise aynen, değilse JSON temsili `minCliVersion`; `compatible` yalnız geçerli semver, CLI sürümü geçerli ve `compareSemver(cli, min) >= 0` ise `true`.
 8. **Komut sözleşmeleri:**
-   - `cmdVersion({ resolved, json, log }) → number`: JSON `getVersionInfo` çıktısı (tek `log(JSON.stringify(..., null, 2))`); insan `version.line` (`wise-skill-hub {version} (Node {node})`) + `minCliVersion` varsa uygun mesaj (`version.hubCompatible` / `version.hubIncompatible` / `version.hubInvalidRequirement`). Exit: `compatible ? 0 : 1`.
+   - `cmdVersion({ resolved, json, log }) → number`: JSON `getVersionInfo` çıktısı (tek `log(JSON.stringify(..., null, 2))`); insan `version.line` (`wisehub {version} (Node {node})`) + `minCliVersion` varsa uygun mesaj (`version.hubCompatible` / `version.hubIncompatible` / `version.hubInvalidRequirement`). Exit: `compatible ? 0 : 1`.
    - `cmdDepsList({ resolved, json, log }) → 0`: JSON `{ declarations }` (`collectDeps` çıktısı); insan boşsa `deps.listEmpty`, değilse `deps.listHeader` + geçerli için `deps.listRow` (boş alanlar `-`), geçersiz için `deps.listInvalidRow`.
    - `cmdDepsCheck({ resolved, strict, json, log, env, platform, commandExists }) → number`: JSON `checkDeps` sonucu; insan `deps.header`, issue yoksa `deps.noIssues`, her issue `deps.issueLine` (`icon`: error `✗`, warn `⚠`), `deps.summary`. Exit: `errors > 0 || (strict && warnings > 0) ? 1 : 0`.
    - `cmdDepsTree({ skill, resolved, json, log, errorLog }) → number`: `DEPS_NOT_FOUND` → `deps.notFound` + 1; JSON `depsTree` sonucu; insan `deps.treeHeader`, 5 alan satırı (`deps.treeField` + `deps.field.*`, boş `-`), `missing`/`cycles`/`invalid` satırları (`deps.treeMissing`/`deps.treeCycle`/`deps.treeInvalid`). Exit: `ok ? 0 : 1`.
@@ -70,7 +70,7 @@ Statik/çevrimdışı, sıfır bağımlılık; kullanıcı ev dizinine yazmaz, h
 - `src/deps.js` — sabitler + `validateDeps`, `collectDeps`, `checkDeps`, `depsTree`, `cmdDepsList`, `cmdDepsCheck`, `cmdDepsTree`.
 - `src/version.js` — `readPackageInfo`, `parseSemver`, `compareSemver`, `getVersionInfo`, `cmdVersion`.
 - `src/messages.js` — `version.*` ve `deps.*` anahtarları en+tr.
-- `wise-skill-hub.js` — re-export'lar (Task 1); `version` + `deps` CLI wiring, `RESOLVED_COMMANDS`, HELP_EN/HELP_TR (Task 2).
+- `wisehub.js` — re-export'lar (Task 1); `version` + `deps` CLI wiring, `RESOLVED_COMMANDS`, HELP_EN/HELP_TR (Task 2).
 - `test/deps.test.js`, `test/version.test.js`, `test/cli.test.js` eklemesi; README/README.tr, SKILL.md/SKILL.tr.md, docs/report.md/report.tr.md.
 
 ## Test odağı

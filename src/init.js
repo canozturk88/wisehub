@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — init / harnesses / config komutları + init config üretimi.
+// wisehub — init / harnesses / config komutları + init config üretimi.
 // Sıfır bağımlılık, Node >= 22.
 const fs = require('fs');
 const path = require('path');

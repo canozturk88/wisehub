@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — statik katalog (M2.5): hub içeriğinden tek dosyalık HTML üretimi.
+// wisehub — statik katalog (M2.5): hub içeriğinden tek dosyalık HTML üretimi.
 // Sıfır bağımlılık, Node >= 22. Yalnız --out dizinine yazar; harici kaynak yüklemez.
 
 const fs = require('fs');
@@ -197,7 +197,7 @@ function renderSetupCard(s, lang) {
     .filter((v) => v !== '')
     .join(' ')
     .toLowerCase();
-  const installCmd = `wise-skill-hub setup install ${name}`;
+  const installCmd = `wisehub setup install ${name}`;
   const copyLabel = t(lang, 'site.copy');
   const copiedLabel = t(lang, 'site.copied');
   const encodedTags = tags.map((tag) => encodeURIComponent(tag)).join(' ');
@@ -471,7 +471,7 @@ function renderSiteHtml(data) {
 }
 
 function cmdSite({ out = null, resolved = resolveConfig(), log = console.log, err = console.error, now = new Date() } = {}) {
-  const outDir = path.resolve(out || 'wise-skill-hub-site');
+  const outDir = path.resolve(out || 'wisehub-site');
   const data = collectCatalogData({ resolved, now });
   const html = renderSiteHtml(data);
   const file = path.join(outDir, 'index.html');

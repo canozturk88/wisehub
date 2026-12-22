@@ -3,9 +3,9 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { spawnSync } = require('node:child_process');
-const { parseCliArgs, resolveConfig, cmdDoctor, cmdMcpTest, t } = require('../wise-skill-hub.js');
+const { parseCliArgs, resolveConfig, cmdDoctor, cmdMcpTest, t } = require('../wisehub.js');
 
-const BIN = path.join(__dirname, '..', 'wise-skill-hub.js');
+const BIN = path.join(__dirname, '..', 'wisehub.js');
 
 test('parseCliArgs: değer bayrakları, = formu, boolean ve rest', () => {
   assert.deepEqual(parseCliArgs(['--dir', 'My Hub', '--yes', 'pos']), { flags: { dir: 'My Hub', yes: true }, rest: ['pos'] });
@@ -179,7 +179,7 @@ test('CLI site --out= (boş değer): çıkış 1, kullanım hatası, hiçbir dos
   assert.equal(r.status, 1, r.stderr);
   assert.ok(r.stderr.includes('--out'), r.stderr);
   assert.ok(!fs.existsSync(path.join(cwd, 'index.html')));
-  assert.ok(!fs.existsSync(path.join(cwd, 'wise-skill-hub-site')));
+  assert.ok(!fs.existsSync(path.join(cwd, 'wisehub-site')));
 });
 
 test('CLI doctor: temiz hub --json sözleşmesi; --strict warning exit kodu; harnesses --json', () => {
@@ -566,7 +566,7 @@ test('CLI version + deps: version --json, deps list/check/tree, --strict, exit k
   const ver = run('version', '--json');
   assert.equal(ver.status, 0, ver.stderr);
   const vinfo = JSON.parse(ver.stdout);
-  assert.equal(vinfo.name, 'wise-skill-hub');
+  assert.equal(vinfo.name, 'wisehub');
   assert.equal(vinfo.hub.compatible, true);
   assert.equal(vinfo.hub.minCliVersion, '0.0.1');
 
@@ -662,10 +662,10 @@ Use this skill when you need a reliably structured example.
 
 ## Usage
 
-Run the example command or use \`wise-skill-hub eval --json\` for machine-readable output:
+Run the example command or use \`wisehub eval --json\` for machine-readable output:
 
 \`\`\`bash
-node wise-skill-hub.js --help
+node wisehub.js --help
 \`\`\`
 
 - First step of the workflow

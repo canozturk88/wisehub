@@ -8,8 +8,8 @@
 
 Hub içeriğinin (skill, agent, MCP tanımı, setup) sağlığını ve kalitesini tek komutla, statik ve çevrimdışı olarak denetlemek:
 
-- `wise-skill-hub doctor [--strict] [--json]`
-- `wise-skill-hub harnesses --json` (makine-okunur uyumluluk matrisi)
+- `wisehub doctor [--strict] [--json]`
+- `wisehub harnesses --json` (makine-okunur uyumluluk matrisi)
 
 Kullanıcıya "hub'ımda bozuk/eksik/çelişkili ne var?" sorusunun yanıtını kanıtla (kod + önem + ad) verir; CI ve ajanlar için kararlı bir `--json` sözleşmesi sunar.
 
@@ -82,10 +82,10 @@ Kullanıcıya "hub'ımda bozuk/eksik/çelişkili ne var?" sorusunun yanıtını 
 
 - `src/doctor.js` — `parseSkillFrontmatter(text)`, `runDoctor({ resolved, env }) → { score, grade, summary, issues }`, `cmdDoctor({ resolved, strict, json, log }) → number`.
 - `src/init.js` — `cmdHarnesses({ resolved, json, log })` (`--json` desteği).
-- `wise-skill-hub.js` — `VALUE_FLAGS`/`RESOLVED_COMMANDS`/HELP/main (`doctor`, `harnesses --json`), export'lar.
+- `wisehub.js` — `VALUE_FLAGS`/`RESOLVED_COMMANDS`/HELP/main (`doctor`, `harnesses --json`), export'lar.
 - `src/messages.js` — `doctor.*` anahtarları en+tr.
 - `test/doctor.test.js`, `test/cli.test.js` eklemeleri.
-- `README.md`, `README.tr.md`, `skill/wise-skill-hub/SKILL.md`, `SKILL.tr.md`, `docs/report*.md` güncellemeleri.
+- `README.md`, `README.tr.md`, `skill/wisehub/SKILL.md`, `SKILL.tr.md`, `docs/report*.md` güncellemeleri.
 
 ## Test odağı
 

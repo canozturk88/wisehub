@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — hub snapshot motoru: create/list/show/diff/verify/restore.
+// wisehub — hub snapshot motoru: create/list/show/diff/verify/restore.
 // Sıfır bağımlılık, Node >= 22. Ağ çağrısı yok, süreç başlatılmaz.
 // Snapshot'lar hub deposunun dışında, ~/.wise-skill-hub/snapshots/<id>/ altında saklanır.
 const fs = require('fs');

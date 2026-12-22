@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const { spawnSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
-const BIN = path.join(ROOT, 'wise-skill-hub.js');
+const BIN = path.join(ROOT, 'wisehub.js');
 const GUARD = path.join(ROOT, 'scripts', 'fs-guard.cjs').replace(/\\/g, '/');
 
 const SKILL_ALPHA = '---\nname: alpha\ndescription: Alpha skill for safety tests with enough description length\nversion: 1.0.0\n---\n\nBody\n';

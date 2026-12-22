@@ -8,7 +8,7 @@ const {
   resolveConfig, validateProfile, collectProfiles, missingReferences,
   matchProfiles, cmdProfileList, cmdProfileShow, cmdProfileMatch, cmdProfileCreate,
   PROFILE_VERSION,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-prof-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }

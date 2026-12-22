@@ -7,7 +7,7 @@ const os = require('os');
 const {
   resolveConfig, parseGitLog, parseHistoryLimit, resolveItemRef, getItemHistory,
   cmdRegistryHistory, createSnapshot, cmdLock,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-hist-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }

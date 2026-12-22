@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** `wise-skill-hub mcp list|doctor|test` komutlarını eklemek: hub MCP tanımları ve harness MCP yapılandırmaları için statik sağlık kontrolü + `--live` ile gerçek initialize/tools/list probu (secret redaksiyonlu).
+**Goal:** `wisehub mcp list|doctor|test` komutlarını eklemek: hub MCP tanımları ve harness MCP yapılandırmaları için statik sağlık kontrolü + `--live` ile gerçek initialize/tools/list probu (secret redaksiyonlu).
 
-**Architecture:** `src/mcp-doctor.js` statik motoru ve komut sarmalayıcılarını (`resolveExecutable`, `redactUrl`, `isValidHttpUrl`, `runMcpDoctor`, `cmdMcpList`, `cmdMcpDoctor`, `cmdMcpTest`) barındırır. `src/mcp-probe.js` bağımsız canlı probu (stdio NDJSON JSON-RPC + HTTP/SSE) sağlar; `cmdMcpTest` bunu `probeImpl` enjeksiyonuyla çağırır. CLI `wise-skill-hub.js`'teki `mcp` alt komutlarıyla bağlanır; mesajlar `messages.js` tr/en, dokümanlar README/SKILL/report.
+**Architecture:** `src/mcp-doctor.js` statik motoru ve komut sarmalayıcılarını (`resolveExecutable`, `redactUrl`, `isValidHttpUrl`, `runMcpDoctor`, `cmdMcpList`, `cmdMcpDoctor`, `cmdMcpTest`) barındırır. `src/mcp-probe.js` bağımsız canlı probu (stdio NDJSON JSON-RPC + HTTP/SSE) sağlar; `cmdMcpTest` bunu `probeImpl` enjeksiyonuyla çağırır. CLI `wisehub.js`'teki `mcp` alt komutlarıyla bağlanır; mesajlar `messages.js` tr/en, dokümanlar README/SKILL/report.
 
 **Tech Stack:** Node.js ≥ 18, CommonJS, sıfır npm bağımlılığı, `node:test` + `node:assert`, gömülü `child_process`/`fs`/`path`/`http`/`fetch`/`crypto`.
 
@@ -39,7 +39,7 @@ Spec'in ima ettiği ama task'ların doğrudan kapsamadığı, kullanıcıyı en 
 - Create: `src/mcp-doctor.js`
 - Create: `test/mcp-doctor.test.js`
 - Modify: `src/messages.js` (`mcp.*` anahtarları en+tr)
-- Modify: `wise-skill-hub.js` (re-export: `resolveExecutable, redactUrl, isValidHttpUrl, runMcpDoctor, cmdMcpList, cmdMcpDoctor`; CLI wiring Task 3'te)
+- Modify: `wisehub.js` (re-export: `resolveExecutable, redactUrl, isValidHttpUrl, runMcpDoctor, cmdMcpList, cmdMcpDoctor`; CLI wiring Task 3'te)
 
 **Interfaces:**
 - Consumes: `resolveConfig` (config.js), `resolveHarnesses` (harnesses.js), `loadJsonFile` (config.js), `stripMcpDef`, `expandMcpEnv`, `readMcpConfig` (mcp.js), `readSetupFile` (setups.js), `t` (messages.js).
@@ -81,7 +81,7 @@ const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const {
   resolveExecutable, redactUrl, isValidHttpUrl, runMcpDoctor, cmdMcpList, cmdMcpDoctor, resolveConfig,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-mcpdoc-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -215,7 +215,7 @@ test('cmdMcpList + cmdMcpDoctor: çıktı, JSON sözleşmesi, exit kodları, env
 
 Run: `node --test test/mcp-doctor.test.js` → `resolveExecutable is not a function` → FAIL.
 
-- [ ] **Step 3: `src/mcp-doctor.js` yaz; `src/messages.js`'e `mcp.*` anahtarlarını (en+tr) ekle; `wise-skill-hub.js`'ten re-export et**
+- [ ] **Step 3: `src/mcp-doctor.js` yaz; `src/messages.js`'e `mcp.*` anahtarlarını (en+tr) ekle; `wisehub.js`'ten re-export et**
 
 Kurallar Interfaces'te. Export'a ekle: `resolveExecutable, redactUrl, isValidHttpUrl, runMcpDoctor, cmdMcpList, cmdMcpDoctor`.
 
@@ -226,7 +226,7 @@ Run: `npm test` → mevcut testler + test/mcp-doctor.test.js (5 test) PASS.
 - [ ] **Step 5: Commit**
 
 ```
-git add src/mcp-doctor.js test/mcp-doctor.test.js src/messages.js wise-skill-hub.js
+git add src/mcp-doctor.js test/mcp-doctor.test.js src/messages.js wisehub.js
 git commit -m "feat: mcp static health engine — mcp list + mcp doctor"
 ```
 
@@ -237,7 +237,7 @@ git commit -m "feat: mcp static health engine — mcp list + mcp doctor"
 **Files:**
 - Create: `src/mcp-probe.js`
 - Create: `test/mcp-probe.test.js`
-- Modify: `wise-skill-hub.js` (re-export `probeMcpServer`)
+- Modify: `wisehub.js` (re-export `probeMcpServer`)
 
 **Interfaces:**
 - Consumes: yalnız Node gömülü modülleri (`child_process.spawn`, global `fetch`, timers).
@@ -248,7 +248,7 @@ git commit -m "feat: mcp static health engine — mcp list + mcp doctor"
     - **stdio** (`server.url` yok):
       - `child = spawnImpl(server.command, Array.isArray(server.args)?server.args:[], { env:{...env, ...(server.env||{})}, stdio:['pipe','pipe','pipe'], shell: platform === 'win32' && !/\.exe$/i.test(server.command) })`. (Windows'ta `npx`/`.cmd` için shell gerekir; mutlak `.exe` yolları boşluk içerebildiğinden shell olmadan başlatılır.)
       - NDJSON: `stdout` buffer'ı `\n` ile satırlara böl; her satır `JSON.parse` (bozuk satır yok sayılır); `msg.id` bekleyen isteklerle eşleştirilir. `notifications/initialized` için id yok.
-      - Akış: `initialize` (id 1, params `{protocolVersion:'2024-11-05', capabilities:{}, clientInfo:{name:'wise-skill-hub', version:'0.1.0'}}`) yanıtı → `error` varsa hata `JSON-RPC error: <message>`; `result` yoksa `initialize: invalid response`; sonra `notifications/initialized` yaz; `tools/list` (id 2, params `{}`) yanıtı (hata/`invalid response` kontrolleri) → `tools = Array.isArray(result.tools) ? result.tools.map(x => x && x.name).filter(n => typeof n === 'string') : []`.
+      - Akış: `initialize` (id 1, params `{protocolVersion:'2024-11-05', capabilities:{}, clientInfo:{name:'wisehub', version:'0.1.0'}}`) yanıtı → `error` varsa hata `JSON-RPC error: <message>`; `result` yoksa `initialize: invalid response`; sonra `notifications/initialized` yaz; `tools/list` (id 2, params `{}`) yanıtı (hata/`invalid response` kontrolleri) → `tools = Array.isArray(result.tools) ? result.tools.map(x => x && x.name).filter(n => typeof n === 'string') : []`.
       - Toplam `timeoutMs` timeout: `timeout after ${timeoutMs}ms`; child `error` event → mesajı; erken `exit` → `process exited (code ${code})`; her durumda `child.kill()` (try/catch) ve timer temizliği. `stdin` EPIPE hataları yok sayılır.
     - **http** (`server.url` var):
       - `postRpc(body, sessionId)`: `fetchImpl(url, { method:'POST', headers: { 'content-type':'application/json', accept:'application/json, text/event-stream', ...(server.headers||{}), ...(sessionId ? {'mcp-session-id': sessionId} : {}) }, body: JSON.stringify(body), signal })`; `AbortController` + `setTimeout(timeoutMs)` → abort `timeout after ${timeoutMs}ms`.
@@ -264,7 +264,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const http = require('node:http');
-const { probeMcpServer } = require('../wise-skill-hub.js');
+const { probeMcpServer } = require('../wisehub.js');
 
 const FAKE_STDIO = `const readline = require('readline');
 const rl = readline.createInterface({ input: process.stdin });
@@ -389,7 +389,7 @@ test('probeMcpServer http: SSE yanıtı + HTTP hata + timeout', async () => {
 
 Run: `node --test test/mcp-probe.test.js` → `probeMcpServer is not a function` → FAIL.
 
-- [ ] **Step 3: `src/mcp-probe.js` yaz; `wise-skill-hub.js`'ten re-export et**
+- [ ] **Step 3: `src/mcp-probe.js` yaz; `wisehub.js`'ten re-export et**
 
 Kurallar Interfaces'te. Export'a ekle: `probeMcpServer`.
 
@@ -400,7 +400,7 @@ Run: `npm test` → tüm testler PASS (stdio timeout testi ~300ms, HTTP timeout 
 - [ ] **Step 5: Commit**
 
 ```
-git add src/mcp-probe.js test/mcp-probe.test.js wise-skill-hub.js
+git add src/mcp-probe.js test/mcp-probe.test.js wisehub.js
 git commit -m "feat: mcp live probe — stdio + HTTP/SSE JSON-RPC with secret redaction"
 ```
 
@@ -411,9 +411,9 @@ git commit -m "feat: mcp live probe — stdio + HTTP/SSE JSON-RPC with secret re
 **Files:**
 - Modify: `src/mcp-doctor.js` (`cmdMcpTest`; iç tek-sunucu statik kontrolünü `cmdMcpTest` ile paylaş)
 - Modify: `src/messages.js` (`mcp.*` komut/çıktı anahtarları en+tr)
-- Modify: `wise-skill-hub.js` (`RESOLVED_COMMANDS`'a `mcp`, `VALUE_FLAGS`'e `timeout`, HELP_EN/HELP_TR satırları, main `mcp` case'i, export `cmdMcpTest`)
+- Modify: `wisehub.js` (`RESOLVED_COMMANDS`'a `mcp`, `VALUE_FLAGS`'e `timeout`, HELP_EN/HELP_TR satırları, main `mcp` case'i, export `cmdMcpTest`)
 - Modify: `test/cli.test.js` (yeni testler)
-- Modify: `README.md`, `README.tr.md`, `skill/wise-skill-hub/SKILL.md`, `skill/wise-skill-hub/SKILL.tr.md`, `docs/report.md`, `docs/report.tr.md`
+- Modify: `README.md`, `README.tr.md`, `skill/wisehub/SKILL.md`, `skill/wisehub/SKILL.tr.md`, `docs/report.md`, `docs/report.tr.md`
 
 **Interfaces:**
 - Consumes: `runMcpDoctor` (tek sunucu için statik kontrol yeniden kullanılır), `probeMcpServer` (mcp-probe.js), `stripMcpDef`/`expandMcpEnv`/`loadJsonFile`, `isValidName` (setups.js), `resolveConfig`.
@@ -431,18 +431,18 @@ git commit -m "feat: mcp live probe — stdio + HTTP/SSE JSON-RPC with secret re
     - `json === true` → yalnız `log(JSON.stringify(result, null, 2))`; değilse:
       - `log(t(lang,'mcp.testHeader',{name, source:'hub'}))` benzeri satır (`name [hub]  STATUS`), issue satırları (`mcp.issueLine`), `liveResult` varsa `ok` ise `mcp.liveTools` (tools: a, b; boşsa `mcp.liveToolsNone`), `log`'lanır.
     - Return `status === 'failed' ? 1 : 0`.
-  - `wise-skill-hub.js`:
+  - `wisehub.js`:
     - `RESOLVED_COMMANDS.add('mcp')`; `VALUE_FLAGS.add('timeout')`.
     - `main` `case 'mcp'`: `sub = rest[0]`:
       - `'list'` → `mcpDoctor.cmdMcpList({ resolved, json: !!flags.json })`
       - `'doctor'` → `mcpDoctor.cmdMcpDoctor({ resolved, json: !!flags.json })`
-      - `'test'`: `rest[1]` yoksa `usage('wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]')` + 1; varsa `timeoutMs`: `flags.timeout === undefined || flags.timeout === false ? 10000 : Number(flags.timeout)`; `return await mcpDoctor.cmdMcpTest({ name: rest[1], live: !!flags.live, timeoutMs, resolved, json: !!flags.json })`.
-      - diğer → `usage('wise-skill-hub mcp <list|doctor|test> ...')` + 1.
+      - `'test'`: `rest[1]` yoksa `usage('wisehub mcp test <name> [--live] [--timeout <ms>] [--json]')` + 1; varsa `timeoutMs`: `flags.timeout === undefined || flags.timeout === false ? 10000 : Number(flags.timeout)`; `return await mcpDoctor.cmdMcpTest({ name: rest[1], live: !!flags.live, timeoutMs, resolved, json: !!flags.json })`.
+      - diğer → `usage('wisehub mcp <list|doctor|test> ...')` + 1.
     - HELP_EN satırları:
       ```
-      wise-skill-hub mcp list [--json]       List hub MCP definitions (env names only; values never shown)
-      wise-skill-hub mcp doctor [--json]     Static MCP health report (hub definitions + harness configs)
-      wise-skill-hub mcp test <name> [--live] [--timeout <ms>] [--json]  Test one MCP server (--live: initialize + tools/list; secret-safe)
+      wisehub mcp list [--json]       List hub MCP definitions (env names only; values never shown)
+      wisehub mcp doctor [--json]     Static MCP health report (hub definitions + harness configs)
+      wisehub mcp test <name> [--live] [--timeout <ms>] [--json]  Test one MCP server (--live: initialize + tools/list; secret-safe)
       ```
       HELP_TR karşılıkları Türkçe.
     - export'a `cmdMcpTest` ekle.
@@ -513,12 +513,12 @@ Interfaces'teki gibi. `docs/report*.md` test sayısını `npm test` sonucundaki 
 
 - [ ] **Step 4: Tüm testleri çalıştır — PASS bekleniyor**
 
-Run: `npm test` → tüm testler PASS; `node wise-skill-hub.js --help` mcp satırlarını gösterir.
+Run: `npm test` → tüm testler PASS; `node wisehub.js --help` mcp satırlarını gösterir.
 
 - [ ] **Step 5: Commit**
 
 ```
-git add src/mcp-doctor.js src/messages.js wise-skill-hub.js test/cli.test.js README.md README.tr.md skill/wise-skill-hub/SKILL.md skill/wise-skill-hub/SKILL.tr.md docs/report.md docs/report.tr.md
+git add src/mcp-doctor.js src/messages.js wisehub.js test/cli.test.js README.md README.tr.md skill/wisehub/SKILL.md skill/wisehub/SKILL.tr.md docs/report.md docs/report.tr.md
 git commit -m "feat: mcp CLI (list/doctor/test) + docs"
 ```
 

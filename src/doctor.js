@@ -1,5 +1,5 @@
 'use strict';
-// wise-skill-hub — doctor motoru: statik hub sağlık denetimi (frontmatter + kontroller + skor).
+// wisehub — doctor motoru: statik hub sağlık denetimi (frontmatter + kontroller + skor).
 // Salt-okunur, çevrimdışı; sıfır bağımlılık, Node >= 22. Hiçbir dosya yazmaz, ağa çıkmaz.
 
 const fs = require('fs');

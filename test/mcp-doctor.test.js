@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const {
   resolveExecutable, redactUrl, isValidHttpUrl, runMcpDoctor, cmdMcpList, cmdMcpDoctor, resolveConfig,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 const { t } = require('../src/messages.js');
 
 const cleanupDirs = [];

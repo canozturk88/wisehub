@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const { scanDir, dirHash, isEmptyDir, makeLink } = require('./wise-skill-hub.js');
+const { scanDir, dirHash, isEmptyDir, makeLink } = require('./wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'skillsync-test-')); }
 
@@ -79,7 +79,7 @@ test('makeLink: linkPath zaten junction/symlink ise throw eder ve hedefi bozmaz'
 
 // --- Task 2: planSync ---
 
-const { planSync } = require('./wise-skill-hub.js');
+const { planSync } = require('./wisehub.js');
 
 function mkAgent(root, name, entries) {
   const dir = path.join(root, 'agents', name); fs.mkdirSync(dir, { recursive: true });
@@ -196,7 +196,7 @@ test('planSync: boş kanonik dizin link/move/convert adayı olmaz, yalnız remov
 
 // --- Task 3: executePlan + readLock ---
 
-const { executePlan, readLock } = require('./wise-skill-hub.js');
+const { executePlan, readLock } = require('./wisehub.js');
 
 function ctx(root) {
   const hub = path.join(root, 'hub'); fs.mkdirSync(hub, { recursive: true });
@@ -275,7 +275,7 @@ test('executePlan: bilinmeyen skip-olmayan kind yalnız failed\'a düşer, done\
 
 // --- check komutu (GitHub API + generic version markers) ---
 
-const { repoFromUrl, checkUpstream, parseVersionMarker } = require('./wise-skill-hub.js');
+const { repoFromUrl, checkUpstream, parseVersionMarker } = require('./wisehub.js');
 
 test('repoFromUrl: GitHub URL\'den owner/repo çıkarır', () => {
   assert.deepEqual(repoFromUrl('https://github.com/vercel-labs/agent-browser.git'), { owner: 'vercel-labs', repo: 'agent-browser' });
@@ -315,7 +315,7 @@ test('parseVersionMarker: TOML ve YAML sürüm işaretlerini çıkarır', () => 
 
 // --- Task 5: apply komutu ---
 
-const { cmdApply, legacyResolved, resolveConfig } = require('./wise-skill-hub.js');
+const { cmdApply, legacyResolved, resolveConfig } = require('./wisehub.js');
 
 test('cmdApply: isimleri skills update\'e geçirir, hub\'ı yedekler, kod 0 döner', async () => {
   const root = tmpdir();
@@ -394,7 +394,7 @@ test('cmdApply: isimsiz apply (full update) — tüm hub dir skill\'leri yedekle
 
 // --- Task 6: export-hub / import-hub (makinelar arası hub transferi) ---
 
-const { cmdExportHub, cmdImportHub } = require('./wise-skill-hub.js');
+const { cmdExportHub, cmdImportHub } = require('./wisehub.js');
 
 function mkSkill(dir, name, content) {
   const d = path.join(dir, name);

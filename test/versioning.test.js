@@ -8,7 +8,7 @@ const { spawnSync } = require('node:child_process');
 const {
   resolveConfig, isValidRange, satisfiesRange, readSkillVersion, validateDeps, checkDeps,
   depsTree, cmdLock, cmdOutdated, BUILTIN_HARNESSES, resolveHarnesses,
-} = require('../wise-skill-hub.js');
+} = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-ver2-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -277,7 +277,7 @@ test('CLI outdated --upstream: upstream bloğu JSON çıktısına eklenir (ağs�
   const { resolved, home } = mkHub({ 'skills/alpha/SKILL.md': SKILL('alpha', '1.0.0') });
   assert.equal(cmdLock({ resolved, apply: true, now: NOW, log: () => {} }), 0);
   const env = { ...process.env, HOME: home, USERPROFILE: home };
-  const res = spawnSync(process.execPath, [path.join(__dirname, '..', 'wise-skill-hub.js'), 'outdated', '--upstream', '--json'], {
+  const res = spawnSync(process.execPath, [path.join(__dirname, '..', 'wisehub.js'), 'outdated', '--upstream', '--json'], {
     encoding: 'utf8', env, cwd: path.join(__dirname, '..'),
   });
   assert.equal(res.status, 0, res.stderr);
