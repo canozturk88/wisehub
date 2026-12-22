@@ -268,6 +268,7 @@ wisehub/
 
 - Doğrudan GitHub üzerinden dağıtılır; npm yayını gerekmez: `npx -y github:canozturk88/wisehub <komut>`. Ana komut `wisehub`; `wsh` kısa alias, `wise-skill-hub` ise legacy alias olarak çalışır.
 - Sürüm sabitleme: `github:canozturk88/wisehub#v1.12.0`.
+- Proje sitesi: <https://canozturk88.github.io/wisehub/> (`site/` altındaki statik kaynak, `.github/workflows/pages.yml` ile dağıtılır; EN/TR, harici varlık yok).
 - Lisans: MIT. Paket metadata'sı (`repository`, `homepage`, `bugs`, `files`, `keywords`) ileride npm yayını istenirse hazırdır. Sürüm geçmişi için `CHANGELOG.md`'ye bakın.
 
 ## Kalite ve mevcut durum

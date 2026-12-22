@@ -41,6 +41,8 @@ Pin a version with a tag or commit, for example `github:canozturk88/wisehub#v1.1
 >
 > Upgrading from `wise-skill-hub`? The internal state directory (`~/.wise-skill-hub/`), backup directory prefix (`~/wise-skill-hub-backup-<date>/`), and `WISE_SKILL_HUB_*` environment variables keep their legacy names so existing installations continue to work without migration.
 
+Project site: <https://canozturk88.github.io/wisehub/> (source in `site/`, deployed by `.github/workflows/pages.yml`).
+
 ## Supported harnesses
 
 | Harness | Skills | Agents | MCP | Hooks |

@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>wisehub — One Git hub. Every coding harness.</title>
+  <meta name="description" content="wisehub keeps your team's skills, agents, MCP servers, and setups in one Git hub and syncs them across coding harnesses with preview, backups, and zero npm dependencies.">
+  <meta name="color-scheme" content="light">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main" data-en="Skip to content" data-tr="İçeriğe geç">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="wisehub home">
+        <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+          <rect x="10" y="10" width="8" height="8" fill="currentColor"/>
+          <path d="M14 10V3M14 18v7M10 14H3M18 14h7" fill="none" stroke="currentColor" stroke-width="2"/>
+          <circle cx="14" cy="3" r="2.2" fill="currentColor"/>
+          <circle cx="14" cy="25" r="2.2" fill="currentColor"/>
+          <circle cx="3" cy="14" r="2.2" fill="currentColor"/>
+          <circle cx="25" cy="14" r="2.2" fill="currentColor"/>
+        </svg>
+        <span class="brand-name">wisehub</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#anatomy" data-en="Hub anatomy" data-tr="Hub yapısı">Hub anatomy</a>
+        <a href="#playbook" data-en="Playbook" data-tr="Komut rehberi">Playbook</a>
+        <a href="#safety" data-en="Safety" data-tr="Güvenlik">Safety</a>
+        <a id="docs-link" href="https://github.com/canozturk88/wisehub#readme" target="_blank" rel="noreferrer" data-en="Docs" data-tr="Dokümanlar">Docs</a>
+        <a class="nav-github" href="https://github.com/canozturk88/wisehub" target="_blank" rel="noreferrer">GitHub</a>
+        <button id="lang-toggle" class="lang-toggle" type="button" aria-label="Switch language to Turkish">Türkçe</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="hero-kicker" data-en="AI development environments, kept in one place" data-tr="AI geliştirme ortamları, tek yerde">AI development environments, kept in one place</p>
+          <h1 data-en="One Git hub. Every coding harness." data-tr="Tek Git hub'ı. Tüm kodlama harness'ları.">One Git hub. Every coding harness.</h1>
+          <p class="hero-lead" data-en="wisehub keeps your team's skills, agents, MCP servers, and project setups in one reviewable repository — then puts them to work across Claude Code, opencode, pi, Codex, Cursor, and Copilot. Zero npm dependencies. Local-first by default." data-tr="wisehub; ekibinizin skill, agent, MCP sunucu ve proje setup'larını tek bir incelenebilir depoda tutar — ardından Claude Code, opencode, pi, Codex, Cursor ve Copilot genelinde devreye alır. Sıfır npm bağımlılığı. Varsayılan olarak yerel ve çevrimdışı.">wisehub keeps your team's skills, agents, MCP servers, and project setups in one reviewable repository — then puts them to work across Claude Code, opencode, pi, Codex, Cursor, and Copilot. Zero npm dependencies. Local-first by default.</p>
+
+          <div class="hero-actions">
+            <a class="button button-primary" href="#quickstart" data-en="Quick start" data-tr="Hızlı başlangıç">Quick start</a>
+            <a class="button button-quiet" href="https://github.com/canozturk88/wisehub" target="_blank" rel="noreferrer" data-en="View repository" data-tr="Depoyu gör">View repository</a>
+          </div>
+
+          <dl class="spec-strip">
+            <div>
+              <dt data-en="Runtime" data-tr="Çalışma ortamı">Runtime</dt>
+              <dd>Node.js 22+</dd>
+            </div>
+            <div>
+              <dt data-en="Platforms" data-tr="Platformlar">Platforms</dt>
+              <dd>macOS · Linux · Windows</dd>
+            </div>
+            <div>
+              <dt data-en="Dependencies" data-tr="Bağımlılık">Dependencies</dt>
+              <dd data-en="zero npm packages" data-tr="sıfır npm paketi">zero npm packages</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="hub-board" aria-label="Hub routing diagram">
+          <div class="board-topline">
+            <span data-en="Hub routing map" data-tr="Hub yönlendirme haritası">Hub routing map</span>
+            <span class="board-count">6 + custom</span>
+          </div>
+
+          <div class="hub-node">
+            <span class="hub-node-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20">
+                <rect x="8.5" y="8.5" width="7" height="7" fill="currentColor"/>
+                <path d="M12 8.5V3M12 15.5V21M8.5 12H3M15.5 12H21" fill="none" stroke="currentColor" stroke-width="1.8"/>
+              </svg>
+            </span>
+            <span class="hub-node-text">
+              <strong>wisehub</strong>
+              <span>~/wise-skill-hub/hub</span>
+            </span>
+          </div>
+
+          <div class="bus-line" aria-hidden="true"></div>
+
+          <div class="harness-grid" role="group" aria-label="Supported harnesses">
+            <button type="button" class="harness-node is-active" data-harness="claude" aria-pressed="true">
+              <span class="harness-name">Claude Code</span>
+              <span class="harness-count" data-en="4 channels" data-tr="4 kanal">4 channels</span>
+            </button>
+            <button type="button" class="harness-node" data-harness="opencode" aria-pressed="false">
+              <span class="harness-name">opencode</span>
+              <span class="harness-count" data-en="3 channels" data-tr="3 kanal">3 channels</span>
+            </button>
+            <button type="button" class="harness-node" data-harness="pi" aria-pressed="false">
+              <span class="harness-name">pi</span>
+              <span class="harness-count" data-en="2 channels" data-tr="2 kanal">2 channels</span>
+            </button>
+            <button type="button" class="harness-node" data-harness="codex" aria-pressed="false">
+              <span class="harness-name">Codex</span>
+              <span class="harness-count" data-en="4 channels" data-tr="4 kanal">4 channels</span>
+            </button>
+            <button type="button" class="harness-node" data-harness="cursor" aria-pressed="false">
+              <span class="harness-name">Cursor</span>
+              <span class="harness-count" data-en="3 channels" data-tr="3 kanal">3 channels</span>
+            </button>
+            <button type="button" class="harness-node" data-harness="copilot" aria-pressed="false">
+              <span class="harness-name">GitHub Copilot</span>
+              <span class="harness-count" data-en="1 channel" data-tr="1 kanal">1 channel</span>
+            </button>
+          </div>
+
+          <div class="readout" aria-live="polite">
+            <div class="readout-head">
+              <span class="readout-label" data-en="Active route" data-tr="Etkin rota">Active route</span>
+              <strong id="readout-name">claude</strong>
+            </div>
+            <dl id="readout-rows" class="readout-rows"></dl>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="quickstart-band" id="quickstart">
+      <div class="wrap quickstart-inner">
+        <div class="quickstart-copy">
+          <h2 data-en="Run it straight from GitHub" data-tr="Doğrudan GitHub'dan çalıştır">Run it straight from GitHub</h2>
+          <p data-en="No npm publication or global install required. The repository is public, so npx can fetch and run any pinned version." data-tr="npm yayını veya global kurulum gerekmez. Depo public olduğu için npx sabitlenmiş herhangi bir sürümü çekip çalıştırabilir.">No npm publication or global install required. The repository is public, so npx can fetch and run any pinned version.</p>
+        </div>
+        <div class="terminal-block">
+          <div class="terminal-bar">
+            <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="terminal-title">bash</span>
+            <button type="button" class="copy-button copy-button-dark" data-copy="npx -y github:canozturk88/wisehub init &lt;hub-url&gt;" data-en="Copy" data-tr="Kopyala">Copy</button>
+          </div>
+          <pre class="terminal-code"><code><span class="prompt">$</span> npx -y github:canozturk88/wisehub init &lt;hub-url&gt;</code></pre>
+          <p class="terminal-note" data-en="Already installed? Use wisehub or the short alias wsh. The old wise-skill-hub command remains as a legacy alias." data-tr="Zaten kurulu mu? wisehub veya kısa alias wsh kullanın. Eski wise-skill-hub komutu legacy alias olarak kalır.">Already installed? Use wisehub or the short alias wsh. The old wise-skill-hub command remains as a legacy alias.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="anatomy">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 data-en="Inside the hub" data-tr="Hub'ın içinde">Inside the hub</h2>
+          <p data-en="A hub is a normal Git repository. These files are the source of truth; wisehub turns them into harness-native links, agent documents, MCP tables, and setup installs." data-tr="Hub sıradan bir Git deposudur. Bu dosyalar tek doğruluk kaynağıdır; wisehub bunları harness'e özgü linklere, agent dokümanlarına, MCP tablolarına ve setup kurulumlarına dönüştürür.">A hub is a normal Git repository. These files are the source of truth; wisehub turns them into harness-native links, agent documents, MCP tables, and setup installs.</p>
+        </div>
+
+        <div class="anatomy-layout">
+          <div class="tree-panel" role="group" aria-label="Hub file tree">
+            <div class="tree-title" data-en="hub root" data-tr="hub kökü">hub root</div>
+            <button type="button" class="tree-item is-active" data-file="skills" aria-pressed="true"><span class="tree-caret">▸</span> skills/&lt;name&gt;/SKILL.md</button>
+            <button type="button" class="tree-item" data-file="agents" aria-pressed="false"><span class="tree-caret">▸</span> agents/&lt;name&gt;.md</button>
+            <button type="button" class="tree-item" data-file="mcp" aria-pressed="false"><span class="tree-caret">▸</span> mcp/&lt;name&gt;.json</button>
+            <button type="button" class="tree-item" data-file="setups" aria-pressed="false"><span class="tree-caret">▸</span> setups/&lt;name&gt;.json</button>
+            <button type="button" class="tree-item" data-file="profiles" aria-pressed="false"><span class="tree-caret">▸</span> profiles/&lt;name&gt;.json</button>
+            <button type="button" class="tree-item" data-file="hooks" aria-pressed="false"><span class="tree-caret">▸</span> hooks/&lt;name&gt;.json</button>
+            <button type="button" class="tree-item" data-file="catalog" aria-pressed="false"><span class="tree-caret">▸</span> catalog.json</button>
+            <button type="button" class="tree-item" data-file="hub" aria-pressed="false"><span class="tree-caret">▸</span> hub.json</button>
+          </div>
+
+          <div class="detail-panel" aria-live="polite">
+            <code id="anatomy-path" class="detail-path">skills/&lt;name&gt;/SKILL.md</code>
+            <h3 id="anatomy-title">skills/</h3>
+            <p id="anatomy-desc"></p>
+            <div class="detail-command">
+              <span class="detail-command-label" data-en="Related command" data-tr="İlgili komut">Related command</span>
+              <div class="command-line">
+                <code id="anatomy-cmd"></code>
+                <button type="button" class="copy-button" id="anatomy-copy" data-en="Copy" data-tr="Kopyala">Copy</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-tight" id="playbook">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 data-en="Pick a task, get the commands" data-tr="Bir görev seç, komutları al">Pick a task, get the commands</h2>
+          <p data-en="Every mutation previews first and writes only with --apply. If wisehub is not installed, prefix a command with npx -y github:canozturk88/wisehub." data-tr="Her değişiklik önce önizlenir ve yalnız --apply ile yazar. wisehub kurulu değilse komutun başına npx -y github:canozturk88/wisehub ekleyin.">Every mutation previews first and writes only with --apply. If wisehub is not installed, prefix a command with npx -y github:canozturk88/wisehub.</p>
+        </div>
+
+        <div class="playbook">
+          <div class="task-tabs" role="group" aria-label="Tasks">
+            <button type="button" class="task-tab is-active" data-task="onboard" aria-pressed="true" data-en="Onboard a developer" data-tr="Geliştirici kur">Onboard a developer</button>
+            <button type="button" class="task-tab" data-task="recommend" aria-pressed="false" data-en="Recommend a setup" data-tr="Setup öner">Recommend a setup</button>
+            <button type="button" class="task-tab" data-task="audit" aria-pressed="false" data-en="Audit before sharing" data-tr="Paylaşmadan önce denetle">Audit before sharing</button>
+            <button type="button" class="task-tab" data-task="share" aria-pressed="false" data-en="Share the catalog" data-tr="Kataloğu paylaş">Share the catalog</button>
+          </div>
+
+          <div class="task-panel" aria-live="polite">
+            <h3 id="task-title"></h3>
+            <p id="task-desc"></p>
+            <div id="task-commands" class="task-commands"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="safety-band" id="safety">
+      <div class="wrap safety-grid">
+        <div class="safety-copy">
+          <h2 data-en="Designed to be boring in production" data-tr="Üretimde sıkıcı olmayı hedefler">Designed to be boring in production</h2>
+          <p data-en="Installing tools into developer machines is risky. wisehub treats every write as a reviewable operation: plan it, show it, back it up, then apply." data-tr="Geliştirici makinelerine araç kurmak risklidir. wisehub her yazmayı incelenebilir bir işlem gibi ele alır: planla, göster, yedekle, sonra uygula.">Installing tools into developer machines is risky. wisehub treats every write as a reviewable operation: plan it, show it, back it up, then apply.</p>
+          <div class="safety-badge">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span data-en="Offline by default · network only with explicit flags" data-tr="Varsayılan çevrimdışı · ağ yalnız açık bayraklarla">Offline by default · network only with explicit flags</span>
+          </div>
+        </div>
+        <ul class="guardrail-list">
+          <li>
+            <strong data-en="Preview before write" data-tr="Yazmadan önce önizleme">Preview before write</strong>
+            <span data-en="Mutations are planned first. Nothing changes without an explicit --apply." data-tr="Değişiklikler önce planlanır. Açık bir --apply olmadan hiçbir şey değişmez.">Mutations are planned first. Nothing changes without an explicit --apply.</span>
+          </li>
+          <li>
+            <strong data-en="Timestamped backups" data-tr="Zaman damgalı yedekler">Timestamped backups</strong>
+            <span data-en="Overwritten files land under ~/wise-skill-hub-backup-&lt;date&gt;/ before anything is replaced." data-tr="Üzerine yazılan dosyalar değiştirilmeden önce ~/wise-skill-hub-backup-&lt;tarih&gt;/ altına yedeklenir.">Overwritten files land under ~/wise-skill-hub-backup-&lt;date&gt;/ before anything is replaced.</span>
+          </li>
+          <li>
+            <strong data-en="Protected boundaries" data-tr="Korunan sınırlar">Protected boundaries</strong>
+            <span data-en="Protected names, local symlinks, and corrupt configs are never overwritten." data-tr="Korunan adlar, yerel symlink'ler ve bozuk config'ler asla ezilmez.">Protected names, local symlinks, and corrupt configs are never overwritten.</span>
+          </li>
+          <li>
+            <strong data-en="Secrets stay out" data-tr="Secret'lar dışarıda kalır">Secrets stay out</strong>
+            <span data-en="Env values, headers, and tokens are never printed or embedded in catalogs and audit rows." data-tr="Env değerleri, başlıklar ve token'lar yazdırılmaz; katalog ve audit kayıtlarına gömülmez.">Env values, headers, and tokens are never printed or embedded in catalogs and audit rows.</span>
+          </li>
+          <li>
+            <strong data-en="Deterministic contracts" data-tr="Deterministik sözleşmeler">Deterministic contracts</strong>
+            <span data-en="JSON output, lockfiles, and catalog summaries are reproducible, so CI can gate them." data-tr="JSON çıktıları, lockfile'lar ve katalog özetleri tekrar üretilebilir; CI bunları kapı olarak kullanabilir.">JSON output, lockfiles, and catalog summaries are reproducible, so CI can gate them.</span>
+          </li>
+          <li>
+            <strong data-en="Opt-in telemetry only" data-tr="Yalnız opt-in telemetri">Opt-in telemetry only</strong>
+            <span data-en="Local counters stay off until you enable them; they record fixed event names, never arguments or paths." data-tr="Yerel sayaçlar siz açana kadar kapalıdır; yalnız sabit olay adlarını kaydeder, argüman veya yol tutmaz.">Local counters stay off until you enable them; they record fixed event names, never arguments or paths.</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="teams">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 data-en="From one laptop to a whole team" data-tr="Tek dizüstünden tüm ekibe">From one laptop to a whole team</h2>
+          <p data-en="The same hub can stay personal or grow into a reviewable internal encyclopedia. No app accounts, passwords, or database required." data-tr="Aynı hub kişisel kalabilir veya incelenebilir bir şirket içi ansiklopediye dönüşebilir. Uygulama hesabı, parola veya veritabanı gerekmez.">The same hub can stay personal or grow into a reviewable internal encyclopedia. No app accounts, passwords, or database required.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-row">
+            <h3 data-en="Team registry" data-tr="Ekip registry'si">Team registry</h3>
+            <p data-en="Catalog metadata, per-item trust badges, a search API, filterable dashboard, and a local publish/queue audit log." data-tr="Katalog metadata'sı, öğe başına güven rozetleri, arama API'si, filtrelenebilir dashboard ve yerel yayın/kuyruk denetim günlüğü.">Catalog metadata, per-item trust badges, a search API, filterable dashboard, and a local publish/queue audit log.</p>
+          </article>
+          <article class="feature-row">
+            <h3 data-en="Review flow" data-tr="İnceleme akışı">Review flow</h3>
+            <p data-en="Git PRs gated by registry gate in CI, or an optional local JSON approval queue. Static security scans block high and medium findings." data-tr="CI'da registry gate ile denetlenen Git PR'ları ya da isteğe bağlı yerel JSON onay kuyruğu. Statik güvenlik taraması yüksek ve orta bulguları engeller.">Git PRs gated by registry gate in CI, or an optional local JSON approval queue. Static security scans block high and medium findings.</p>
+          </article>
+          <article class="feature-row">
+            <h3 data-en="History and signatures" data-tr="Geçmiş ve imzalar">History and signatures</h3>
+            <p data-en="Per-item Git, snapshot, and lock history with breaking-change warnings; Ed25519 signatures verified on hub pull." data-tr="Öğe başına Git, snapshot ve lock geçmişi + kırıcı değişiklik uyarıları; hub pull sırasında doğrulanan Ed25519 imzaları.">Per-item Git, snapshot, and lock history with breaking-change warnings; Ed25519 signatures verified on hub pull.</p>
+          </article>
+          <article class="feature-row">
+            <h3 data-en="Intranet SSO" data-tr="İntranet SSO">Intranet SSO</h3>
+            <p data-en="Trusted-proxy identity headers or local JWKS/JWT verification, group-to-role mapping, rate limits, and authorized queue endpoints." data-tr="Güvenilen proxy kimlik başlıkları veya yerel JWKS/JWT doğrulaması, grup→rol eşlemesi, hız sınırları ve yetkilendirilmiş kuyruk uçları.">Trusted-proxy identity headers or local JWKS/JWT verification, group-to-role mapping, rate limits, and authorized queue endpoints.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <span class="brand-name">wisehub</span>
+        <span class="footer-version">v1.12.0 · MIT</span>
+      </div>
+      <p class="footer-note" data-en="Primary command wisehub · short alias wsh · legacy alias wise-skill-hub. State stays in ~/.wise-skill-hub/ for compatibility." data-tr="Ana komut wisehub · kısa alias wsh · legacy alias wise-skill-hub. Durum dizini uyumluluk için ~/.wise-skill-hub/ olarak kalır.">Primary command wisehub · short alias wsh · legacy alias wise-skill-hub. State stays in ~/.wise-skill-hub/ for compatibility.</p>
+      <div class="footer-links">
+        <a href="https://github.com/canozturk88/wisehub" target="_blank" rel="noreferrer">GitHub</a>
+        <a href="https://github.com/canozturk88/wisehub/blob/main/README.md" target="_blank" rel="noreferrer">README (EN)</a>
+        <a href="https://github.com/canozturk88/wisehub/blob/main/README.tr.md" target="_blank" rel="noreferrer">README (TR)</a>
+        <a href="https://github.com/canozturk88/wisehub/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">Changelog</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="live-status" class="sr-only" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

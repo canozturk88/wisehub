@@ -41,6 +41,8 @@ Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wisehub#v1
 >
 > `wise-skill-hub` kurulumundan mı yükseltiyorsunuz? İç durum dizini (`~/.wise-skill-hub/`), yedek dizini öneki (`~/wise-skill-hub-backup-<tarih>/`) ve `WISE_SKILL_HUB_*` ortam değişkenleri eski adlarını korur; mevcut kurulumlar geçiş işlemi gerektirmeden çalışmaya devam eder.
 
+Proje sitesi: <https://canozturk88.github.io/wisehub/> (kaynak `site/`, dağıtım `.github/workflows/pages.yml`).
+
 ## Desteklenen harness'lar
 
 | Harness | Skill'ler | Agent'lar | MCP | Hooks |
