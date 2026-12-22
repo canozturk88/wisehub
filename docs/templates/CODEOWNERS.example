@@ -1,0 +1,10 @@
+# Copy to CODEOWNERS (or .github/CODEOWNERS) in the hub repository and replace the team handles.
+# Branch protection should require review from these owners before merging to main.
+/skills/      @your-org/ai-platform
+/agents/      @your-org/ai-platform
+/mcp/         @your-org/ai-platform
+/hooks/       @your-org/ai-platform
+/setups/      @your-org/ai-platform
+/profiles/    @your-org/ai-platform
+/catalog.json @your-org/ai-platform
+/hub.json     @your-org/ai-platform

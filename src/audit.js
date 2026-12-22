@@ -10,7 +10,7 @@ const MAX_AUDIT_READ_BYTES = 2 * 1024 * 1024;
 const MAX_AUDIT_ENTRY_BYTES = 8 * 1024;
 const AUDIT_LIMIT_DEFAULT = 50;
 const AUDIT_LIMIT_MAX = 200;
-const ALLOWED_ENTRY_FIELDS = ['ts', 'event', 'type', 'name', 'file', 'status', 'outcome', 'backup'];
+const ALLOWED_ENTRY_FIELDS = ['ts', 'event', 'type', 'name', 'file', 'status', 'outcome', 'backup', 'id'];
 
 function isPlainObject(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);

@@ -487,3 +487,40 @@ test('registry publish audit logu: token/body sızmaz, outcome kaydı, limit, re
     await new Promise((r) => ro.close(r));
   }
 });
+
+test('registry publish API güvenlik kapısı: riskli setup 422 security-blocked, secret sızmaz', async () => {
+  const { resolved, hub } = mkHub();
+  const token = 'security-gate-token-123';
+  const server = createRegistryServer({ resolved, token, now: () => new Date('2026-12-22T12:00:00.000Z') });
+  const port = await listen(server);
+  try {
+    const secret = `ghp_${'C'.repeat(24)}`;
+    const setupBody = {
+      name: 'leaky', description: `Do not store ${secret} here`, recommendedBy: 'ali', tags: ['node'],
+      skills: ['alpha'], agents: [], mcp: [],
+    };
+    const res = await request(port, 'POST', '/api/v1/publish/setup', {
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(setupBody),
+    });
+    assert.equal(res.status, 422);
+    const json = JSON.parse(res.body);
+    assert.equal(json.error, 'security-blocked');
+    assert.ok(json.findings.some((f) => f.code === 'security.hardcoded-secret' && f.severity === 'medium' && f.field === 'description'));
+    assert.ok(!res.body.includes(secret), 'secret değeri yanıta sızmamalı');
+    assert.equal(fs.existsSync(path.join(hub, 'setups', 'leaky.json')), false);
+    const rawAudit = fs.readFileSync(resolved.paths.auditLogFile, 'utf8');
+    assert.ok(rawAudit.includes('security-blocked'));
+    assert.ok(!rawAudit.includes(secret));
+
+    const lowBody = { ...setupBody, name: 'lowonly', description: 'See http://example.com/docs for details' };
+    const allowed = await request(port, 'POST', '/api/v1/publish/setup', {
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(lowBody),
+    });
+    assert.equal(allowed.status, 201, allowed.body);
+    assert.ok(fs.existsSync(path.join(hub, 'setups', 'lowonly.json')));
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});

@@ -122,6 +122,14 @@ test('safety: preview ve salt-okunur komutlar tüm HOME ağacını bayt-bayt kor
   const canary = tmpdir('wsh-canary-');
   write(path.join(canary, 'sentinel.txt'), 'do not touch\n');
   const canaryBefore = treeState(canary);
+  const submissionFile = path.join(home, 'submission-setup.json');
+  writeJson(submissionFile, {
+    name: 'queued', description: 'Queued setup', recommendedBy: 'ali', tags: ['node'],
+    skills: ['alpha'], agents: [], mcp: [],
+  });
+  const queued = runCli(['registry', 'submit', submissionFile, '--apply', '--json'], home);
+  assert.equal(queued.status, 0, queued.stderr);
+  const queuedId = JSON.parse(queued.stdout).submission.id;
   const baseline = treeState(home);
 
   const previews = [
@@ -132,6 +140,9 @@ test('safety: preview ve salt-okunur komutlar tüm HOME ağacını bayt-bayt kor
     ['project', 'apply', 'frontend', project, '--install', '--json'],
     ['lock', '--json'],
     ['hooks', 'install', 'guard', '--json'],
+    ['registry', 'submit', submissionFile, '--json'],
+    ['registry', 'queue', 'approve', queuedId, '--json'],
+    ['registry', 'queue', 'reject', queuedId, '--reason', 'not yet', '--json'],
   ];
   for (const args of previews) {
     const res = runCli(args, home);
@@ -149,6 +160,9 @@ test('safety: preview ve salt-okunur komutlar tüm HOME ağacını bayt-bayt kor
     ['env', 'snapshot', '--json'],
     ['registry', 'index', '--json'],
     ['registry', 'audit', '--json'],
+    ['registry', 'queue', 'list', '--json'],
+    ['registry', 'queue', 'show', queuedId, '--json'],
+    ['registry', 'gate', '--json'],
     ['profile', 'list', '--json'],
     ['profile', 'show', 'frontend', '--json'],
     ['profile', 'match', project, '--json'],
@@ -373,5 +387,73 @@ test('safety: hooks apply yalnız geçici HOME içinde yazar/yedekler; symlink h
   assert.deepEqual(JSON.parse(fs.readFileSync(outside, 'utf8')), { model: 'outside' });
   assert.ok(fs.lstatSync(path.join(home2.home, '.claude', 'settings.json')).isSymbolicLink());
   assert.ok(!fs.existsSync(path.join(home2.home, '.wise-skill-hub', 'hooks-state.json')));
+  assert.deepEqual(treeState(canary), canaryBefore, 'canary dizini değişmemeli');
+});
+
+test('safety: registry queue mutasyonları yalnız geçici HOME içinde; symlink kuyruk/hedef reddedilir (canary)', () => {
+  const { home, hub } = mkHome();
+  const canary = tmpdir('wsh-canary-');
+  write(path.join(canary, 'sentinel.txt'), 'canary queue\n');
+  const canaryBefore = treeState(canary);
+  const submissionFile = path.join(home, 'queue-sub.json');
+  const payload = {
+    name: 'queued', description: 'Queued setup', recommendedBy: 'ali', tags: ['node'],
+    skills: ['alpha'], agents: [], mcp: [],
+  };
+  writeJson(submissionFile, payload);
+
+  const sub1 = runCli(['registry', 'submit', submissionFile, '--apply', '--json'], home);
+  assert.equal(sub1.status, 0, sub1.stderr);
+  const id1 = JSON.parse(sub1.stdout).submission.id;
+  const beforeApprove = treeState(home);
+  const previewApprove = runCli(['registry', 'queue', 'approve', id1, '--json'], home);
+  assert.equal(previewApprove.status, 0, previewApprove.stderr);
+  assert.deepEqual(treeState(home), beforeApprove, 'approve önizlemesi HOME değiştirmemeli');
+  const approve1 = runCli(['registry', 'queue', 'approve', id1, '--by', 'bob', '--apply', '--json'], home);
+  assert.equal(approve1.status, 0, approve1.stderr);
+  assert.equal(JSON.parse(approve1.stdout).status, 'approved');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(hub, 'setups', 'queued.json'), 'utf8')), { ...payload, tags: ['node'] });
+  assert.ok(fs.existsSync(path.join(home, '.wise-skill-hub', 'registry-audit.jsonl')));
+
+  // Güncelleme onayı hub dosyasını yedekler
+  writeJson(submissionFile, { ...payload, description: 'Queued setup v2' });
+  const sub2 = runCli(['registry', 'submit', submissionFile, '--apply', '--json'], home);
+  assert.equal(sub2.status, 0, sub2.stderr);
+  const id2 = JSON.parse(sub2.stdout).submission.id;
+  const approve2 = runCli(['registry', 'queue', 'approve', id2, '--apply', '--json'], home);
+  assert.equal(approve2.status, 0, approve2.stderr);
+  const approve2Json = JSON.parse(approve2.stdout);
+  assert.equal(approve2Json.fileAction, 'updated');
+  const backupDir = path.join(home, `wise-skill-hub-backup-${new Date().toISOString().slice(0, 10)}`);
+  assert.ok(fs.existsSync(path.join(backupDir, 'hub', 'setups', 'queued.json')));
+  assert.ok(fs.existsSync(path.join(backupDir, 'registry', 'registry-queue.json')));
+
+  // Red akışı yalnız kuyruk/audit yazar
+  writeJson(submissionFile, { ...payload, name: 'rejected-one' });
+  const sub3 = runCli(['registry', 'submit', submissionFile, '--apply', '--json'], home);
+  assert.equal(sub3.status, 0, sub3.stderr);
+  const id3 = JSON.parse(sub3.stdout).submission.id;
+  const reject3 = runCli(['registry', 'queue', 'reject', id3, '--reason', 'not ready', '--apply', '--json'], home);
+  assert.equal(reject3.status, 0, reject3.stderr);
+  assert.equal(JSON.parse(reject3.stdout).status, 'rejected');
+  assert.equal(fs.existsSync(path.join(hub, 'setups', 'rejected-one.json')), false);
+
+  // Symlink kuyruk dosyası: komutlar reddeder, canary'ye yazmaz
+  const home2 = mkHome();
+  writeJson(path.join(home2.home, 'sub.json'), payload);
+  linkDir(canary, path.join(home2.home, '.wise-skill-hub', 'registry-queue.json'));
+  const symQueue = runCli(['registry', 'submit', path.join(home2.home, 'sub.json'), '--apply', '--json'], home2.home);
+  assert.equal(symQueue.status, 1);
+  const symList = runCli(['registry', 'queue', 'list', '--json'], home2.home);
+  assert.equal(symList.status, 1);
+
+  // Symlink hub hedefi: submit reddeder, canary'ye yazmaz
+  const home3 = mkHome();
+  writeJson(path.join(home3.home, 'evil.json'), { ...payload, name: 'evil' });
+  linkDir(canary, path.join(home3.hub, 'setups', 'evil.json'));
+  const symTarget = runCli(['registry', 'submit', path.join(home3.home, 'evil.json'), '--apply', '--json'], home3.home);
+  assert.equal(symTarget.status, 1);
+  assert.equal(fs.existsSync(path.join(home3.home, '.wise-skill-hub', 'registry-queue.json')), false);
+
   assert.deepEqual(treeState(canary), canaryBefore, 'canary dizini değişmemeli');
 });

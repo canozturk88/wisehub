@@ -31,6 +31,9 @@ const registryMod = require('./src/registry.js');
 const catalogMetaMod = require('./src/catalog-meta.js');
 const catalogMod = require('./src/catalog.js');
 const auditMod = require('./src/audit.js');
+const submissionsMod = require('./src/submissions.js');
+const registryQueueMod = require('./src/registry-queue.js');
+const registryGateMod = require('./src/registry-gate.js');
 const versioningMod = require('./src/versioning.js');
 const envMod = require('./src/env.js');
 const projectMod = require('./src/project.js');
@@ -52,7 +55,10 @@ const AGENTS = [
 ];
 const PROTECTED = new Set(config.LEGACY_PROTECTED);
 
-const VALUE_FLAGS = new Set(['dir', 'harnesses', 'harness', 'lang', 'md', 'source', 'out', 'port', 'update', 'timeout', 'min-score', 'model']);
+const VALUE_FLAGS = new Set([
+  'dir', 'harnesses', 'harness', 'lang', 'md', 'source', 'out', 'port', 'update', 'timeout',
+  'min-score', 'model', 'type', 'note', 'by', 'reason', 'status', 'limit',
+]);
 
 /**
  * Komut sonrası argümanları ayrıştırır.
@@ -137,6 +143,12 @@ Usage:
   wise-skill-hub registry index [--json]  Print the machine-readable registry catalog (read-only)
   wise-skill-hub registry serve [--port <port>]  Serve the catalog portal + registry API on localhost (default port 4180)
   wise-skill-hub registry audit [--limit <n>] [--json]  Print the local registry publish audit log
+  wise-skill-hub registry gate [--min-score <n>] [--strict] [--json]  Run the hub CI gate (catalog, doctor, security, eval, deps, lock)
+  wise-skill-hub registry submit <file> [--type setup|profile] [--note <text>] [--by <name>] [--apply] [--json]  Validate and queue a submission (preview by default; --apply writes)
+  wise-skill-hub registry queue list [--status pending|approved|rejected] [--limit <n>] [--json]  List queued submissions
+  wise-skill-hub registry queue show <id> [--json]  Show one queued submission
+  wise-skill-hub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]  Approve a submission and write it to the hub (preview; --apply writes)
+  wise-skill-hub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]  Reject a submission with a reason (preview; --apply writes)
   wise-skill-hub lock [--apply] [--json]  Create/update hub.lock.json (skill versions + hashes; preview by default)
   wise-skill-hub outdated [--upstream] [--json]  Compare hub skills against hub.lock.json (--upstream: network GitHub/npm check)
   wise-skill-hub env snapshot [--json] [--out <file>]  Capture AI harness environment snapshot (secret-free)
@@ -195,6 +207,12 @@ Kullanım:
   wise-skill-hub registry index [--json]  Makine-okunur registry kataloğunu yazdırır (salt-okunur)
   wise-skill-hub registry serve [--port <port>]  Katalog portalını + registry API'sini localhost'ta açar (varsayılan port 4180)
   wise-skill-hub registry audit [--limit <n>] [--json]  Yerel registry yayın denetim günlüğünü yazdırır
+  wise-skill-hub registry gate [--min-score <n>] [--strict] [--json]  Hub CI kapısını çalıştırır (catalog, doctor, security, eval, deps, lock)
+  wise-skill-hub registry submit <dosya> [--type setup|profile] [--note <metin>] [--by <ad>] [--apply] [--json]  Gönderimi doğrular ve kuyruğa alır (varsayılan önizleme; --apply yazar)
+  wise-skill-hub registry queue list [--status pending|approved|rejected] [--limit <n>] [--json]  Kuyruktaki gönderimleri listeler
+  wise-skill-hub registry queue show <id> [--json]  Bir gönderimi gösterir
+  wise-skill-hub registry queue approve <id> [--by <ad>] [--reason <metin>] [--apply] [--json]  Gönderimi onaylayıp hub'a yazar (önizleme; --apply yazar)
+  wise-skill-hub registry queue reject <id> --reason <gerekçe> [--by <ad>] [--apply] [--json]  Gönderimi gerekçeyle reddeder (önizleme; --apply yazar)
   wise-skill-hub lock [--apply] [--json]  hub.lock.json oluşturur/günceller (skill sürümleri + hash'ler; varsayılan önizleme)
   wise-skill-hub outdated [--upstream] [--json]  Hub skill'lerini hub.lock.json ile karşılaştırır (--upstream: ağ üzerinden GitHub/npm kontrolü)
   wise-skill-hub env snapshot [--json] [--out <dosya>]  AI harness ortam snapshot'ı alır (secret içermez)
@@ -559,7 +577,83 @@ async function main(argv = []) {
             json: !!flags.json,
           });
         }
-        usage('wise-skill-hub registry <index|serve|audit> ...');
+        if (sub === 'gate') {
+          const minScore = flags['min-score'] === undefined ? null : flags['min-score'];
+          return await registryGateMod.cmdRegistryGate({
+            resolved,
+            strict: !!flags.strict,
+            minScore,
+            json: !!flags.json,
+          });
+        }
+        if (sub === 'submit') {
+          if (!rest[1]) {
+            usage('wise-skill-hub registry submit <file> [--type setup|profile] [--note <text>] [--by <name>] [--apply] [--json]');
+            return 1;
+          }
+          return await registryQueueMod.cmdRegistrySubmit({
+            file: rest[1],
+            type: flags.type === undefined ? null : flags.type,
+            note: flags.note === undefined ? null : flags.note,
+            by: flags.by === undefined ? null : flags.by,
+            apply: !!flags.apply,
+            resolved,
+            json: !!flags.json,
+          });
+        }
+        if (sub === 'queue') {
+          const qsub = rest[1];
+          if (qsub === 'list') {
+            return await registryQueueMod.cmdRegistryQueueList({
+              status: flags.status === undefined ? null : flags.status,
+              limit: flags.limit === undefined ? undefined : flags.limit,
+              resolved,
+              json: !!flags.json,
+            });
+          }
+          if (qsub === 'show') {
+            if (!rest[2]) {
+              usage('wise-skill-hub registry queue show <id> [--json]');
+              return 1;
+            }
+            return await registryQueueMod.cmdRegistryQueueShow({
+              id: rest[2],
+              resolved,
+              json: !!flags.json,
+            });
+          }
+          if (qsub === 'approve') {
+            if (!rest[2]) {
+              usage('wise-skill-hub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]');
+              return 1;
+            }
+            return await registryQueueMod.cmdRegistryQueueApprove({
+              id: rest[2],
+              by: flags.by === undefined ? null : flags.by,
+              reason: flags.reason === undefined ? null : flags.reason,
+              apply: !!flags.apply,
+              resolved,
+              json: !!flags.json,
+            });
+          }
+          if (qsub === 'reject') {
+            if (!rest[2]) {
+              usage('wise-skill-hub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]');
+              return 1;
+            }
+            return await registryQueueMod.cmdRegistryQueueReject({
+              id: rest[2],
+              by: flags.by === undefined ? null : flags.by,
+              reason: flags.reason === undefined ? null : flags.reason,
+              apply: !!flags.apply,
+              resolved,
+              json: !!flags.json,
+            });
+          }
+          usage('wise-skill-hub registry queue <list|show|approve|reject> ...');
+          return 1;
+        }
+        usage('wise-skill-hub registry <index|serve|audit|gate|submit|queue> ...');
         return 1;
       }
       default:
@@ -741,6 +835,28 @@ module.exports = {
   parseAuditLimit: auditMod.parseAuditLimit,
   appendAuditEntry: auditMod.appendAuditEntry,
   readAuditLog: auditMod.readAuditLog,
+  // Registry submissions + approval queue + CI gate
+  MAX_SUBMISSION_BYTES: submissionsMod.MAX_SUBMISSION_BYTES,
+  validateSubmission: submissionsMod.validateSubmission,
+  scanSubmission: submissionsMod.scanSubmission,
+  inspectSubmissionTarget: submissionsMod.inspectSubmissionTarget,
+  writeSubmissionToHub: submissionsMod.writeSubmissionToHub,
+  readSubmissionJsonFile: submissionsMod.readSubmissionJsonFile,
+  QUEUE_VERSION: registryQueueMod.QUEUE_VERSION,
+  QUEUE_STATUSES: registryQueueMod.QUEUE_STATUSES,
+  MAX_QUEUE_ENTRIES: registryQueueMod.MAX_QUEUE_ENTRIES,
+  MAX_QUEUE_BYTES: registryQueueMod.MAX_QUEUE_BYTES,
+  validateQueueData: registryQueueMod.validateQueueData,
+  loadQueue: registryQueueMod.loadQueue,
+  parseQueueLimit: registryQueueMod.parseQueueLimit,
+  decideQueueSubmission: registryQueueMod.decideQueueSubmission,
+  cmdRegistrySubmit: registryQueueMod.cmdRegistrySubmit,
+  cmdRegistryQueueList: registryQueueMod.cmdRegistryQueueList,
+  cmdRegistryQueueShow: registryQueueMod.cmdRegistryQueueShow,
+  cmdRegistryQueueApprove: registryQueueMod.cmdRegistryQueueApprove,
+  cmdRegistryQueueReject: registryQueueMod.cmdRegistryQueueReject,
+  runRegistryGate: registryGateMod.runRegistryGate,
+  cmdRegistryGate: registryGateMod.cmdRegistryGate,
   // Versioning modülü
   HUB_LOCK_VERSION: versioningMod.HUB_LOCK_VERSION,
   parseRangeTokens: versioningMod.parseRangeTokens,

@@ -738,10 +738,47 @@ test('CLI registry: index --json, bilinmeyen alt komut, help', () => {
   assert.equal(run('registry', 'audit', '--limit', 'abc').status, 1);
   assert.equal(run('registry', 'audit', '--limit', '0').status, 1);
 
+  const queueEmpty = run('registry', 'queue', 'list', '--json');
+  assert.equal(queueEmpty.status, 0, queueEmpty.stderr);
+  assert.deepEqual(JSON.parse(queueEmpty.stdout), { total: 0, limit: 100, status: null, submissions: [] });
+  const gate = run('registry', 'gate', '--json');
+  assert.equal(gate.status, 1, 'lock olmadan gate başarısız olmalı');
+  const gateJson = JSON.parse(gate.stdout);
+  assert.equal(gateJson.ok, false);
+  assert.ok(gateJson.failures.includes('lock-missing'));
+
+  const subFile = path.join(home, 'submit-cli.json');
+  fs.writeFileSync(subFile, JSON.stringify({
+    name: 'cli-api', description: 'CLI API setup', recommendedBy: 'ali', tags: ['node'],
+    skills: ['alpha'], agents: [], mcp: [],
+  }, null, 2));
+  const submitPreview = run('registry', 'submit', subFile, '--json');
+  assert.equal(submitPreview.status, 0, submitPreview.stderr);
+  assert.equal(JSON.parse(submitPreview.stdout).applied, false);
+  const submitApplied = run('registry', 'submit', subFile, '--note', 'cli test', '--by', 'ali', '--apply', '--json');
+  assert.equal(submitApplied.status, 0, submitApplied.stderr);
+  const submitJson = JSON.parse(submitApplied.stdout);
+  assert.equal(submitJson.applied, true);
+  const queueId = submitJson.submission.id;
+  const queueList = run('registry', 'queue', 'list', '--status', 'pending', '--json');
+  assert.equal(queueList.status, 0, queueList.stderr);
+  assert.equal(JSON.parse(queueList.stdout).total, 1);
+  assert.equal(run('registry', 'queue', 'reject', queueId, '--json').status, 1, 'gerekçesiz reject başarısız');
+  const approvePreview = run('registry', 'queue', 'approve', queueId, '--json');
+  assert.equal(approvePreview.status, 0, approvePreview.stderr);
+  assert.equal(JSON.parse(approvePreview.stdout).applied, false);
+  const approveApplied = run('registry', 'queue', 'approve', queueId, '--by', 'bob', '--apply', '--json');
+  assert.equal(approveApplied.status, 0, approveApplied.stderr);
+  assert.equal(JSON.parse(approveApplied.stdout).status, 'approved');
+  assert.ok(fs.existsSync(path.join(hub, 'setups', 'cli-api.json')));
+  assert.equal(run('registry', 'submit').status, 1);
+  assert.equal(run('registry', 'queue', 'nope').status, 1);
+
   assert.equal(run('registry', 'nope').status, 1);
   const help = run('--help');
-  assert.ok(help.stdout.includes('registry serve'));
-  assert.ok(help.stdout.includes('registry audit'));
+  for (const text of ['registry serve', 'registry audit', 'registry gate', 'registry submit', 'registry queue list']) {
+    assert.ok(help.stdout.includes(text), `EN help eksik: ${text}`);
+  }
 });
 
 test('CLI TR yardım/usage: yeni komut satırları ve hata mesajları Türkçe', () => {
@@ -751,7 +788,7 @@ test('CLI TR yardım/usage: yeni komut satırları ve hata mesajları Türkçe',
   const env = { ...process.env, HOME: home, USERPROFILE: home };
   const help = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env });
   assert.equal(help.status, 0);
-  for (const line of ['snapshot create', 'deps check', 'version [--json]', 'profile match', 'eval [skill...]', 'registry serve', 'registry audit']) {
+  for (const line of ['snapshot create', 'deps check', 'version [--json]', 'profile match', 'eval [skill...]', 'registry serve', 'registry audit', 'registry gate', 'registry submit', 'registry queue list']) {
     assert.ok(help.stdout.includes(line), `TR help eksik: ${line}`);
   }
   assert.ok(help.stdout.includes('Kullanım:'));

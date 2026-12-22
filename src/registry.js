@@ -2,14 +2,18 @@
 // wise-skill-hub — salt-okunur registry + isteğe bağlı token'lı publish API'si ve portal/dashboard.
 // Sıfır bağımlılık, Node >= 22. Sunucu yalnız 127.0.0.1'e bağlanır; token yoksa yazma kapalıdır.
 const http = require('node:http');
-const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { resolveConfig } = require('./config.js');
 const { collectCatalogData, renderSiteHtml, escapeHtml } = require('./site.js');
-const { collectProfiles, validateProfile } = require('./profiles.js');
-const { validateSetup, isValidName } = require('./setups.js');
+const { collectProfiles } = require('./profiles.js');
+const { isValidName } = require('./setups.js');
 const { getVersionInfo } = require('./version.js');
+const {
+  validateSubmission,
+  scanSubmission,
+  writeSubmissionToHub,
+} = require('./submissions.js');
 const { parsePort } = require('./serve.js');
 const { collectEnvSnapshot } = require('./env.js');
 const { t } = require('./messages.js');
@@ -99,10 +103,6 @@ function findItem(registry, type, name) {
   return item || null;
 }
 
-function lstatOrNull(p) {
-  try { return fs.lstatSync(p); } catch { return null; }
-}
-
 function safeEqual(a, b) {
   const ba = Buffer.from(String(a));
   const bb = Buffer.from(String(b));
@@ -134,59 +134,42 @@ function readBody(req) {
 }
 
 function publishItem({ resolved, type, raw }) {
-  const paths = resolved.paths;
-  let normalized;
-  let name;
-  if (type === 'setup') {
-    try {
-      normalized = validateSetup(raw);
-    } catch (err) {
-      return { status: 422, body: { error: 'invalid', detail: err && err.message ? err.message : 'invalid setup' } };
-    }
-    name = normalized.name;
-  } else {
-    const nameCandidate = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw.name : undefined;
-    const validated = validateProfile(raw, { expectedName: isValidName(nameCandidate) ? nameCandidate : null });
-    if (!validated.ok) return { status: 422, body: { error: 'invalid', detail: validated.error } };
-    normalized = validated.profile;
-    name = normalized.name;
+  const submissionType = type === 'setup' ? 'setup' : 'profile';
+  const validated = validateSubmission(raw, { type: submissionType });
+  if (!validated.ok) {
+    const detail = validated.error === 'invalid-type'
+      ? (submissionType === 'setup' ? 'invalid setup' : 'invalid profile')
+      : validated.error;
+    return { status: 422, body: { error: 'invalid', detail } };
   }
-  const dirName = type === 'setup' ? 'setups' : 'profiles';
-  const dir = dirName === 'setups' ? paths.setupsDir : paths.profilesDir;
-  const relFile = `${dirName}/${name}.json`;
-  const dirStat = lstatOrNull(dir);
-  if (dirStat && (dirStat.isSymbolicLink() || !dirStat.isDirectory())) {
-    return { status: 409, body: { error: 'unsafe-target' } };
+  const scan = scanSubmission(validated.normalized);
+  if (!scan.ok) {
+    return {
+      status: 422,
+      body: {
+        error: 'security-blocked',
+        findings: scan.findings
+          .filter((f) => f.severity === 'high' || f.severity === 'medium')
+          .map((f) => ({ severity: f.severity, code: f.code, field: f.field })),
+      },
+    };
   }
-  const target = path.join(dir, `${name}.json`);
-  const targetStat = lstatOrNull(target);
-  if (targetStat && (targetStat.isSymbolicLink() || !targetStat.isFile())) {
-    return { status: 409, body: { error: 'unsafe-target' } };
+  const write = writeSubmissionToHub({ resolved, type: submissionType, normalized: validated.normalized });
+  if (!write.ok) {
+    return { status: write.status || 500, body: { error: write.error || 'write-failed' } };
   }
-  const content = JSON.stringify(normalized, null, 2) + '\n';
-  if (targetStat) {
-    try {
-      if (fs.readFileSync(target, 'utf8') === content) {
-        return { status: 200, body: { ok: true, type: dirName, name, file: relFile, unchanged: true, backup: null } };
-      }
-    } catch {
-      // okunamayan hedef yedeklenip üzerine yazılır (safety: regular dosya doğrulandı)
-    }
-  }
-  let backup = null;
-  try {
-    if (targetStat && paths.backupDir) {
-      const backupTarget = path.join(paths.backupDir, 'hub', dirName, `${name}.json`);
-      fs.mkdirSync(path.dirname(backupTarget), { recursive: true });
-      fs.copyFileSync(target, backupTarget);
-      backup = backupTarget;
-    }
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(target, content);
-  } catch (err) {
-    return { status: 500, body: { error: 'write-failed' } };
-  }
-  return { status: 201, body: { ok: true, type: dirName, name, file: relFile, unchanged: false, backup } };
+  const dirName = submissionType === 'setup' ? 'setups' : 'profiles';
+  return {
+    status: write.status,
+    body: {
+      ok: true,
+      type: dirName,
+      name: validated.normalized.name,
+      file: write.file,
+      unchanged: write.action === 'unchanged',
+      backup: write.backup,
+    },
+  };
 }
 
 function auditPublish({ resolved, now, type, status, outcome, name = null, file = null, backup = false }) {
@@ -1033,6 +1016,7 @@ function cmdRegistryAudit({
     log(t(lang, 'registry.auditRow', {
       ts: entry.ts || '-',
       event: entry.event || '-',
+      id: entry.id || '-',
       type: entry.type || '-',
       name: entry.name || '-',
       status: entry.status === undefined ? '-' : entry.status,

@@ -2,6 +2,16 @@
 
 All notable changes to `wise-skill-hub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.9.0] - 2026-12-22
+
+### Added
+
+- **CI gate (`registry gate [--min-score <n>] [--strict] [--json]`):** read-only/offline hub validation returning exit 1 on failures: catalog metadata (`invalid`/`unsafe`; `orphans` under `--strict`), `doctor` errors (`warnings` strict), `security scan` high (`medium` strict), `eval` min-score threshold, `deps` errors (`warnings` strict), and `hub.lock.json` presence/validity/currentness (`lock-missing|invalid|outdated`). JSON contract `{ ok, strict, minScore, checks: { catalog, doctor, security, eval, deps, lock }, failures }` with safe failure codes and no secret/issue messages.
+- **Submission pipeline (`src/submissions.js`):** shared setup/profile validation, static security scan of payload strings (findings only `{ severity, code, field }`; high/medium block, low allowed; matched values never printed), and symlink/non-regular-safe hub writer with backups under `~/wise-skill-hub-backup-<date>/hub/<type>/`. Token-gated HTTP publish (`POST /api/v1/publish/setup|profile`) now enforces the security scan and returns `422 { error: "security-blocked", findings }` for high/medium findings.
+- **Optional local JSON approval queue (`registry submit`, `registry queue list|show|approve|reject`):** queue file `~/.wise-skill-hub/registry-queue.json` (`version: 1`, ≤ 500 entries / 1 MB, `sub-YYYYMMDD-HHMMSS-<hex8>` IDs, statuses `pending|approved|rejected`). `submit` reads regular non-symlink JSON ≤ 64 KB, infers/accepts `--type setup|profile`, validates + scans, supports `--note`/`--by`, and is preview-by-default (`--apply` queues). `queue list` (status filter, limit 1-500 default 100, summaries only), `queue show <id>` (payload included), `queue approve <id> [--by] [--reason] [--apply]` (revalidate + rescan, preview `fileAction` created/updated/unchanged, safe write + hub backup, queue backup, `queue/approved` audit), `queue reject <id> --reason <text> [--apply]` (required reason, queue only, `queue/rejected` audit). All mutations preview by default; queue/target symlink or non-regular refusal; audit rows carry `id` and never notes/reasons/tokens.
+- **Git PR workflow templates:** `docs/templates/hub-pr-ci.yml` (copy to `.github/workflows/`) and `docs/templates/CODEOWNERS.example`; README/report/SKILL docs updated with the primary Git PR + CI review flow and optional queue semantics.
+- Helpers exported (`validateSubmission`, `scanSubmission`, `inspectSubmissionTarget`, `writeSubmissionToHub`, `readSubmissionJsonFile`, `validateQueueData`, `loadQueue`, `parseQueueLimit`, `decideQueueSubmission`, queue commands, `runRegistryGate`, `cmdRegistryGate`), new modules `src/submissions.js`, `src/registry-queue.js`, `src/registry-gate.js`, design spec `docs/specs/2026-12-22-registry-contribution-design.md`; tests total 317.
+
 ## [1.8.0] - 2026-12-22
 
 ### Added
