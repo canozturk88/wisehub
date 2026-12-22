@@ -21,7 +21,7 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 - **Project profiles** — `profile list/show/match/create` define reusable project archetypes in `profiles/<name>.json`, match them against a project's detected tags, and capture new profiles from a project (preview by default). Project-scoped commands (`project detect/apply/report`) read and write `.wise/profile.json`; `project apply --install` also installs profile setups through the managed setup-install flow.
 - **Skill evaluation** - `eval` scores hub skills with a deterministic offline rubric (metadata, structure, documentation, safety, clarity; 0-100 score and A-F grade; optional `--min-score` gate) and supports opt-in model review via `--model` (OpenAI-compatible endpoint from `WISE_SKILL_HUB_EVAL_ENDPOINT`), behavioral scenarios via `--scenarios`, and multi-model comparison (`--model m1,m2`).
 - **Environment snapshots** — `env snapshot` captures a secret-free snapshot of harnesses, active skills/agents/MCP names, and hub inventory; `env compare` diffs snapshots or compares one to the current machine.
-- **Registry + dashboard** — `registry index` prints a machine-readable catalog and `registry serve` exposes the portal, `/dashboard`, and a JSON API on `127.0.0.1`; setting `WISE_SKILL_HUB_REGISTRY_TOKEN` enables token-authenticated setup/profile publishing (`POST /api/v1/publish/setup|profile`).
+- **Registry + encyclopedia** — `registry index` prints a machine-readable catalog enriched with optional hub-root `catalog.json` metadata (`owner`, `team`, `status`, `tags`, `notes`, `changelog`, `replacement`, `reviewedBy`, `updatedAt`) and computed trust badges (doctor, security scan, eval, deps, lock). `registry serve` exposes the portal, a filterable `/dashboard`, and a JSON API on `127.0.0.1` (`/api/v1/catalog`, `/api/v1/search`, `/api/v1/items/<type>/<name>`, `/api/v1/audit`); `registry audit` prints the local publish audit log; setting `WISE_SKILL_HUB_REGISTRY_TOKEN` enables token-authenticated setup/profile publishing (`POST /api/v1/publish/setup|profile`).
 - **Web catalog** — `site` generates a self-contained static HTML catalog; `serve` hosts it locally on `127.0.0.1`.
 - **Safe by default** — preview before apply, timestamped backups, drift protection, protected names, local symlink protection, and deterministic offline behavior.
 
@@ -34,7 +34,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.7.0`.
+Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.8.0`.
 
 > Examples below use the short form `wise-skill-hub <command>`. If the CLI is not on your PATH, replace `wise-skill-hub` with `npx -y github:canozturk88/wise-skill-hub`.
 
@@ -98,6 +98,7 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub eval [skill...] [--min-score <n>] [--model <name[,name...]>] [--scenarios] [--json]` | Static skill quality rubric (score and grade; `--min-score` exits 1 when any skill is below; optional opt-in model review, behavioral scenarios, and multi-model comparison) |
 | `wise-skill-hub registry index [--json]` | Print the machine-readable registry catalog (read-only) |
 | `wise-skill-hub registry serve [--port <port>]` | Serve the catalog portal, `/dashboard`, and registry API on `127.0.0.1` (default port 4180; token-gated publishing when `WISE_SKILL_HUB_REGISTRY_TOKEN` is set) |
+| `wise-skill-hub registry audit [--limit <n>] [--json]` | Print the local registry publish audit log (read-only; default 50, max 200 entries) |
 | `wise-skill-hub lock [--apply] [--json]` | Create/update `hub.lock.json` with skill versions and content hashes (default preview; `--apply` writes) |
 | `wise-skill-hub outdated [--upstream] [--json]` | Compare current hub skills against `hub.lock.json` (exit 1 on drift); `--upstream` adds opt-in GitHub skill and npm tool checks |
 | `wise-skill-hub env snapshot [--json] [--out <file>]` | Capture a secret-free AI harness environment snapshot (optionally write to a file) |
@@ -607,19 +608,52 @@ wise-skill-hub eval --model <name[,name...]> [--scenarios] [--json]
 ```bash
 wise-skill-hub registry index [--json]
 wise-skill-hub registry serve [--port <port>]   # default port 4180
+wise-skill-hub registry audit [--limit <n>] [--json]
 ```
 
-The registry exposes the hub catalog as a machine-readable document and a read-only local portal/API. Publishing and approval stay Git-based (push to the hub repository or open a PR); there is no write API, and the server binds only to `127.0.0.1`.
+The registry exposes the hub catalog as a machine-readable encyclopedia document and a read-only local portal/API. The hub Git repository remains the source of truth; `catalog.json` adds editorial metadata and trust signals, while publishing and approval stay Git-based (push to the hub repository or open a PR). The server binds only to `127.0.0.1`.
 
-- **`registry index [--json]`** prints a summary (or the full registry document as JSON): `{ schemaVersion: 1, generatedAt, generator: { name, version }, counts: { skills, agents, mcp, setups, profiles }, items: { skills, agents, mcp, setups, profiles } }`. MCP entries use the same secret-safe fields as `site` (no env/header values).
+### Catalog metadata (`catalog.json`)
+
+Optional metadata lives at the hub root (`<hubRoot>/catalog.json`, tracked in snapshots). It is validated strictly and read only when it is a regular, non-symlink file ≤ 256 KB; symlink/oversized/invalid/secret-containing files are ignored with a generic status/error code (default statuses are used, no content is echoed).
+
+```json
+{
+  "version": 1,
+  "items": {
+    "skills/alpha": {
+      "owner": "Platform Team",
+      "team": "Core",
+      "status": "approved",
+      "tags": ["docs"],
+      "notes": "Use for release checklists.",
+      "changelog": "v1.2 improved examples.",
+      "replacement": "skills/beta",
+      "reviewedBy": "Ali",
+      "updatedAt": "2026-12-22"
+    }
+  }
+}
+```
+
+- Keys are `<type>/<name>` with `type` in `skills`, `agents`, `mcp`, `setups`, `profiles` and valid hub names; unknown fields, control characters, overlong values, more than 20 tags, or hardcoded-secret patterns reject the whole file (`invalid-schema`, `invalid-version`, `invalid-items`, `invalid-key`, `invalid-entry`, `unknown-field`, `invalid-field`, `secret-detected`, `invalid-json`, `too-large`, `unsafe-file`).
+- Statuses are `approved` (default when no metadata or status is present), `draft`, `deprecated`, and `quarantined`. Entries for items not present in the hub are reported as `orphans` and ignored.
+- **Trust badges (computed live, read-only):** per item, `doctor` issues (errors/warnings/infos), `security scan` findings (high/medium/low), static `eval` score/grade (skills), `deps check` errors/warnings (skills), and `hub.lock.json` state (`locked`, `changed`, `unlocked`, `missing`, `invalid` for skills); hub-wide `catalog.health` summarizes doctor score/grade, security counts, eval average, deps status, and lock presence/drift. Badges contain counts/scores only — never issue messages, secret values, or env/header data.
+
+### Commands and API
+
+- **`registry index [--json]`** prints a summary (or the full registry document as JSON): `{ schemaVersion: 1, generatedAt, generator: { name, version }, counts: { skills, agents, mcp, setups, profiles }, items: { skills, agents, mcp, setups, profiles }, catalog: { metadata: { file, status, error, count, applied, orphans }, statusCounts, health, items: { "<type>/<name>": { metadata, badges } } } }`. `items` keeps its original secret-safe shapes (MCP entries never include env/header values); the `catalog` field is additive within schema v1. Human output adds catalog metadata status and health summary lines. Invalid metadata never fails the command; it is reported and defaults are used.
 - **`registry serve [--port <port>]`** serves:
   - `GET /` — the static catalog portal (same HTML as `site`);
   - `GET /api/v1/health` — `{ ok: true, name: "wise-skill-hub", version }`;
   - `GET /api/v1/catalog` — the registry document (rebuilt per request, so hub edits are reflected live);
-  - `GET /api/v1/items/<type>/<name>` — one item (`skills`, `agents`, `mcp`, `setups`, or `profiles`) or `404 { error: "not-found" }`;
-  - `GET /dashboard` — responsive self-contained HTML dashboard: catalog stat cards, searchable item grids, a secret-free "This machine" section listing per-harness skills/agents/MCP server names, write status (never shows the token), and API quick links;
+  - `GET /api/v1/search?q=&type=&tag=&owner=&team=&status=` — filtered catalog search (`type` accepts singular or plural, `owner`/`team` match case-insensitively, `tag` matches item tags plus metadata tags, `q` whitespace terms are ANDed across names/descriptions/tags/metadata; invalid filters return `400 { error: "invalid-query", detail: "<field>" }`). Result: `{ query, filters, total, items: [{ type, name, item, metadata, badges }] }`;
+  - `GET /api/v1/items/<type>/<name>` — one item (`skills`, `agents`, `mcp`, `setups`, or `profiles`) with `metadata` and `badges`, or `404 { error: "not-found" }`;
+  - `GET /api/v1/audit?limit=<n>` — recent local publish audit entries (`limit` 1-200, default 50): `{ entries, total, limit }`;
+  - `GET /dashboard` — responsive self-contained HTML dashboard: catalog stat cards, trust/health summary, status/owner/notes/replacement metadata, doctor/security/eval/deps/lock badges, type/status/tag/owner/team filters + search, a secret-free "This machine" section listing per-harness skills/agents/MCP server names, write status (never shows the token), and API quick links. All metadata text is HTML-escaped;
   - only `GET`/`HEAD` are allowed for read routes (`405` with `Allow: GET, HEAD` otherwise). Responses use `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
 - **Token-gated publishing (optional):** when `WISE_SKILL_HUB_REGISTRY_TOKEN` is set in the server process environment, `POST /api/v1/publish/setup` and `POST /api/v1/publish/profile` accept JSON bodies with `Authorization: Bearer <token>`: `201` created (an existing differing file is backed up under `~/wise-skill-hub-backup-<date>/hub/<type>/`), `200` unchanged, `401` unauthorized, `403` write-disabled (no token configured), `400` invalid JSON, `413` payload larger than 64 KB, `422` invalid setup/profile, `409` unsafe symlink or non-regular target path. Without the token the server is fully read-only; publishing still lands in the local hub and the approval trail remains Git/GitHub PRs.
+- **Local audit log:** when publishing is enabled, publish attempts and outcomes (`created`, `unchanged`, `unauthorized`, `invalid-json`, `payload-too-large`, `invalid`, `unsafe-target`, `write-failed`) append one JSON line to `~/.wise-skill-hub/registry-audit.jsonl` (`ts`, `event`, `type`, safe valid `name`/`file`, `status`, `outcome`, optional `backup` boolean). Tokens, Authorization headers, request bodies, IPs, and raw invalid inputs are never logged; the file is 512 KB-capped, written with mode `0600` where supported, and skipped if the target/directory is a symlink or non-regular file. Plain read-only GET requests do not write anything. `registry audit [--limit <n>] [--json]` prints the log; invalid limits exit 1.
 
 ## Web catalog (`site` / `serve`)
 
@@ -730,6 +764,7 @@ Safety tests (`node --test test/safety.test.js`) run the CLI under a preload fil
 - **M2.5** complete: static/local web catalog (`site` / `serve`).
 - **Quality layer** complete: static hub health check (`doctor`), MCP health (`mcp list|doctor|test`), `harnesses --json` (with `hooks` capability metadata), static security scan (`security scan`), local hub snapshots (`snapshot`), dependency declarations + version check (`deps`, `version`), project profiles (`profile`), static skill evaluation (`eval`), and registry (`registry index|serve`) with dashboard and optional token-gated publishing.
 - **Advanced extensions** complete: skill frontmatter versions + semver `skillRanges` constraints, deterministic `hub.lock.json` + `outdated` drift check, secret-free environment snapshots (`env snapshot|compare`), project-scoped `.wise/profile.json` (`project detect|apply|report`), and opt-in OpenAI-compatible model review (`eval --model`).
+- **Corporate catalog (phase 4.1)** complete: optional `catalog.json` ownership/status/tags/notes metadata, per-item trust badges from doctor/security/eval/deps/lock, `/api/v1/search` filters, filterable dashboard, local publish audit log + `registry audit`; snapshot scope includes `catalog.json`.
 - MCP writes are supported on JSON-config harnesses (`claude`, `cursor`) and Codex TOML (`~/.codex/config.toml`, `[mcp_servers.<name>]` tables); other harnesses report `harness-mcp-unsupported`.
 - **Managed hooks:** hub-defined hooks (`hooks/*.json`) are installed/removed with `hooks list|status|install|remove` (preview by default, backups, exact-entry state tracking, symlink refusal, Claude/Codex/Cursor adapters). `hooks` capability metadata is exposed by `harnesses --json`; `doctor` validates hook definitions and `security scan` scans hook commands.
 - In a company hub, skill updates are performed with `hub pull`; `apply` skips the skills CLI step.

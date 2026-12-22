@@ -5,18 +5,28 @@ const http = require('node:http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { resolveConfig, loadJsonFile } = require('./config.js');
+const { resolveConfig } = require('./config.js');
 const { collectCatalogData, renderSiteHtml, escapeHtml } = require('./site.js');
 const { collectProfiles, validateProfile } = require('./profiles.js');
-const { validateSetup } = require('./setups.js');
+const { validateSetup, isValidName } = require('./setups.js');
 const { getVersionInfo } = require('./version.js');
-const { isValidName } = require('./setups.js');
 const { parsePort } = require('./serve.js');
 const { collectEnvSnapshot } = require('./env.js');
 const { t } = require('./messages.js');
+const {
+  ITEM_TYPES,
+  CATALOG_STATUSES,
+  DEFAULT_STATUS,
+  loadCatalogMetadata,
+} = require('./catalog-meta.js');
+const { buildCatalog, searchCatalog } = require('./catalog.js');
+const {
+  parseAuditLimit,
+  appendAuditEntry,
+  readAuditLog,
+} = require('./audit.js');
 
 const REGISTRY_SCHEMA_VERSION = 1;
-const ITEM_TYPES = ['skills', 'agents', 'mcp', 'setups', 'profiles'];
 const MAX_BODY_BYTES = 64 * 1024;
 
 const JSON_HEADERS = {
@@ -32,7 +42,7 @@ const HTML_HEADERS = {
 const TEXT_HEADERS = { 'Content-Type': 'text/plain; charset=utf-8' };
 
 function buildRegistry({ resolved = resolveConfig(), now = new Date() } = {}) {
-  const catalog = collectCatalogData({ resolved, now });
+  const catalogData = collectCatalogData({ resolved, now });
   const versionInfo = getVersionInfo({ resolved });
   const profiles = collectProfiles({ resolved })
     .filter((entry) => entry.valid)
@@ -46,10 +56,10 @@ function buildRegistry({ resolved = resolveConfig(), now = new Date() } = {}) {
       mcp: entry.profile.mcp,
     }));
   const items = {
-    skills: catalog.skills,
-    agents: catalog.agents,
-    mcp: catalog.mcp,
-    setups: catalog.setups,
+    skills: catalogData.skills,
+    agents: catalogData.agents,
+    mcp: catalogData.mcp,
+    setups: catalogData.setups,
     profiles,
   };
   const counts = {
@@ -59,12 +69,15 @@ function buildRegistry({ resolved = resolveConfig(), now = new Date() } = {}) {
     setups: items.setups.length,
     profiles: items.profiles.length,
   };
+  const metadataResult = loadCatalogMetadata({ resolved });
+  const catalog = buildCatalog({ resolved, items, metadataResult });
   return {
     schemaVersion: REGISTRY_SCHEMA_VERSION,
-    generatedAt: catalog.generatedAt,
+    generatedAt: catalogData.generatedAt,
     generator: { name: 'wise-skill-hub', version: versionInfo.version },
     counts,
     items,
+    catalog,
   };
 }
 
@@ -176,6 +189,38 @@ function publishItem({ resolved, type, raw }) {
   return { status: 201, body: { ok: true, type: dirName, name, file: relFile, unchanged: false, backup } };
 }
 
+function auditPublish({ resolved, now, type, status, outcome, name = null, file = null, backup = false }) {
+  let date;
+  try {
+    date = typeof now === 'function' ? now() : new Date();
+  } catch {
+    date = new Date();
+  }
+  const ts = date instanceof Date && !Number.isNaN(date.getTime())
+    ? date.toISOString()
+    : new Date().toISOString();
+  const eventType = type === 'setup' || type === 'profile' ? type : null;
+  const safeOutcome = typeof outcome === 'string' && /^[a-z0-9-]{1,40}$/.test(outcome)
+    ? outcome
+    : 'unknown';
+  const safeFile = typeof file === 'string' && /^(?:setups|profiles)\/[a-z0-9][a-z0-9._-]*\.json$/.test(file)
+    ? file
+    : null;
+  appendAuditEntry({
+    resolved,
+    entry: {
+      ts,
+      event: 'publish',
+      type: eventType,
+      name: isValidName(name) ? name : null,
+      file: safeFile,
+      status: Number.isInteger(status) ? status : null,
+      outcome: safeOutcome,
+      ...(backup === true ? { backup: true } : {}),
+    },
+  });
+}
+
 const DASHBOARD_SECTIONS = [
   { key: 'skills', label: 'Skills', singular: 'skill', accent: '#3b82f6', empty: 'No hub skills yet.' },
   { key: 'agents', label: 'Agents', singular: 'agent', accent: '#8b5cf6', empty: 'No hub agents yet.' },
@@ -184,23 +229,136 @@ const DASHBOARD_SECTIONS = [
   { key: 'profiles', label: 'Profiles', singular: 'profile', accent: '#ec4899', empty: 'No hub profiles yet.' },
 ];
 
-function dashCard(section, item) {
+function toneForStatus(status) {
+  if (status === 'error' || status === 'fail') return 'error';
+  if (status === 'warn') return 'warn';
+  if (status === 'ok') return 'ok';
+  return 'muted';
+}
+
+function trustBadgeItems(badges) {
+  const out = [];
+  if (!badges || typeof badges !== 'object') return out;
+  if (badges.doctor && typeof badges.doctor === 'object') {
+    const d = badges.doctor;
+    const bits = [];
+    const errors = Number(d.errors) || 0;
+    const warnings = Number(d.warnings) || 0;
+    const infos = Number(d.infos) || 0;
+    if (errors) bits.push(`${errors} error${errors === 1 ? '' : 's'}`);
+    if (warnings) bits.push(`${warnings} warning${warnings === 1 ? '' : 's'}`);
+    if (!bits.length && infos) bits.push(`${infos} info`);
+    out.push({ text: `doctor: ${bits.length ? bits.join(', ') : 'ok'}`, tone: toneForStatus(d.status) });
+  }
+  if (badges.security && typeof badges.security === 'object') {
+    const s = badges.security;
+    const bits = [];
+    const high = Number(s.high) || 0;
+    const medium = Number(s.medium) || 0;
+    const low = Number(s.low) || 0;
+    if (high) bits.push(`${high} high`);
+    if (medium) bits.push(`${medium} medium`);
+    if (low) bits.push(`${low} low`);
+    out.push({ text: `security: ${bits.length ? bits.join(', ') : 'ok'}`, tone: toneForStatus(s.status) });
+  }
+  if (badges.eval && typeof badges.eval === 'object') {
+    out.push({
+      text: `eval: ${badges.eval.grade || '?'} (${Number(badges.eval.score) || 0})`,
+      tone: toneForStatus(badges.eval.status),
+    });
+  }
+  if (badges.deps && typeof badges.deps === 'object') {
+    const d = badges.deps;
+    const bits = [];
+    const errors = Number(d.errors) || 0;
+    const warnings = Number(d.warnings) || 0;
+    if (errors) bits.push(`${errors} error${errors === 1 ? '' : 's'}`);
+    if (warnings) bits.push(`${warnings} warning${warnings === 1 ? '' : 's'}`);
+    out.push({ text: `deps: ${bits.length ? bits.join(', ') : 'ok'}`, tone: toneForStatus(d.status) });
+  }
+  if (badges.lock && typeof badges.lock === 'object') {
+    const state = typeof badges.lock.state === 'string' ? badges.lock.state : 'missing';
+    const tone = state === 'locked' ? 'ok'
+      : state === 'invalid' ? 'error'
+        : state === 'missing' ? 'muted'
+          : 'warn';
+    out.push({ text: `lock: ${state}`, tone });
+  }
+  return out;
+}
+
+function dashCard(section, item, catalogEntry) {
+  const metadata = catalogEntry && catalogEntry.metadata ? catalogEntry.metadata : { status: DEFAULT_STATUS };
+  const badges = catalogEntry && catalogEntry.badges ? catalogEntry.badges : {};
+  const status = CATALOG_STATUSES.includes(metadata.status) ? metadata.status : DEFAULT_STATUS;
   const name = escapeHtml(item.name || '?');
   const desc = item.description ? `<p class="card-desc">${escapeHtml(item.description)}</p>` : '';
+
+  const tags = [];
+  const seenTags = new Set();
+  const addTag = (raw) => {
+    if (typeof raw !== 'string') return;
+    const key = raw.trim().toLowerCase();
+    if (!key || seenTags.has(key)) return;
+    seenTags.add(key);
+    tags.push(raw);
+  };
+  if (Array.isArray(item.tags)) for (const tg of item.tags) addTag(tg);
+  if (Array.isArray(metadata.tags)) for (const tg of metadata.tags) addTag(tg);
+
   const chips = [];
-  if (Array.isArray(item.tags)) {
-    for (const tg of item.tags) chips.push(`<span class="chip tag">${escapeHtml(tg)}</span>`);
-  }
+  for (const tg of tags) chips.push(`<span class="chip tag">${escapeHtml(tg)}</span>`);
   if (item.recommendedBy) chips.push(`<span class="chip by">by ${escapeHtml(item.recommendedBy)}</span>`);
+  if (metadata.owner) chips.push(`<span class="chip owner">owner: ${escapeHtml(metadata.owner)}</span>`);
+  if (metadata.team) chips.push(`<span class="chip team">team: ${escapeHtml(metadata.team)}</span>`);
   if (section.key === 'mcp' && item.transport) chips.push(`<span class="chip mono">${escapeHtml(item.transport)}</span>`);
+
   const metaBits = [];
   if ((section.key === 'setups' || section.key === 'profiles') && Array.isArray(item.skills)) metaBits.push(`skills: ${item.skills.length}`);
   if ((section.key === 'setups' || section.key === 'profiles') && Array.isArray(item.agents)) metaBits.push(`agents: ${item.agents.length}`);
   if ((section.key === 'setups' || section.key === 'profiles') && Array.isArray(item.mcp)) metaBits.push(`mcp: ${item.mcp.length}`);
+  if (metadata.reviewedBy) metaBits.push(`reviewed by: ${metadata.reviewedBy}`);
+  if (metadata.updatedAt) metaBits.push(`updated: ${metadata.updatedAt}`);
   const meta = metaBits.length ? `<p class="card-meta">${escapeHtml(metaBits.join(' · '))}</p>` : '';
-  const search = [section.key, section.singular, item.name, item.description, ...(item.tags || []), ...(item.skills || []), ...(item.agents || []), ...(item.mcp || [])]
-    .filter(Boolean).join(' ').toLowerCase();
-  return `<article class="card searchable" data-search="${escapeHtml(search)}"><div class="card-top"><span class="card-kicker">${escapeHtml(section.singular)}</span><h3>${name}</h3></div>${desc}${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}${meta}</article>`;
+
+  const replacement = metadata.replacement
+    ? `<p class="card-meta">Replacement: ${escapeHtml(metadata.replacement)}</p>`
+    : '';
+  const notes = metadata.notes
+    ? `<p class="card-notes">${escapeHtml(metadata.notes)}</p>`
+    : '';
+  const changelog = metadata.changelog
+    ? `<p class="card-notes"><strong>Changelog:</strong> ${escapeHtml(metadata.changelog)}</p>`
+    : '';
+
+  const statusBadge = `<span class="badge status status-${status}">${escapeHtml(status)}</span>`;
+  const trust = trustBadgeItems(badges)
+    .map((b) => `<span class="badge ${b.tone}">${escapeHtml(b.text)}</span>`)
+    .join('');
+  const badgesHtml = `<div class="badges trust">${statusBadge}${trust}</div>`;
+
+  const tagsAttr = tags.map((tg) => encodeURIComponent(tg)).join(' ');
+  const search = [
+    section.key,
+    section.singular,
+    item.name,
+    item.description,
+    ...tags,
+    metadata.owner,
+    metadata.team,
+    metadata.notes,
+    metadata.changelog,
+    metadata.replacement,
+    metadata.reviewedBy,
+    status,
+    item.recommendedBy,
+    ...(item.skills || []),
+    ...(item.agents || []),
+    ...(item.mcp || []),
+  ].filter((v) => typeof v === 'string' && v !== '').join(' ').toLowerCase();
+  const ownerAttr = typeof metadata.owner === 'string' ? metadata.owner : '';
+  const teamAttr = typeof metadata.team === 'string' ? metadata.team : '';
+  return `<article class="card catalog-card searchable" data-type="${escapeHtml(section.key)}" data-status="${escapeHtml(status)}" data-owner="${escapeHtml(ownerAttr)}" data-team="${escapeHtml(teamAttr)}" data-tags="${escapeHtml(tagsAttr)}" data-search="${escapeHtml(search)}"><div class="card-top"><span class="card-kicker">${escapeHtml(section.singular)}</span><h3>${name}</h3></div>${desc}${badgesHtml}${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}${meta}${replacement}${notes}${changelog}</article>`;
 }
 
 function harnessCard(h, machineNow) {
@@ -238,8 +396,41 @@ function harnessCard(h, machineNow) {
 </article>`;
 }
 
+function healthBadges(health) {
+  if (!health || typeof health !== 'object') return '';
+  const items = [];
+  if (health.doctor) {
+    const tone = health.doctor.errors > 0 ? 'error' : health.doctor.warnings > 0 ? 'warn' : 'ok';
+    items.push(`<span class="badge ${tone}">doctor ${escapeHtml(health.doctor.grade)} (${Number(health.doctor.score) || 0})</span>`);
+  }
+  if (health.security) {
+    const tone = health.security.high > 0 ? 'error' : (health.security.medium > 0 || health.security.low > 0) ? 'warn' : 'ok';
+    const total = (Number(health.security.high) || 0) + (Number(health.security.medium) || 0) + (Number(health.security.low) || 0);
+    items.push(`<span class="badge ${tone}">security ${total} finding${total === 1 ? '' : 's'}</span>`);
+  }
+  if (health.eval) {
+    const avg = Number(health.eval.average) || 0;
+    const tone = avg >= 80 ? 'ok' : avg >= 60 ? 'warn' : 'error';
+    items.push(`<span class="badge ${tone}">eval avg ${escapeHtml(String(health.eval.average))}</span>`);
+  }
+  if (health.deps) {
+    const tone = health.deps.errors > 0 ? 'error' : health.deps.warnings > 0 ? 'warn' : 'ok';
+    items.push(`<span class="badge ${tone}">deps ${health.deps.ok ? 'ok' : 'issues'}</span>`);
+  }
+  if (health.lock) {
+    const lockState = !health.lock.present ? 'missing' : !health.lock.valid ? 'invalid' : health.lock.outdated ? 'outdated' : 'locked';
+    const tone = lockState === 'locked' ? 'ok' : lockState === 'invalid' ? 'error' : lockState === 'missing' ? 'muted' : 'warn';
+    items.push(`<span class="badge ${tone}">lock ${escapeHtml(lockState)}</span>`);
+  }
+  return items.length ? `<div class="health-row" aria-label="Trust summary">${items.join('')}</div>` : '';
+}
+
 function renderDashboard({ registry, writesEnabled, hubName = '', machine = null }) {
   const counts = registry.counts;
+  const catalog = registry.catalog && typeof registry.catalog === 'object' ? registry.catalog : {};
+  const catalogItems = catalog.items && typeof catalog.items === 'object' ? catalog.items : {};
+  const metadata = catalog.metadata && typeof catalog.metadata === 'object' ? catalog.metadata : null;
+
   const statCards = DASHBOARD_SECTIONS.map((s) => {
     const n = Number(counts[s.key]) || 0;
     return `<a class="stat-card" href="#sec-${s.key}" style="--tone:${s.accent}">
@@ -248,6 +439,62 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
       <span class="stat-foot">${n === 1 ? `1 ${escapeHtml(s.singular)}` : `${n} items`}</span>
     </a>`;
   }).join('');
+
+  const tagSet = new Set();
+  const ownerSet = new Set();
+  const teamSet = new Set();
+  for (const s of DASHBOARD_SECTIONS) {
+    const items = Array.isArray(registry.items[s.key]) ? registry.items[s.key] : [];
+    for (const item of items) {
+      if (item && Array.isArray(item.tags)) {
+        for (const tg of item.tags) if (typeof tg === 'string' && tg.trim()) tagSet.add(tg.trim().toLowerCase());
+      }
+    }
+  }
+  for (const entry of Object.values(catalogItems)) {
+    if (!entry || !entry.metadata || typeof entry.metadata !== 'object') continue;
+    if (Array.isArray(entry.metadata.tags)) {
+      for (const tg of entry.metadata.tags) if (typeof tg === 'string' && tg.trim()) tagSet.add(tg.trim().toLowerCase());
+    }
+    if (typeof entry.metadata.owner === 'string' && entry.metadata.owner.trim()) ownerSet.add(entry.metadata.owner.trim());
+    if (typeof entry.metadata.team === 'string' && entry.metadata.team.trim()) teamSet.add(entry.metadata.team.trim());
+  }
+  const allTags = Array.from(tagSet).sort();
+  const allOwners = Array.from(ownerSet).sort();
+  const allTeams = Array.from(teamSet).sort();
+
+  const typeOptions = ['<option value="">All types</option>']
+    .concat(DASHBOARD_SECTIONS.map((s) => `<option value="${escapeHtml(s.key)}">${escapeHtml(s.label)}</option>`))
+    .join('');
+  const statusOptions = ['<option value="">All statuses</option>']
+    .concat(CATALOG_STATUSES.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`))
+    .join('');
+  const tagOptions = ['<option value="">All tags</option>']
+    .concat(allTags.map((tg) => `<option value="${escapeHtml(tg)}">${escapeHtml(tg)}</option>`))
+    .join('');
+  const ownerOptions = ['<option value="">All owners</option>']
+    .concat(allOwners.map((owner) => `<option value="${escapeHtml(owner)}">${escapeHtml(owner)}</option>`))
+    .join('');
+  const teamOptions = ['<option value="">All teams</option>']
+    .concat(allTeams.map((team) => `<option value="${escapeHtml(team)}">${escapeHtml(team)}</option>`))
+    .join('');
+
+  let metadataNotice = '';
+  if (metadata && metadata.status !== 'ok' && metadata.status !== 'missing') {
+    metadataNotice = `<div class="notice warn" role="status">catalog.json metadata could not be applied (${escapeHtml(metadata.status)}${metadata.error ? `: ${escapeHtml(metadata.error)}` : ''}). Default item statuses are in use.</div>`;
+  } else if (metadata && Array.isArray(metadata.orphans) && metadata.orphans.length > 0) {
+    metadataNotice = `<div class="notice" role="status">${metadata.orphans.length} catalog.json entr${metadata.orphans.length === 1 ? 'y does' : 'ies do'} not match a hub item and ${metadata.orphans.length === 1 ? 'was' : 'were'} ignored.</div>`;
+  }
+
+  const filtersHtml = `<section class="filters" aria-label="Catalog filters">
+    <div class="filter-field"><label for="filter-type">Type</label><select id="filter-type" class="select">${typeOptions}</select></div>
+    <div class="filter-field"><label for="filter-status">Status</label><select id="filter-status" class="select">${statusOptions}</select></div>
+    <div class="filter-field"><label for="filter-tag">Tag</label><select id="filter-tag" class="select">${tagOptions}</select></div>
+    <div class="filter-field"><label for="filter-owner">Owner</label><select id="filter-owner" class="select">${ownerOptions}</select></div>
+    <div class="filter-field"><label for="filter-team">Team</label><select id="filter-team" class="select">${teamOptions}</select></div>
+    <button type="button" id="filters-clear" class="clear-btn">Clear</button>
+    <span id="filter-summary" class="filter-summary" aria-live="polite"></span>
+  </section>`;
 
   const harnesses = machine && Array.isArray(machine.harnesses) ? machine.harnesses : [];
   const machineHtml = harnesses.length
@@ -263,7 +510,7 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
 
   const sectionsHtml = DASHBOARD_SECTIONS.map((s) => {
     const items = Array.isArray(registry.items[s.key]) ? registry.items[s.key] : [];
-    const cards = items.map((it) => dashCard(s, it)).join('');
+    const cards = items.map((it) => dashCard(s, it, catalogItems[`${s.key}/${it.name}`])).join('');
     return `<section class="section" id="sec-${s.key}" data-section="${s.key}">
       <div class="section-head">
         <div class="section-title"><span class="tone-dot" style="background:${s.accent}"></span><h2>${escapeHtml(s.label)}</h2></div>
@@ -282,8 +529,8 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wise-skill-hub · Registry dashboard</title>
 <style>
-:root{color-scheme:light dark;--bg:#f3f5fb;--surface:#ffffff;--surface-2:#f8fafc;--border:#e2e8f0;--text:#0f172a;--muted:#64748b;--accent:#2563eb;--accent-2:#7c3aed;--ok:#047857;--ok-bg:#ecfdf5;--ok-border:#a7f3d0;--muted-bg:#f1f5f9;--muted-border:#cbd5e1;--shadow:0 1px 2px rgba(15,23,42,.04),0 16px 40px -24px rgba(15,23,42,.25);--radius:16px}
-@media (prefers-color-scheme: dark){:root{--bg:#0b1120;--surface:#111827;--surface-2:#0f172a;--border:#1f2937;--text:#e5e7eb;--muted:#94a3b8;--accent:#60a5fa;--accent-2:#a78bfa;--ok:#34d399;--ok-bg:rgba(16,185,129,.12);--ok-border:rgba(52,211,153,.35);--muted-bg:#1e293b;--muted-border:#334155;--shadow:0 1px 2px rgba(0,0,0,.3),0 18px 50px -24px rgba(0,0,0,.6)}}
+:root{color-scheme:light dark;--bg:#f3f5fb;--surface:#ffffff;--surface-2:#f8fafc;--border:#e2e8f0;--text:#0f172a;--muted:#64748b;--accent:#2563eb;--accent-2:#7c3aed;--ok:#047857;--ok-bg:#ecfdf5;--ok-border:#a7f3d0;--warn:#b45309;--warn-bg:#fffbeb;--warn-border:#fde68a;--err:#b91c1c;--err-bg:#fef2f2;--err-border:#fecaca;--muted-bg:#f1f5f9;--muted-border:#cbd5e1;--shadow:0 1px 2px rgba(15,23,42,.04),0 16px 40px -24px rgba(15,23,42,.25);--radius:16px}
+@media (prefers-color-scheme: dark){:root{--bg:#0b1120;--surface:#111827;--surface-2:#0f172a;--border:#1f2937;--text:#e5e7eb;--muted:#94a3b8;--accent:#60a5fa;--accent-2:#a78bfa;--ok:#34d399;--ok-bg:rgba(16,185,129,.12);--ok-border:rgba(52,211,153,.35);--warn:#fbbf24;--warn-bg:rgba(245,158,11,.12);--warn-border:rgba(251,191,36,.35);--err:#f87171;--err-bg:rgba(239,68,68,.12);--err-border:rgba(248,113,113,.35);--muted-bg:#1e293b;--muted-border:#334155;--shadow:0 1px 2px rgba(0,0,0,.3),0 18px 50px -24px rgba(0,0,0,.6)}}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;background:radial-gradient(1200px 500px at 15% -10%,rgba(59,130,246,.12),transparent 60%),radial-gradient(900px 420px at 95% 0%,rgba(124,58,237,.10),transparent 55%),var(--bg);color:var(--text);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
@@ -318,7 +565,17 @@ a{color:inherit;text-decoration:none}
 .stat-label{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
 .stat-value{font-size:30px;font-weight:750;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.1}
 .stat-foot{font-size:12.5px;color:var(--muted)}
-.hub-note{margin:10px 0 30px;font-size:12.5px;color:var(--muted)}
+.hub-note{margin:10px 0 14px;font-size:12.5px;color:var(--muted)}
+.health-row{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}
+.notice{margin:0 0 14px;padding:10px 13px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:12.5px}
+.notice.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border)}
+.filters{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px;margin:16px 0 8px;padding:12px 14px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 1px 2px rgba(15,23,42,.03)}
+.filter-field{display:flex;flex-direction:column;gap:3px;min-width:120px;flex:1 1 130px}
+.filter-field label{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.select{padding:7px 9px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit;font-size:12.5px}
+.clear-btn{cursor:pointer;padding:8px 12px;border-radius:9px;border:1px solid var(--border);background:var(--muted-bg);color:var(--text);font:inherit;font-size:12.5px;font-weight:600}
+.clear-btn:hover{border-color:var(--accent)}
+.filter-summary{margin-left:auto;align-self:center;color:var(--muted);font-size:12px}
 .section{margin:30px 0}
 .section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .section-title{display:flex;align-items:center;gap:9px}
@@ -334,16 +591,26 @@ a{color:inherit;text-decoration:none}
 .card h3{margin:0;font-size:15px;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere}
 .card-desc{margin:0 0 8px;color:var(--muted);font-size:13px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .card-meta{margin:8px 0 0;color:var(--muted);font-size:12px}
+.card-notes{margin:6px 0 0;color:var(--muted);font-size:12px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
 .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
 .chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--muted-bg);border:1px solid transparent;font-size:11.5px;font-weight:550;color:var(--text)}
 .chip.tag{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
 .chip.by{color:var(--muted)}
+.chip.owner{color:var(--accent)}
+.chip.team{color:var(--muted)}
 .chip.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px}
 .chip.mcp{background:var(--ok-bg);color:var(--ok);border-color:var(--ok-border)}
 .badges{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 8px}
 .badge{font-size:11px;font-weight:650;padding:2px 8px;border-radius:999px;border:1px solid var(--border);background:var(--muted-bg);color:var(--muted)}
 .badge.ok{color:var(--ok);background:var(--ok-bg);border-color:var(--ok-border)}
+.badge.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border)}
+.badge.error{color:var(--err);background:var(--err-bg);border-color:var(--err-border)}
 .badge.muted{color:var(--muted)}
+.badge.status-approved{color:var(--ok);background:var(--ok-bg);border-color:var(--ok-border)}
+.badge.status-draft{color:var(--muted)}
+.badge.status-deprecated{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border)}
+.badge.status-quarantined{color:var(--err);background:var(--err-bg);border-color:var(--err-border)}
+.badges.trust{margin:4px 0 8px}
 .mini-stats{display:flex;gap:12px;font-size:12.5px;color:var(--muted);margin-bottom:4px}
 .mini-stats b{color:var(--text);font-variant-numeric:tabular-nums}
 .sub-label{margin-top:9px;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
@@ -358,7 +625,7 @@ a{color:inherit;text-decoration:none}
 .api-card code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11.5px;color:var(--accent);background:transparent;padding:0;overflow-wrap:anywhere}
 .api-note{margin:12px 0 0;color:var(--muted);font-size:12px}
 .footer{margin-top:28px;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
-@media (max-width:640px){.shell{padding:20px 14px 40px}.grid{grid-template-columns:1fr}.hero{align-items:stretch}.search-wrap{max-width:none}}
+@media (max-width:640px){.shell{padding:20px 14px 40px}.grid{grid-template-columns:1fr}.hero{align-items:stretch}.search-wrap{max-width:none}.filter-summary{margin-left:0}}
 </style>
 </head>
 <body>
@@ -387,23 +654,28 @@ a{color:inherit;text-decoration:none}
     </div>
     <div class="search-wrap">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="q" class="search-input" type="search" placeholder="Search skills, agents, MCP, setups, profiles…" aria-label="Search catalog" autocomplete="off">
+      <input id="q" class="search-input" type="search" placeholder="Search catalog…" aria-label="Search catalog" autocomplete="off">
     </div>
   </section>
 
   <section class="stats" aria-label="Hub catalog counts">${statCards}</section>
   <p class="hub-note">Hub catalog counts reflect definitions stored in this hub. Harness-configured MCP servers on this computer appear under <a href="#sec-machine" style="text-decoration:underline">This machine</a>.</p>
+  ${healthBadges(catalog.health)}
+  ${metadataNotice}
+  ${filtersHtml}
 
   ${machineHtml}
 
   <main id="catalog">${sectionsHtml}</main>
-  <p id="no-results" class="empty hidden">No matching items. Try a different search.</p>
+  <p id="no-results" class="empty hidden">No matching items. Try a different search or filter.</p>
 
   <section class="api-panel" aria-label="API endpoints">
     <h2>API &amp; quick links</h2>
     <div class="api-grid">
       <a class="api-card" href="/api/v1/health"><strong>Health</strong><span>Server status &amp; version</span><code>GET /api/v1/health</code></a>
       <a class="api-card" href="/api/v1/catalog"><strong>Catalog</strong><span>Registry document (live)</span><code>GET /api/v1/catalog</code></a>
+      <a class="api-card" href="/api/v1/search"><strong>Search</strong><span>Filter by q, type, tag, owner, status</span><code>GET /api/v1/search?...</code></a>
+      <a class="api-card" href="/api/v1/audit"><strong>Audit log</strong><span>Local publish audit trail</span><code>GET /api/v1/audit</code></a>
       <a class="api-card" href="/"><strong>Catalog portal</strong><span>Static searchable catalog</span><code>GET /</code></a>
       <div class="api-card"><strong>Item lookup</strong><span>One skill, agent, MCP, setup or profile</span><code>GET /api/v1/items/&lt;type&gt;/&lt;name&gt;</code></div>
     </div>
@@ -420,26 +692,76 @@ a{color:inherit;text-decoration:none}
 <script>
 (function () {
   var input = document.getElementById('q');
-  if (!input) return;
-  var cards = Array.prototype.slice.call(document.querySelectorAll('.searchable'));
-  var sections = Array.prototype.slice.call(document.querySelectorAll('section.section'));
+  var statusSel = document.getElementById('filter-status');
+  var typeSel = document.getElementById('filter-type');
+  var tagSel = document.getElementById('filter-tag');
+  var ownerSel = document.getElementById('filter-owner');
+  var teamSel = document.getElementById('filter-team');
+  var clearBtn = document.getElementById('filters-clear');
+  var summary = document.getElementById('filter-summary');
   var none = document.getElementById('no-results');
-  input.addEventListener('input', function () {
-    var q = input.value.trim().toLowerCase();
-    cards.forEach(function (card) {
-      var hay = card.getAttribute('data-search') || '';
-      card.classList.toggle('hidden', !!q && hay.indexOf(q) === -1);
+  var catalogCards = Array.prototype.slice.call(document.querySelectorAll('.catalog-card'));
+  var harnessCards = Array.prototype.slice.call(document.querySelectorAll('.harness-card'));
+  var sections = Array.prototype.slice.call(document.querySelectorAll('section.section'));
+  function decodeTag(token) {
+    try { return decodeURIComponent(token); } catch (e) { return token; }
+  }
+  function apply() {
+    var q = input ? input.value.trim().toLowerCase() : '';
+    var terms = q ? q.split(/\\s+/).filter(Boolean) : [];
+    var status = statusSel ? statusSel.value : '';
+    var type = typeSel ? typeSel.value : '';
+    var tag = tagSel ? tagSel.value : '';
+    var owner = ownerSel ? ownerSel.value : '';
+    var team = teamSel ? teamSel.value : '';
+    var active = !!(q || status || type || tag || owner || team);
+    catalogCards.forEach(function (card) {
+      var hay = (card.getAttribute('data-search') || '').toLowerCase();
+      var matchQ = terms.every(function (term) { return hay.indexOf(term) !== -1; });
+      var matchStatus = !status || card.getAttribute('data-status') === status;
+      var matchType = !type || card.getAttribute('data-type') === type;
+      var tags = (card.getAttribute('data-tags') || '').split(' ').filter(Boolean).map(decodeTag);
+      var matchTag = !tag || tags.indexOf(tag) !== -1;
+      var matchOwner = !owner || (card.getAttribute('data-owner') || '') === owner;
+      var matchTeam = !team || (card.getAttribute('data-team') || '') === team;
+      card.classList.toggle('hidden', !(matchQ && matchStatus && matchType && matchTag && matchOwner && matchTeam));
     });
-    var total = 0;
+    harnessCards.forEach(function (card) {
+      var hay = (card.getAttribute('data-search') || '').toLowerCase();
+      var matchQ = terms.every(function (term) { return hay.indexOf(term) !== -1; });
+      card.classList.toggle('hidden', !matchQ);
+    });
+    var visibleCatalog = 0;
     sections.forEach(function (sec) {
-      var all = sec.querySelectorAll('.searchable');
-      if (all.length === 0) return;
-      var visible = sec.querySelectorAll('.searchable:not(.hidden)').length;
+      if (sec.id === 'sec-machine') {
+        var harnessVisible = sec.querySelectorAll('.harness-card:not(.hidden)').length;
+        sec.classList.toggle('hidden', !!(q && harnessVisible === 0));
+        return;
+      }
+      var allCards = sec.querySelectorAll('.catalog-card');
+      if (allCards.length === 0) return;
+      var visible = sec.querySelectorAll('.catalog-card:not(.hidden)').length;
       sec.classList.toggle('hidden', visible === 0);
-      total += visible;
+      visibleCatalog += visible;
     });
-    if (none) none.classList.toggle('hidden', !(q && total === 0));
+    var harnessVisibleTotal = harnessCards.filter(function (c) { return !c.classList.contains('hidden'); }).length;
+    if (summary) {
+      summary.textContent = active
+        ? visibleCatalog + ' of ' + catalogCards.length + ' catalog items shown'
+        : catalogCards.length + ' catalog items';
+    }
+    if (none) none.classList.toggle('hidden', !(active && visibleCatalog === 0 && harnessVisibleTotal === 0));
+  }
+  if (input) input.addEventListener('input', apply);
+  [statusSel, typeSel, tagSel, ownerSel, teamSel].forEach(function (sel) {
+    if (sel) sel.addEventListener('change', apply);
   });
+  if (clearBtn) clearBtn.addEventListener('click', function () {
+    if (input) input.value = '';
+    [statusSel, typeSel, tagSel, ownerSel, teamSel].forEach(function (sel) { if (sel) sel.value = ''; });
+    apply();
+  });
+  apply();
 })();
 </script>
 </body>
@@ -451,8 +773,9 @@ function createRegistryServer({ resolved = resolveConfig(), now = () => new Date
   return http.createServer(async (req, res) => {
     const method = req.method || 'GET';
     try {
+      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      const pathname = url.pathname;
       if (method === 'POST') {
-        const pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname;
         let type = null;
         if (pathname === '/api/v1/publish/setup') type = 'setup';
         else if (pathname === '/api/v1/publish/profile') type = 'profile';
@@ -468,22 +791,42 @@ function createRegistryServer({ resolved = resolveConfig(), now = () => new Date
         const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
         const expected = `Bearer ${writeToken}`;
         if (!safeEqual(auth, expected)) {
+          auditPublish({ resolved, now, type, status: 401, outcome: 'unauthorized' });
           sendJson(res, method, 401, { error: 'unauthorized' });
           return;
         }
         const body = await readBody(req);
         if (!body.ok) {
-          sendJson(res, method, body.error === 'payload-too-large' ? 413 : 400, { error: body.error });
+          const status = body.error === 'payload-too-large' ? 413 : 400;
+          auditPublish({ resolved, now, type, status, outcome: body.error });
+          sendJson(res, method, status, { error: body.error });
           return;
         }
         let raw;
         try {
           raw = JSON.parse(body.body);
         } catch {
+          auditPublish({ resolved, now, type, status: 400, outcome: 'invalid-json' });
           sendJson(res, method, 400, { error: 'invalid-json' });
           return;
         }
         const result = publishItem({ resolved, type, raw });
+        const resultBody = result.body && typeof result.body === 'object' ? result.body : {};
+        const name = isValidName(resultBody.name) ? resultBody.name : null;
+        const dirName = type === 'setup' ? 'setups' : 'profiles';
+        const outcome = typeof resultBody.error === 'string'
+          ? resultBody.error
+          : resultBody.unchanged ? 'unchanged' : result.status === 201 ? 'created' : 'ok';
+        auditPublish({
+          resolved,
+          now,
+          type,
+          status: result.status,
+          outcome,
+          name,
+          file: name ? `${dirName}/${name}.json` : null,
+          backup: resultBody.backup ? true : false,
+        });
         sendJson(res, method, result.status, result.body);
         return;
       }
@@ -492,7 +835,6 @@ function createRegistryServer({ resolved = resolveConfig(), now = () => new Date
         res.end('Method Not Allowed');
         return;
       }
-      const pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname;
 
       if (pathname === '/' || pathname === '/index.html') {
         const html = renderSiteHtml(collectCatalogData({ resolved, now: now() }));
@@ -529,6 +871,35 @@ function createRegistryServer({ resolved = resolveConfig(), now = () => new Date
         return;
       }
 
+      if (pathname === '/api/v1/search') {
+        const registry = buildRegistry({ resolved, now: now() });
+        const result = searchCatalog(registry, url.searchParams);
+        if (!result.ok) {
+          sendJson(res, method, 400, { error: 'invalid-query', detail: result.field });
+          return;
+        }
+        const { ok, ...payload } = result;
+        sendJson(res, method, 200, payload);
+        return;
+      }
+
+      if (pathname === '/api/v1/audit') {
+        const rawLimit = url.searchParams.get('limit');
+        const parsedLimit = parseAuditLimit(rawLimit === null ? undefined : rawLimit);
+        if (!parsedLimit.ok) {
+          sendJson(res, method, 400, { error: 'invalid-query', detail: 'limit' });
+          return;
+        }
+        const audit = readAuditLog({ resolved, limit: parsedLimit.value });
+        sendJson(res, method, 200, {
+          entries: audit.entries,
+          total: audit.total,
+          limit: audit.limit,
+          ...(audit.error ? { error: audit.error } : {}),
+        });
+        return;
+      }
+
       if (pathname.startsWith('/api/v1/items/')) {
         const rest = pathname.slice('/api/v1/items/'.length).split('/');
         if (rest.length === 2 && rest[0] && rest[1]) {
@@ -544,7 +915,15 @@ function createRegistryServer({ resolved = resolveConfig(), now = () => new Date
           const registry = buildRegistry({ resolved, now: now() });
           const item = findItem(registry, type, name);
           if (item) {
-            send(res, method, 200, JSON_HEADERS, JSON.stringify({ type, name, item }, null, 2));
+            const key = `${type}/${name}`;
+            const entry = registry.catalog && registry.catalog.items ? registry.catalog.items[key] : null;
+            sendJson(res, method, 200, {
+              type,
+              name,
+              item,
+              metadata: entry && entry.metadata ? entry.metadata : { status: DEFAULT_STATUS },
+              badges: entry && entry.badges ? entry.badges : {},
+            });
             return;
           }
         }
@@ -559,6 +938,26 @@ function createRegistryServer({ resolved = resolveConfig(), now = () => new Date
       else res.end(JSON.stringify({ error: 'internal-error' }));
     }
   });
+}
+
+function formatHealthValues(catalog) {
+  const health = catalog && catalog.health ? catalog.health : {};
+  const doctor = health.doctor ? `${health.doctor.grade} (${health.doctor.score})` : '-';
+  const security = health.security || {};
+  const evalAvg = health.eval ? String(health.eval.average) : '-';
+  const deps = health.deps
+    ? `ok=${health.deps.ok}, errors=${health.deps.errors}, warnings=${health.deps.warnings}`
+    : '-';
+  const lock = health.lock
+    ? (!health.lock.present ? 'missing' : !health.lock.valid ? 'invalid' : health.lock.outdated ? 'outdated' : 'locked')
+    : '-';
+  return {
+    doctor,
+    security: security,
+    eval: evalAvg,
+    deps,
+    lock,
+  };
 }
 
 function cmdRegistryIndex({ resolved = resolveConfig(), json = false, log = console.log, now = new Date() } = {}) {
@@ -577,6 +976,69 @@ function cmdRegistryIndex({ resolved = resolveConfig(), json = false, log = cons
     profiles: registry.counts.profiles,
   }));
   log(t(lang, 'registry.generated', { date: registry.generatedAt }));
+  const metadata = registry.catalog.metadata;
+  if (metadata.status === 'ok' || metadata.status === 'missing') {
+    log(t(lang, 'registry.metadata', {
+      file: metadata.file,
+      status: metadata.status,
+      count: metadata.count,
+      applied: metadata.applied,
+      orphans: metadata.orphans.length,
+    }));
+  } else {
+    log(t(lang, 'registry.metadataInvalid', {
+      file: metadata.file,
+      status: metadata.status,
+      error: metadata.error || 'invalid',
+    }));
+  }
+  const hv = formatHealthValues(registry.catalog);
+  log(t(lang, 'registry.health', {
+    doctor: hv.doctor,
+    high: hv.security.high === undefined ? '-' : hv.security.high,
+    medium: hv.security.medium === undefined ? '-' : hv.security.medium,
+    low: hv.security.low === undefined ? '-' : hv.security.low,
+    eval: hv.eval,
+    deps: hv.deps,
+    lock: hv.lock,
+  }));
+  return 0;
+}
+
+function cmdRegistryAudit({
+  resolved = resolveConfig(),
+  limit,
+  json = false,
+  log = console.log,
+  errorLog = console.error,
+} = {}) {
+  const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
+  const parsedLimit = parseAuditLimit(limit === undefined ? undefined : limit);
+  if (!parsedLimit.ok) {
+    const shown = limit === false ? '--limit' : (limit === '' ? '--limit=' : String(limit));
+    errorLog(t(lang, 'registry.auditInvalidLimit', { value: shown }));
+    return 1;
+  }
+  const audit = readAuditLog({ resolved, limit: parsedLimit.value });
+  if (json) {
+    log(JSON.stringify({ entries: audit.entries, total: audit.total, limit: parsedLimit.value }, null, 2));
+    return 0;
+  }
+  if (audit.total === 0) {
+    log(t(lang, 'registry.auditEmpty'));
+    return 0;
+  }
+  log(t(lang, 'registry.auditHeader', { count: audit.entries.length, total: audit.total }));
+  for (const entry of audit.entries) {
+    log(t(lang, 'registry.auditRow', {
+      ts: entry.ts || '-',
+      event: entry.event || '-',
+      type: entry.type || '-',
+      name: entry.name || '-',
+      status: entry.status === undefined ? '-' : entry.status,
+      outcome: entry.outcome || '-',
+    }));
+  }
   return 0;
 }
 
@@ -636,4 +1098,5 @@ module.exports = {
   createRegistryServer,
   cmdRegistryIndex,
   cmdRegistryServe,
+  cmdRegistryAudit,
 };

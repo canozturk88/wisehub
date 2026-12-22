@@ -28,6 +28,9 @@ const versionMod = require('./src/version.js');
 const profilesMod = require('./src/profiles.js');
 const evalMod = require('./src/eval.js');
 const registryMod = require('./src/registry.js');
+const catalogMetaMod = require('./src/catalog-meta.js');
+const catalogMod = require('./src/catalog.js');
+const auditMod = require('./src/audit.js');
 const versioningMod = require('./src/versioning.js');
 const envMod = require('./src/env.js');
 const projectMod = require('./src/project.js');
@@ -133,6 +136,7 @@ Usage:
   wise-skill-hub eval [skill...] [--min-score <n>] [--model <name[,name...]>] [--scenarios] [--json]  Static skill quality evaluation (rubric; optional model review/scenarios/comparison)
   wise-skill-hub registry index [--json]  Print the machine-readable registry catalog (read-only)
   wise-skill-hub registry serve [--port <port>]  Serve the catalog portal + registry API on localhost (default port 4180)
+  wise-skill-hub registry audit [--limit <n>] [--json]  Print the local registry publish audit log
   wise-skill-hub lock [--apply] [--json]  Create/update hub.lock.json (skill versions + hashes; preview by default)
   wise-skill-hub outdated [--upstream] [--json]  Compare hub skills against hub.lock.json (--upstream: network GitHub/npm check)
   wise-skill-hub env snapshot [--json] [--out <file>]  Capture AI harness environment snapshot (secret-free)
@@ -190,6 +194,7 @@ Kullanım:
   wise-skill-hub eval [skill...] [--min-score <n>] [--model <ad[,ad...]>] [--scenarios] [--json]  Statik skill kalite değerlendirmesi (rubrik; isteğe bağlı model incelemesi/senaryolar/karşılaştırma)
   wise-skill-hub registry index [--json]  Makine-okunur registry kataloğunu yazdırır (salt-okunur)
   wise-skill-hub registry serve [--port <port>]  Katalog portalını + registry API'sini localhost'ta açar (varsayılan port 4180)
+  wise-skill-hub registry audit [--limit <n>] [--json]  Yerel registry yayın denetim günlüğünü yazdırır
   wise-skill-hub lock [--apply] [--json]  hub.lock.json oluşturur/günceller (skill sürümleri + hash'ler; varsayılan önizleme)
   wise-skill-hub outdated [--upstream] [--json]  Hub skill'lerini hub.lock.json ile karşılaştırır (--upstream: ağ üzerinden GitHub/npm kontrolü)
   wise-skill-hub env snapshot [--json] [--out <dosya>]  AI harness ortam snapshot'ı alır (secret içermez)
@@ -547,7 +552,14 @@ async function main(argv = []) {
           const rawPort = flags.port === undefined || flags.port === false ? 4180 : flags.port;
           return await registryMod.cmdRegistryServe({ port: rawPort, resolved });
         }
-        usage('wise-skill-hub registry <index|serve> ...');
+        if (sub === 'audit') {
+          return await registryMod.cmdRegistryAudit({
+            resolved,
+            limit: flags.limit === undefined ? undefined : flags.limit,
+            json: !!flags.json,
+          });
+        }
+        usage('wise-skill-hub registry <index|serve|audit> ...');
         return 1;
       }
       default:
@@ -715,6 +727,20 @@ module.exports = {
   createRegistryServer: registryMod.createRegistryServer,
   cmdRegistryIndex: registryMod.cmdRegistryIndex,
   cmdRegistryServe: registryMod.cmdRegistryServe,
+  cmdRegistryAudit: registryMod.cmdRegistryAudit,
+  // Catalog metadata + trust badges + audit helpers
+  CATALOG_META_VERSION: catalogMetaMod.CATALOG_META_VERSION,
+  CATALOG_META_FILE: catalogMetaMod.CATALOG_META_FILE,
+  CATALOG_STATUSES: catalogMetaMod.CATALOG_STATUSES,
+  DEFAULT_CATALOG_STATUS: catalogMetaMod.DEFAULT_STATUS,
+  validateCatalogMetadata: catalogMetaMod.validateCatalogMetadata,
+  loadCatalogMetadata: catalogMetaMod.loadCatalogMetadata,
+  buildCatalog: catalogMod.buildCatalog,
+  searchCatalog: catalogMod.searchCatalog,
+  normalizeSearchParams: catalogMod.normalizeSearchParams,
+  parseAuditLimit: auditMod.parseAuditLimit,
+  appendAuditEntry: auditMod.appendAuditEntry,
+  readAuditLog: auditMod.readAuditLog,
   // Versioning modülü
   HUB_LOCK_VERSION: versioningMod.HUB_LOCK_VERSION,
   parseRangeTokens: versioningMod.parseRangeTokens,

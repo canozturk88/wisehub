@@ -2,6 +2,16 @@
 
 All notable changes to `wise-skill-hub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] - 2026-12-22
+
+### Added
+
+- **Catalog metadata (`<hubRoot>/catalog.json`, phase 4.1):** optional `{ version: 1, items: { "<type>/<name>": { owner?, team?, status?, tags?, notes?, changelog?, replacement?, reviewedBy?, updatedAt? } } }` with statuses `approved` (default), `draft`, `deprecated`, `quarantined`. Strict validation rejects unknown fields, invalid keys, overlong/control-character values, >20 tags, invalid dates/statuses, and hardcoded-secret patterns; the file is read only when regular, non-symlink, and ≤256 KB. Invalid/unsafe/oversized metadata is reported with generic status/error codes and defaults are used; orphan entries are reported; `catalog.json` is included in snapshot scope.
+- **Trust badges:** `buildRegistry` enriches each item with read-only badges from `doctor` (error/warning/info counts), `security scan` (high/medium/low), static `eval` (score/grade/status), `deps check` (errors/warnings), and lock state (`locked|changed|unlocked|missing|invalid` for skills), plus hub-wide `catalog.health`. Badges contain counts/scores/status only — never issue messages, env/header values, or secrets. Registry document adds an additive `catalog` field within `schemaVersion: 1`; `items` keeps its original shapes.
+- **Search API and dashboard:** `GET /api/v1/search?q=&type=&tag=&owner=&team=&status=` with singular/plural type aliases, case-insensitive exact owner/team, item + metadata tag matching, AND-ed `q` terms, and `400 { error: "invalid-query", detail }` for invalid filters; `/api/v1/items/<type>/<name>` returns `metadata` + `badges`; `/dashboard` adds health badges, metadata/status/owner/team/notes/replacement/changelog display, trust badges, type/status/tag/owner/team filters + search, and escaped metadata rendering.
+- **Local publish audit log:** token-gated publish attempts (including `401`, invalid JSON, payload/validation failures) append sanitized JSONL rows to `~/.wise-skill-hub/registry-audit.jsonl` (`ts`, `event`, `type`, safe `name`/`file`, `status`, `outcome`, optional `backup`). Tokens, Authorization headers, bodies, IPs, and raw invalid inputs are never logged; the file is 512 KB-capped, symlink/non-regular-safe, and plain read-only GETs write nothing. Added `GET /api/v1/audit?limit=<n>` and read-only `registry audit [--limit <n>] [--json]` (limit 1-200, default 50).
+- New modules `src/catalog-meta.js`, `src/catalog.js`, `src/audit.js`; helper exports (`validateCatalogMetadata`, `loadCatalogMetadata`, `buildCatalog`, `searchCatalog`, `normalizeSearchParams`, `parseAuditLimit`, `appendAuditEntry`, `readAuditLog`, `cmdRegistryAudit`); design spec `docs/specs/2026-12-22-registry-catalog-design.md`; docs updated; tests total 311.
+
 ## [1.7.0] - 2026-12-21
 
 ### Added

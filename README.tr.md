@@ -21,7 +21,7 @@ _[English](README.md) · Türkçe_
 - **Proje profilleri** — `profile list/show/match/create` `profiles/<ad>.json` içinde yeniden kullanılabilir proje arketipleri tanımlar, projenin algılanan etiketleriyle eşleştirir ve projeden yeni profil yakalar (varsayılan önizleme). Proje bazlı komutlar (`project detect/apply/report`) `.wise/profile.json` okur/yazar; `project apply --install` profil setup'larını da yönetilen setup-install akışıyla kurar.
 - **Skill değerlendirmesi** — `eval` hub skill'lerini deterministik ve çevrimdışı bir rubrikle puanlar (metadata, yapı, dokümantasyon, güvenlik, netlik; 0–100 skor ve A–F notu; isteğe bağlı `--min-score` eşiği) ve `--model` ile isteğe bağlı model incelemesini (OpenAI uyumlu endpoint: `WISE_SKILL_HUB_EVAL_ENDPOINT`), `--scenarios` ile davranışsal senaryoları ve `--model m1,m2` ile çoklu model karşılaştırmasını destekler.
 - **Ortam snapshot'ları** — `env snapshot` harness'ların, aktif skill/agent/MCP adlarının ve hub envanterinin secret içermeyen snapshot'ını alır; `env compare` snapshot'ları veya bir snapshot'ı güncel makineyle karşılaştırır.
-- **Registry + dashboard** — `registry index` makine-okunur katalog yazdırır, `registry serve` portalı, `/dashboard`'ı ve JSON API'sini `127.0.0.1` üzerinde sunar; `WISE_SKILL_HUB_REGISTRY_TOKEN` ayarlanırsa token'lı setup/profil yayınlama (`POST /api/v1/publish/setup|profile`) açılır.
+- **Registry + ansiklopedi** — `registry index` makine-okunur kataloğu isteğe bağlı hub kökü `catalog.json` metadata'sı (`owner`, `team`, `status`, `tags`, `notes`, `changelog`, `replacement`, `reviewedBy`, `updatedAt`) ve hesaplanan güven rozetleriyle (doctor, security scan, eval, deps, lock) zenginleştirir. `registry serve` portalı, filtrelenebilir `/dashboard`'ı ve JSON API'sini `127.0.0.1` üzerinde sunar (`/api/v1/catalog`, `/api/v1/search`, `/api/v1/items/<tür>/<ad>`, `/api/v1/audit`); `registry audit` yerel yayın denetim günlüğünü yazdırır; `WISE_SKILL_HUB_REGISTRY_TOKEN` ayarlanırsa token'lı setup/profil yayınlama (`POST /api/v1/publish/setup|profile`) açılır.
 - **Web kataloğu** — `site` kendi kendine yeterli statik HTML kataloğu üretir; `serve` aynı kataloğu yalnız `127.0.0.1` üzerinde sunar.
 - **Varsayılan olarak güvenli** — uygulamadan önce önizleme, tarihli yedekler, drift koruması, korunan isimler, yerel symlink koruması ve deterministik çevrimdışı davranış.
 
@@ -34,7 +34,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.7.0`.
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wise-skill-hub#v1.8.0`.
 
 > Aşağıdaki örnekler kısa biçim olan `wise-skill-hub <komut>` kullanır. CLI PATH'te değilse `wise-skill-hub` yerine `npx -y github:canozturk88/wise-skill-hub` yazın.
 
@@ -98,6 +98,7 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 | `wise-skill-hub eval [skill...] [--min-score <n>] [--model <ad[,ad...]>] [--scenarios] [--json]` | Statik skill kalite rubriği (skor ve not; `--min-score` altındaki skill varsa çıkış 1; isteğe bağlı model incelemesi, davranışsal senaryolar ve çoklu model karşılaştırması) |
 | `wise-skill-hub registry index [--json]` | Makine-okunur registry kataloğunu yazdırır (salt-okunur) |
 | `wise-skill-hub registry serve [--port <port>]` | Katalog portalını, `/dashboard`'ı ve registry API'sini `127.0.0.1` üzerinde sunar (varsayılan port 4180; `WISE_SKILL_HUB_REGISTRY_TOKEN` ile token'lı yayınlama) |
+| `wise-skill-hub registry audit [--limit <n>] [--json]` | Yerel registry yayın denetim günlüğünü yazdırır (salt-okunur; varsayılan 50, en fazla 200 kayıt) |
 | `wise-skill-hub lock [--apply] [--json]` | Skill sürümleri + içerik hash'leriyle `hub.lock.json` oluşturur/günceller (varsayılan önizleme; `--apply` yazar) |
 | `wise-skill-hub outdated [--upstream] [--json]` | Güncel hub skill'lerini `hub.lock.json` ile karşılaştırır (sapmada çıkış 1); `--upstream` isteğe bağlı GitHub skill ve npm araç kontrolü ekler |
 | `wise-skill-hub env snapshot [--json] [--out <dosya>]` | Secret içermeyen AI harness ortam snapshot'ı alır (isteğe bağlı dosyaya yazar) |
@@ -607,19 +608,52 @@ wise-skill-hub eval --model <ad[,ad...]> [--scenarios] [--json]
 ```bash
 wise-skill-hub registry index [--json]
 wise-skill-hub registry serve [--port <port>]   # varsayılan port 4180
+wise-skill-hub registry audit [--limit <n>] [--json]
 ```
 
-Registry, hub kataloğunu makine-okunur bir belge ve salt-okunur yerel portal/API olarak sunar. Yayınlama ve onay Git tabanlı kalır (hub deposuna push veya PR); yazma API'si yoktur ve sunucu yalnız `127.0.0.1`'e bağlanır.
+Registry, hub kataloğunu makine-okunur bir ansiklopedi belgesi ve salt-okunur yerel portal/API olarak sunar. Gerçek kaynak hub Git deposudur; `catalog.json` editoryal metadata ve güven sinyalleri ekler, yayınlama ve onay Git tabanlı kalır (hub deposuna push veya PR). Sunucu yalnız `127.0.0.1`'e bağlanır.
 
-- **`registry index [--json]`** özet (veya `--json` ile tam registry belgesi) yazdırır: `{ schemaVersion: 1, generatedAt, generator: { name, version }, counts: { skills, agents, mcp, setups, profiles }, items: { skills, agents, mcp, setups, profiles } }`. MCP girdileri `site` ile aynı secret-güvenli alanları kullanır (env/header değerleri yok).
+### Katalog metadata (`catalog.json`)
+
+İsteğe bağlı metadata hub kökünde yaşar (`<hubRoot>/catalog.json`, snapshot kapsamındadır). Katı doğrulanır ve yalnız düzenli, symlink olmayan, ≤ 256 KB dosya ise okunur; symlink/büyük/geçersiz/secret içeren dosyalar genel durum/hata koduyla yok sayılır (varsayılan durumlar kullanılır, içerik yansıtılmaz).
+
+```json
+{
+  "version": 1,
+  "items": {
+    "skills/alpha": {
+      "owner": "Platform Ekibi",
+      "team": "Core",
+      "status": "approved",
+      "tags": ["docs"],
+      "notes": "Sürüm kontrol listeleri için kullanın.",
+      "changelog": "v1.2 örnekleri iyileştirildi.",
+      "replacement": "skills/beta",
+      "reviewedBy": "Ali",
+      "updatedAt": "2026-12-22"
+    }
+  }
+}
+```
+
+- Anahtarlar `<tür>/<ad>` biçimindedir; `tür` `skills`, `agents`, `mcp`, `setups`, `profiles` içinden olmalı ve ad geçerli bir hub adı olmalıdır. Bilinmeyen alanlar, kontrol karakterleri, aşırı uzun değerler, 20'den fazla etiket veya sabit kodlanmış secret desenleri tüm dosyayı reddeder (`invalid-schema`, `invalid-version`, `invalid-items`, `invalid-key`, `invalid-entry`, `unknown-field`, `invalid-field`, `secret-detected`, `invalid-json`, `too-large`, `unsafe-file`).
+- Durumlar `approved` (metadata yoksa veya durum belirtilmezse varsayılan), `draft`, `deprecated` ve `quarantined`'dir. Hub'da bulunmayan öğeler için metadata girdileri `orphans` olarak raporlanır ve yok sayılır.
+- **Güven rozetleri (canlı hesaplanır, salt-okunur):** öğe başına `doctor` bulguları (hata/uyarı/bilgi), `security scan` bulguları (yüksek/orta/düşük), statik `eval` puanı/notu (skill'ler), `deps check` hata/uyarıları (skill'ler) ve `hub.lock.json` durumu (skill'ler için `locked`, `changed`, `unlocked`, `missing`, `invalid`); hub geneli `catalog.health` doctor puanı/notu, güvenlik sayıları, eval ortalaması, deps durumu ve lock varlığı/sapmasını özetler. Rozetler yalnız sayı/puan içerir — bulgu mesajları, secret değerleri veya env/header verisi asla yer almaz.
+
+### Komutlar ve API
+
+- **`registry index [--json]`** özet (veya `--json` ile tam registry belgesi) yazdırır: `{ schemaVersion: 1, generatedAt, generator: { name, version }, counts: { skills, agents, mcp, setups, profiles }, items: { skills, agents, mcp, setups, profiles }, catalog: { metadata: { file, status, error, count, applied, orphans }, statusCounts, health, items: { "<tür>/<ad>": { metadata, badges } } } }`. `items` özgün secret-güvenli şeklini korur (MCP girdileri env/header değeri içermez); `catalog` alanı şema v1 içinde eklemelidir. İnsan çıktısı katalog metadata durumu ve sağlık özeti satırları ekler. Geçersiz metadata komutu başarısız yapmaz; raporlanır ve varsayılanlar kullanılır.
 - **`registry serve [--port <port>]`** şunları sunar:
   - `GET /` — statik katalog portalı (`site` ile aynı HTML);
   - `GET /api/v1/health` — `{ ok: true, name: "wise-skill-hub", version }`;
   - `GET /api/v1/catalog` — registry belgesi (her istekte yeniden üretilir, hub değişiklikleri anında yansır);
-  - `GET /api/v1/items/<tür>/<ad>` — tek öğe (`skills`, `agents`, `mcp`, `setups` veya `profiles`) ya da `404 { error: "not-found" }`;
-  - `GET /dashboard` — duyarlı, kendi kendine yeterli HTML dashboard: katalog istatistik kartları, aranabilir öğe ızgaraları, harness başına skill/agent/MCP sunucu adlarını gösteren secret içermeyen "This machine" bölümü, yazma durumu (token asla gösterilmez) ve API kısayolları;
+  - `GET /api/v1/search?q=&type=&tag=&owner=&team=&status=` — filtrelenmiş katalog araması (`type` tekil veya çoğul kabul eder, `owner`/`team` büyük/küçük harf duyarsız eşleşir, `tag` öğe etiketleri + metadata etiketleriyle eşleşir, `q` boşlukla ayrılmış terimler ad/açıklama/etiket/metadata üzerinde AND'lenir; geçersiz filtreler `400 { error: "invalid-query", detail: "<alan>" }` döner). Sonuç: `{ query, filters, total, items: [{ type, name, item, metadata, badges }] }`;
+  - `GET /api/v1/items/<tür>/<ad>` — tek öğe (`skills`, `agents`, `mcp`, `setups` veya `profiles`) + `metadata` + `badges`, ya da `404 { error: "not-found" }`;
+  - `GET /api/v1/audit?limit=<n>` — son yerel yayın denetim girdileri (`limit` 1-200, varsayılan 50): `{ entries, total, limit }`;
+  - `GET /dashboard` — duyarlı, kendi kendine yeterli HTML dashboard: katalog istatistik kartları, güven/sağlık özeti, durum/owner/not/replacement metadata'sı, doctor/security/eval/deps/lock rozetleri, tür/durum/etiket/owner/team filtreleri + arama, harness başına skill/agent/MCP sunucu adlarını gösteren secret içermeyen "This machine" bölümü, yazma durumu (token asla gösterilmez) ve API kısayolları. Tüm metadata metni HTML-kaçışlıdır;
   - okuma yolları için yalnız `GET`/`HEAD` izinlidir (aksi halde `Allow: GET, HEAD` ile `405`). Yanıtlar `Cache-Control: no-store` ve `X-Content-Type-Options: nosniff` kullanır.
 - **Token'lı yayınlama (isteğe bağlı):** sunucu ortamında `WISE_SKILL_HUB_REGISTRY_TOKEN` tanımlıysa `POST /api/v1/publish/setup` ve `POST /api/v1/publish/profile` `Authorization: Bearer <token>` ile JSON gövde kabul eder: `201` oluşturuldu (farklı mevcut dosya `~/wise-skill-hub-backup-<tarih>/hub/<tür>/` altına yedeklenir), `200` değişmedi, `401` yetkisiz, `403` yazma kapalı (token tanımlı değil), `400` geçersiz JSON, `413` 64 KB üzeri gövde, `422` geçersiz setup/profil, `409` güvensiz symlink/düzenli olmayan hedef yol. Token yoksa sunucu tamamen salt-okunurdur; yayınlama yerel hub'a yazılır ve onay izi Git/GitHub PR'larında kalır.
+- **Yerel denetim günlüğü:** yayınlama açıksa yayın denemeleri ve sonuçları (`created`, `unchanged`, `unauthorized`, `invalid-json`, `payload-too-large`, `invalid`, `unsafe-target`, `write-failed`) `~/.wise-skill-hub/registry-audit.jsonl` dosyasına tek JSON satırı ekler (`ts`, `event`, tür, geçerli güvenli `name`/`file`, `status`, `outcome`, isteğe bağlı `backup` boolean). Token'lar, Authorization başlıkları, istek gövdeleri, IP'ler ve ham geçersiz girdiler asla yazılmaz; dosya 512 KB ile sınırlıdır, desteklenen platformlarda `0600` moduyla yazılır, hedef/dizin symlink veya düzenli değilse atlanır. Düz salt-okunur GET istekleri hiçbir şey yazmaz. `registry audit [--limit <n>] [--json]` günlüğü yazdırır; geçersiz limit çıkış 1 verir.
 
 ## Web kataloğu (`site` / `serve`)
 
@@ -729,6 +763,7 @@ Güvenlik testleri (`node --test test/safety.test.js`) CLI'ı bir preload dosya 
 - **M2** tamamlandı: setup şeması/kaynaklar, `setup list/show/install/publish`, agent (Markdown + Codex TOML) ve MCP (JSON merge + Codex `[mcp_servers.<ad>]` TOML tablo birleştirme) kurulumu, `scan`, `init` varsayılan setup'ları.
 - **M2.5** tamamlandı: statik/yerel web kataloğu (`site` / `serve`).
 - **Kalite katmanı** tamamlandı: statik hub sağlık kontrolü (`doctor`), MCP sağlığı (`mcp list|doctor|test`), `harnesses --json` (`hooks` yetenek metadata'sı ile), statik güvenlik taraması (`security scan`), yerel hub snapshot'ları (`snapshot`), bağımlılık bildirimleri + sürüm kontrolü (`deps`, `version`), proje profilleri (`profile`), statik skill değerlendirmesi (`eval`) ve registry (`registry index|serve`; dashboard + isteğe bağlı token'lı yayınlama).
+- **Kurumsal katalog (faz 4.1)** tamamlandı: isteğe bağlı `catalog.json` sahiplik/durum/etiket/not metadata'sı, doctor/security/eval/deps/lock tabanlı öğe başına güven rozetleri, `/api/v1/search` filtreleri, filtrelenebilir dashboard, yerel yayın denetim günlüğü + `registry audit`; snapshot kapsamına `catalog.json` dahil.
 - **İleri seviye eklentiler** tamamlandı: skill frontmatter sürümleri + semver `skillRanges` kısıtları, deterministik `hub.lock.json` + `outdated` sapma kontrolü, secret içermeyen ortam snapshot'ları (`env snapshot|compare`), proje bazlı `.wise/profile.json` (`project detect|apply|report`) ve isteğe bağlı OpenAI uyumlu model incelemesi (`eval --model`).
 - MCP yazımı JSON yapılandırmalı harness'larda (`claude`, `cursor`) ve Codex TOML'de (`~/.codex/config.toml`, `[mcp_servers.<ad>]` tabloları) desteklenir; diğer harness'lar `harness-mcp-unsupported` raporlar.
 - **Yönetilen hook'lar:** hub tanımlı hook'lar (`hooks/*.json`) `hooks list|status|install|remove` ile kurulur/kaldırılır (varsayılan önizleme, yedekler, birebir kayıt durum takibi, symlink reddi, Claude/Codex/Cursor adaptörleri). `harnesses --json` `hooks` yetenek metadata'sını sunar; `doctor` hook tanımlarını doğrular, `security scan` hook komutlarını tarar.

@@ -148,6 +148,7 @@ test('safety: preview ve salt-okunur komutlar tüm HOME ağacını bayt-bayt kor
     ['eval', '--json'],
     ['env', 'snapshot', '--json'],
     ['registry', 'index', '--json'],
+    ['registry', 'audit', '--json'],
     ['profile', 'list', '--json'],
     ['profile', 'show', 'frontend', '--json'],
     ['profile', 'match', project, '--json'],
@@ -252,6 +253,8 @@ test('safety: kötü niyetli symlink ve path traversal girdileri dışarı taşm
   // 6. senaryo için sahte içerik dizini: canary'nin parçası, CLI bunu asla değiştirmemeli
   const fakeSkills = path.join(canary, 'fake-skills');
   write(path.join(fakeSkills, 'alpha', 'SKILL.md'), SKILL_ALPHA);
+  const catalogSecret = path.join(canary, 'catalog-secret.json');
+  writeJson(catalogSecret, { version: 1, items: { 'skills/alpha': { notes: 'registry-canary-secret' } } });
   const canaryBefore = treeState(canary);
 
   // 1) Symlink'li deps.json okunmamalı
@@ -271,6 +274,29 @@ test('safety: kötü niyetli symlink ve path traversal girdileri dışarı taşm
     const res = runCli(args, home);
     assert.equal(res.status, 0, `${args.join(' ')}: ${res.stderr}`);
     assert.ok(!res.stdout.includes('ghost'), `symlink deps.json içeriği sızmamalı (${args.join(' ')})`);
+  }
+
+  // 1b) Symlink'li catalog.json metadata okunmamalı; status unsafe döner, canary içeriği sızmaz
+  const catalogLink = path.join(hub, 'catalog.json');
+  let catalogLinked = false;
+  try {
+    fs.symlinkSync(catalogSecret, catalogLink, 'file');
+    catalogLinked = true;
+  } catch {
+    try {
+      linkDir(canary, catalogLink);
+      catalogLinked = true;
+    } catch {
+      catalogLinked = false;
+    }
+  }
+  if (catalogLinked) {
+    const reg = runCli(['registry', 'index', '--json'], home);
+    assert.equal(reg.status, 0, reg.stderr);
+    const parsed = JSON.parse(reg.stdout);
+    assert.equal(parsed.catalog.metadata.status, 'unsafe');
+    assert.equal(parsed.catalog.metadata.error, 'unsafe-file');
+    assert.ok(!reg.stdout.includes('registry-canary-secret'), 'symlink catalog.json içeriği sızmamalı');
   }
 
   // 2) Manifest path traversal reddedilir, hiçbir şey yazılmaz

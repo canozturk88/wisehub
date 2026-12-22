@@ -71,11 +71,14 @@ test('registry build + index command: belge şekli, sayımlar, secret sızmaz', 
   const text = JSON.stringify(registry);
   assert.ok(!text.includes('registry-secret-value'), 'env değeri sızmamalı');
   assert.ok(!text.includes('registry-secret-header'), 'header değeri sızmamalı');
+  assert.equal(registry.catalog.metadata.status, 'missing');
+  assert.equal(registry.catalog.items['skills/alpha'].metadata.status, 'approved');
+  assert.equal(registry.catalog.items['skills/alpha'].badges.doctor.status, 'ok');
 
   const jsonLogs = [];
   assert.equal(cmdRegistryIndex({ resolved, json: true, log: (...a) => jsonLogs.push(a.join(' ')), now }), 0);
   const parsed = JSON.parse(jsonLogs.join('\n'));
-  assert.deepEqual(Object.keys(parsed).sort(), ['counts', 'generatedAt', 'generator', 'items', 'schemaVersion']);
+  assert.deepEqual(Object.keys(parsed).sort(), ['catalog', 'counts', 'generatedAt', 'generator', 'items', 'schemaVersion']);
   const humanLogs = [];
   assert.equal(cmdRegistryIndex({ resolved, log: (...a) => humanLogs.push(a.join(' ')), now }), 0);
   assert.ok(humanLogs.join('\n').includes('alpha') || humanLogs.join('\n').includes('1 skill'));
@@ -295,5 +298,192 @@ test('registry dashboard: makine harness MCP adları görünür, secret değerle
     assert.ok(!dash.body.includes('user:pass'));
   } finally {
     await new Promise((r) => server.close(r));
+  }
+});
+
+test('registry catalog metadata + search API + dashboard filtre/rozet/escaping', async () => {
+  const { resolved, hub, home } = mkHub();
+  const evilNotes = '</script><script>alert(1)</script><b>x & "y"</b>';
+  writeJson(path.join(hub, 'catalog.json'), {
+    version: 1,
+    items: {
+      'skills/alpha': {
+        owner: 'Platform & Ops', team: 'Core', status: 'approved', tags: ['docs', 'enterprise'],
+        reviewedBy: 'Ali', updatedAt: '2026-12-22',
+      },
+      'setups/web': {
+        owner: 'Frontend', status: 'quarantined', replacement: 'setups/other', notes: evilNotes, tags: ['React'],
+      },
+    },
+  });
+  const server = createRegistryServer({ resolved, token: null, now: () => new Date('2026-12-22T10:00:00.000Z') });
+  const port = await listen(server);
+  try {
+    const catalog = await request(port, 'GET', '/api/v1/catalog');
+    assert.equal(catalog.status, 200);
+    const reg = JSON.parse(catalog.body);
+    assert.equal(reg.catalog.metadata.status, 'ok');
+    assert.equal(reg.catalog.metadata.count, 2);
+    assert.equal(reg.catalog.metadata.applied, 2);
+    assert.deepEqual(reg.catalog.metadata.orphans, []);
+    assert.deepEqual(reg.catalog.statusCounts, { approved: 4, draft: 0, deprecated: 0, quarantined: 1 });
+    assert.equal(reg.catalog.items['skills/alpha'].metadata.owner, 'Platform & Ops');
+    assert.deepEqual(reg.catalog.items['skills/alpha'].metadata.tags, ['docs', 'enterprise']);
+    assert.equal(reg.catalog.items['skills/alpha'].badges.doctor.status, 'ok');
+    assert.equal(reg.catalog.items['skills/alpha'].badges.security.status, 'ok');
+    assert.ok(reg.catalog.items['skills/alpha'].badges.eval);
+    assert.equal(reg.catalog.items['setups/web'].metadata.status, 'quarantined');
+    assert.equal(reg.catalog.health.doctor.grade.length, 1);
+
+    const item = await request(port, 'GET', '/api/v1/items/skills/alpha');
+    assert.equal(item.status, 200);
+    const itemJson = JSON.parse(item.body);
+    assert.equal(itemJson.metadata.owner, 'Platform & Ops');
+    assert.equal(itemJson.badges.doctor.status, 'ok');
+    const plainItem = await request(port, 'GET', '/api/v1/items/agents/reviewer');
+    assert.equal(plainItem.status, 200);
+    const plainJson = JSON.parse(plainItem.body);
+    assert.deepEqual(plainJson.metadata, { status: 'approved' });
+    assert.equal(plainJson.badges.doctor.status, 'ok');
+
+    const search = await request(port, 'GET', '/api/v1/search?q=docs%20enterprise');
+    assert.equal(search.status, 200);
+    const searchJson = JSON.parse(search.body);
+    assert.equal(searchJson.query, 'docs enterprise');
+    assert.equal(searchJson.total, 1);
+    assert.equal(searchJson.items[0].type, 'skills');
+    assert.equal(searchJson.items[0].name, 'alpha');
+    assert.equal(searchJson.items[0].metadata.owner, 'Platform & Ops');
+    assert.equal(searchJson.items[0].badges.doctor.status, 'ok');
+    assert.deepEqual(searchJson.filters, { type: null, tag: null, owner: null, team: null, status: null });
+
+    const filtered = await request(port, 'GET', '/api/v1/search?type=setup&tag=react&status=quarantined&owner=frontend');
+    assert.equal(filtered.status, 200);
+    const filteredJson = JSON.parse(filtered.body);
+    assert.equal(filteredJson.total, 1);
+    assert.equal(filteredJson.items[0].name, 'web');
+    assert.equal(filteredJson.items[0].metadata.replacement, 'setups/other');
+    assert.ok(!filtered.body.includes('registry-secret-value'));
+
+    const all = await request(port, 'GET', '/api/v1/search');
+    assert.equal(all.status, 200);
+    assert.equal(JSON.parse(all.body).total, 5);
+
+    for (const [qs, field] of [['type=nope', 'type'], ['status=nope', 'status'], [`q=${'x'.repeat(201)}`, 'q']]) {
+      const bad = await request(port, 'GET', `/api/v1/search?${qs}`);
+      assert.equal(bad.status, 400);
+      assert.deepEqual(JSON.parse(bad.body), { error: 'invalid-query', detail: field });
+    }
+    const headSearch = await request(port, 'HEAD', '/api/v1/search?q=alpha');
+    assert.equal(headSearch.status, 200);
+    assert.equal(headSearch.body, '');
+
+    const dash = await request(port, 'GET', '/dashboard');
+    assert.equal(dash.status, 200);
+    assert.ok(dash.body.includes('id="filter-status"'));
+    assert.ok(dash.body.includes('id="filter-type"'));
+    assert.ok(dash.body.includes('id="filter-tag"'));
+    assert.ok(dash.body.includes('id="filter-owner"'));
+    assert.ok(dash.body.includes('data-status="quarantined"'));
+    assert.ok(dash.body.includes('data-owner="Platform &amp; Ops"'));
+    assert.ok(dash.body.includes('owner: Platform &amp; Ops'));
+    assert.ok(dash.body.includes('Replacement: setups/other'));
+    assert.ok(dash.body.includes('doctor: ok'));
+    assert.ok(dash.body.includes('security: ok'));
+    assert.ok(dash.body.includes('eval:'));
+    assert.ok(dash.body.includes('deps: ok'));
+    assert.ok(dash.body.includes('lock: missing'));
+    assert.ok(dash.body.includes('&lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;b&gt;x &amp; &quot;y&quot;&lt;/b&gt;'));
+    assert.ok(!dash.body.includes(evilNotes));
+    assert.equal((dash.body.match(/<script>/g) || []).length, 1, 'yalnız tek gerçek script (dashboard JS)');
+    assert.equal((dash.body.match(/<\/script>/g) || []).length, 1, 'ham kapanış script enjeksiyonu yok');
+
+    const audit = await request(port, 'GET', '/api/v1/audit');
+    assert.equal(audit.status, 200);
+    assert.deepEqual(JSON.parse(audit.body), { entries: [], total: 0, limit: 50 });
+    assert.equal(fs.existsSync(resolved.paths.auditLogFile), false, 'salt-okunur GET istekleri audit dosyası yazmamalı');
+    assert.ok(home);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('registry publish audit logu: token/body sızmaz, outcome kaydı, limit, read-only yazmaz', async () => {
+  const { resolved } = mkHub();
+  const token = 'audit-top-secret-token-999';
+  const server = createRegistryServer({ resolved, token, now: () => new Date('2026-12-22T11:00:00.000Z') });
+  const port = await listen(server);
+  try {
+    const dash = await request(port, 'GET', '/dashboard');
+    assert.equal(dash.status, 200);
+    assert.equal(fs.existsSync(resolved.paths.auditLogFile), false, 'GET audit dosyası oluşturmamalı');
+
+    const wrongToken = 'wrong-token-secret-888';
+    const unauthorized = await request(port, 'POST', '/api/v1/publish/setup', {
+      headers: { Authorization: `Bearer ${wrongToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'leak', secret: 'body-secret-777' }),
+    });
+    assert.equal(unauthorized.status, 401);
+
+    const setupBody = { name: 'api', description: 'API setup', recommendedBy: 'ali', tags: ['node'], skills: ['alpha'], agents: [], mcp: [] };
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const created = await request(port, 'POST', '/api/v1/publish/setup', { headers: auth, body: JSON.stringify(setupBody) });
+    assert.equal(created.status, 201, created.body);
+    const unchanged = await request(port, 'POST', '/api/v1/publish/setup', { headers: auth, body: JSON.stringify(setupBody) });
+    assert.equal(unchanged.status, 200);
+    const badJson = await request(port, 'POST', '/api/v1/publish/profile', { headers: auth, body: '{bad-body-secret-666' });
+    assert.equal(badJson.status, 400);
+
+    const auditFile = resolved.paths.auditLogFile;
+    assert.ok(fs.existsSync(auditFile));
+    const rawAudit = fs.readFileSync(auditFile, 'utf8');
+    for (const secret of [token, wrongToken, 'body-secret-777', 'bad-body-secret-666', 'Bearer']) {
+      assert.ok(!rawAudit.includes(secret), `audit log sızdırmamalı: ${secret}`);
+    }
+    const lines = rawAudit.trim().split(/\r?\n/).map((line) => JSON.parse(line));
+    assert.equal(lines.length, 4);
+    assert.deepEqual(lines.map((e) => e.outcome), ['unauthorized', 'created', 'unchanged', 'invalid-json']);
+    assert.equal(lines[0].name, null);
+    assert.equal(lines[1].name, 'api');
+    assert.equal(lines[1].file, 'setups/api.json');
+    assert.equal(lines[1].status, 201);
+    assert.equal(lines[2].outcome, 'unchanged');
+    assert.equal(lines[3].type, 'profile');
+    for (const entry of lines) {
+      assert.ok(!Object.prototype.hasOwnProperty.call(entry, 'authorization'));
+      assert.ok(!Object.prototype.hasOwnProperty.call(entry, 'ip'));
+      assert.ok(!Object.prototype.hasOwnProperty.call(entry, 'token'));
+      assert.ok(['publish'].includes(entry.event));
+    }
+
+    const audit = await request(port, 'GET', '/api/v1/audit?limit=2');
+    assert.equal(audit.status, 200);
+    const auditJson = JSON.parse(audit.body);
+    assert.equal(auditJson.total, 4);
+    assert.equal(auditJson.limit, 2);
+    assert.deepEqual(auditJson.entries.map((e) => e.outcome), ['unchanged', 'invalid-json']);
+    for (const bad of ['abc', '0', '201', '']) {
+      const res = await request(port, 'GET', `/api/v1/audit?limit=${bad}`);
+      assert.equal(res.status, 400, `limit=${bad}`);
+      assert.deepEqual(JSON.parse(res.body), { error: 'invalid-query', detail: 'limit' });
+    }
+    const headAudit = await request(port, 'HEAD', '/api/v1/audit');
+    assert.equal(headAudit.status, 200);
+    assert.equal(headAudit.body, '');
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+
+  const roHub = mkHub();
+  const ro = createRegistryServer({ resolved: roHub.resolved, token: null });
+  const roPort = await listen(ro);
+  try {
+    const res = await request(roPort, 'POST', '/api/v1/publish/setup', {
+      headers: { Authorization: 'Bearer ignored' }, body: '{"name":"x"}',
+    });
+    assert.equal(res.status, 403);
+    assert.equal(fs.existsSync(roHub.resolved.paths.auditLogFile), false, 'write-disabled sunucu audit yazmamalı');
+  } finally {
+    await new Promise((r) => ro.close(r));
   }
 });

@@ -729,10 +729,19 @@ test('CLI registry: index --json, bilinmeyen alt komut, help', () => {
   assert.equal(parsed.schemaVersion, 1);
   assert.equal(parsed.counts.skills, 1);
   assert.equal(parsed.items.skills[0].name, 'alpha');
+  assert.equal(parsed.catalog.metadata.status, 'missing');
+  assert.equal(parsed.catalog.items['skills/alpha'].metadata.status, 'approved');
+
+  const audit = run('registry', 'audit', '--json');
+  assert.equal(audit.status, 0, audit.stderr);
+  assert.deepEqual(JSON.parse(audit.stdout), { entries: [], total: 0, limit: 50 });
+  assert.equal(run('registry', 'audit', '--limit', 'abc').status, 1);
+  assert.equal(run('registry', 'audit', '--limit', '0').status, 1);
 
   assert.equal(run('registry', 'nope').status, 1);
   const help = run('--help');
   assert.ok(help.stdout.includes('registry serve'));
+  assert.ok(help.stdout.includes('registry audit'));
 });
 
 test('CLI TR yardım/usage: yeni komut satırları ve hata mesajları Türkçe', () => {
@@ -742,7 +751,7 @@ test('CLI TR yardım/usage: yeni komut satırları ve hata mesajları Türkçe',
   const env = { ...process.env, HOME: home, USERPROFILE: home };
   const help = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env });
   assert.equal(help.status, 0);
-  for (const line of ['snapshot create', 'deps check', 'version [--json]', 'profile match', 'eval [skill...]', 'registry serve']) {
+  for (const line of ['snapshot create', 'deps check', 'version [--json]', 'profile match', 'eval [skill...]', 'registry serve', 'registry audit']) {
     assert.ok(help.stdout.includes(line), `TR help eksik: ${line}`);
   }
   assert.ok(help.stdout.includes('Kullanım:'));
