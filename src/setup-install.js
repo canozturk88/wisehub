@@ -639,6 +639,10 @@ function cmdSetupInstall({
     return 0;
   }
   const res = applyInstallPlan(plan, { resolved, log });
+  try {
+    const { recordInstall } = require('./stats.js');
+    recordInstall({ resolved, installed: res.done.length, failed: res.failed.length, kind: 'setup' });
+  } catch { /* stats are best-effort and opt-in */ }
   const syncCode = syncImpl ? syncImpl(resolved) : cmdSync({ resolved, log });
   if (locked) {
     const drift = computeOutdated({ resolved });

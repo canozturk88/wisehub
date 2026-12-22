@@ -33,6 +33,7 @@ const os = require('os');
  * @property {Array<{ name: string, url: string, branch?: string }>} setupSources
  * @property {string[]} defaultSetups
  * @property {'tr'|'en'} lang
+ * @property {boolean} stats
  */
 
 /**
@@ -48,12 +49,17 @@ const os = require('os');
  * @property {string} hubConfigFile
  * @property {string} hubLockFile
  * @property {string} catalogFile
+ * @property {string} signaturesFile
  * @property {string} userConfigPath
  * @property {string} backupDir
  * @property {string} sourcesDir
  * @property {string} snapshotsDir
  * @property {string} auditLogFile
  * @property {string} queueFile
+ * @property {string} signingKeyFile
+ * @property {string} signingPublicKeyFile
+ * @property {string} trustedKeysFile
+ * @property {string} statsFile
  * @property {string} legacyRoot
  */
 
@@ -116,12 +122,17 @@ function configPaths({ homeDir = os.homedir(), hubRoot, userConfigPath, date = n
     hubConfigFile: path.join(hubRoot, 'hub.json'),
     hubLockFile: path.join(hubRoot, 'hub.lock.json'),
     catalogFile: path.join(hubRoot, 'catalog.json'),
+    signaturesFile: path.join(hubRoot, 'hub.signatures.json'),
     userConfigPath: userConfigPath || path.join(home, '.wise-skill-hub', 'config.json'),
     backupDir: path.join(home, `wise-skill-hub-backup-${day}`),
     sourcesDir: path.join(home, '.wise-skill-hub', 'sources'),
     snapshotsDir: path.join(home, '.wise-skill-hub', 'snapshots'),
     auditLogFile: path.join(home, '.wise-skill-hub', 'registry-audit.jsonl'),
     queueFile: path.join(home, '.wise-skill-hub', 'registry-queue.json'),
+    signingKeyFile: path.join(home, '.wise-skill-hub', 'keys', 'hub-signing.key'),
+    signingPublicKeyFile: path.join(home, '.wise-skill-hub', 'keys', 'hub-signing.pub'),
+    trustedKeysFile: path.join(home, '.wise-skill-hub', 'trusted-keys.json'),
+    statsFile: path.join(home, '.wise-skill-hub', 'stats.jsonl'),
     legacyRoot: path.join(home, '.agents'),
   };
 }
@@ -170,6 +181,7 @@ function mergeConfig({ legacy, hubConfig, userConfig, homeDir = os.homedir() }) 
       setupSources: [],
       defaultSetups: [],
       lang: 'tr',
+      stats: false,
     };
   }
   const user = isPlainObject(userConfig) ? userConfig : {};
@@ -197,6 +209,8 @@ function mergeConfig({ legacy, hubConfig, userConfig, homeDir = os.homedir() }) 
     setupSources: mergeSetupSources(hub?.setupSources, user.setupSources),
     defaultSetups: Array.isArray(hub?.defaultSetups) ? [...hub.defaultSetups] : [],
     lang,
+    // Opt-in local usage/install counters are only enabled by the local user config (never by hub.json).
+    stats: user.stats === true,
   };
 }
 

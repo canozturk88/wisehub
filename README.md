@@ -22,6 +22,7 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 - **Skill evaluation** - `eval` scores hub skills with a deterministic offline rubric (metadata, structure, documentation, safety, clarity; 0-100 score and A-F grade; optional `--min-score` gate) and supports opt-in model review via `--model` (OpenAI-compatible endpoint from `WISE_SKILL_HUB_EVAL_ENDPOINT`), behavioral scenarios via `--scenarios`, and multi-model comparison (`--model m1,m2`).
 - **Environment snapshots** — `env snapshot` captures a secret-free snapshot of harnesses, active skills/agents/MCP names, and hub inventory; `env compare` diffs snapshots or compares one to the current machine.
 - **Registry + encyclopedia** — `registry index` prints a machine-readable catalog enriched with optional hub-root `catalog.json` metadata (`owner`, `team`, `status`, `tags`, `notes`, `changelog`, `replacement`, `reviewedBy`, `updatedAt`) and computed trust badges (doctor, security scan, eval, deps, lock). `registry serve` exposes the portal, a filterable `/dashboard`, and a JSON API on `127.0.0.1` (`/api/v1/catalog`, `/api/v1/search`, `/api/v1/items/<type>/<name>`, `/api/v1/audit`); `registry audit` prints the local publish audit log; setting `WISE_SKILL_HUB_REGISTRY_TOKEN` enables token-authenticated setup/profile publishing (`POST /api/v1/publish/setup|profile`). Contributions use Git PRs + `registry gate` in CI, or the optional local JSON approval queue (`registry submit`, `registry queue list|show|approve|reject`).
+- **History, Ed25519 signing & opt-in stats** — `registry history` combines local Git commits/tags, snapshots, `hub.lock.json`, and catalog metadata with breaking-change warnings; `registry keygen|sign|trust-key|verify-signature` sign and verify `hub.lock.json` + a deterministic catalog summary into `hub.signatures.json` with Ed25519 (trusted local keys only); `hub pull --verify-signature` refuses to sync on failure. Opt-in local-only `stats.jsonl` counters (`registry stats`) record command use/errors and install counts with no network and no PII.
 - **Web catalog** — `site` generates a self-contained static HTML catalog; `serve` hosts it locally on `127.0.0.1`.
 - **Safe by default** — preview before apply, timestamped backups, drift protection, protected names, local symlink protection, and deterministic offline behavior.
 
@@ -34,7 +35,7 @@ npx -y github:canozturk88/wise-skill-hub --help
 npx -y github:canozturk88/wise-skill-hub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.9.0`.
+Pin a version with a tag or commit, for example `github:canozturk88/wise-skill-hub#v1.10.0`.
 
 > Examples below use the short form `wise-skill-hub <command>`. If the CLI is not on your PATH, replace `wise-skill-hub` with `npx -y github:canozturk88/wise-skill-hub`.
 
@@ -79,7 +80,7 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub import-hub <file> [--apply]` | Compare an archive against the hub (default read-only report; `--apply` backs up and writes) |
 | `wise-skill-hub harnesses [--json]` | Harness table: built-ins and custom, enabled/detected state, capabilities (`--json` for machine-readable output) |
 | `wise-skill-hub config` | Print the effective (merged) configuration as JSON |
-| `wise-skill-hub hub pull [--no-sync]` | `git pull --ff-only` in the company hub followed by sync |
+| `wise-skill-hub hub pull [--no-sync] [--verify-signature] [--key <file>]` | `git pull --ff-only` in the company hub, optional Ed25519 verification of `hub.signatures.json` (no sync on failure), then sync |
 | `wise-skill-hub setup list [--refresh] [--source name]` | List setups in the hub and configured sources (`--refresh` updates sources via git) |
 | `wise-skill-hub setup show <name>` | Setup content and installation plan preview (read-only, offline) |
 | `wise-skill-hub setup install <name> [--apply] [--locked]` | Install a setup (default: preview; `--apply` writes with backup, lockfile, and sync; `--locked` requires exact `hub.lock.json` match) |
@@ -105,6 +106,12 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wise-skill-hub registry queue show <id> [--json]` | Show one queued submission including payload (read-only) |
 | `wise-skill-hub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]` | Revalidate/scan and write an approved submission into the hub (default preview; `--apply` backs up + writes) |
 | `wise-skill-hub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]` | Reject a pending submission with a required reason (default preview; `--apply` writes) |
+| `wise-skill-hub registry history <item> [--limit <n>] [--json]` | Show Git/snapshot/lock/metadata history for a catalog item with breaking-change warnings (read-only; limit 1-100, default 20) |
+| `wise-skill-hub registry keygen [--json]` | Generate a local Ed25519 signing keypair (`~/.wise-skill-hub/keys/`) and trust its public key locally (refuses overwrite; private key never printed) |
+| `wise-skill-hub registry sign [--apply] [--json]` | Sign `hub.lock.json` and the deterministic catalog summary into `<hubRoot>/hub.signatures.json` (default preview; `--apply` writes with backup) |
+| `wise-skill-hub registry trust-key <file> [--apply] [--json]` | Add an Ed25519 public key file to `~/.wise-skill-hub/trusted-keys.json` (default preview; `--apply` writes with backup) |
+| `wise-skill-hub registry verify-signature [--key <file>] [--json]` | Verify `hub.signatures.json` against local trusted keys or an explicit public-key file (read-only) |
+| `wise-skill-hub registry stats [--json]` | Show opt-in local usage/install counters from `~/.wise-skill-hub/stats.jsonl` (read-only) |
 | `wise-skill-hub lock [--apply] [--json]` | Create/update `hub.lock.json` with skill versions and content hashes (default preview; `--apply` writes) |
 | `wise-skill-hub outdated [--upstream] [--json]` | Compare current hub skills against `hub.lock.json` (exit 1 on drift); `--upstream` adds opt-in GitHub skill and npm tool checks |
 | `wise-skill-hub env snapshot [--json] [--out <file>]` | Capture a secret-free AI harness environment snapshot (optionally write to a file) |
@@ -621,6 +628,12 @@ wise-skill-hub registry queue list [--status pending|approved|rejected] [--limit
 wise-skill-hub registry queue show <id> [--json]
 wise-skill-hub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]
 wise-skill-hub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]
+wise-skill-hub registry history <item> [--limit <n>] [--json]
+wise-skill-hub registry keygen [--json]
+wise-skill-hub registry sign [--apply] [--json]
+wise-skill-hub registry trust-key <file> [--apply] [--json]
+wise-skill-hub registry verify-signature [--key <file>] [--json]
+wise-skill-hub registry stats [--json]
 ```
 
 The registry exposes the hub catalog as a machine-readable encyclopedia document and a read-only local portal/API. The hub Git repository remains the source of truth; `catalog.json` adds editorial metadata and trust signals, while publishing and approval stay Git-based (push to the hub repository or open a PR) or use the optional local JSON approval queue. The server binds only to `127.0.0.1`.
@@ -683,6 +696,20 @@ For internal/local workflows without PR tooling, setup/profile submissions can b
 - `registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]` revalidates the stored payload and re-runs the security scan (high/medium block), refuses symlink/non-regular targets, previews `fileAction` (`created|updated|unchanged`), and with `--apply` writes the normalized JSON to `setups/<name>.json` or `profiles/<name>.json` (differing existing files backed up under `~/wise-skill-hub-backup-<date>/hub/<type>/`), marks the submission `approved` (`reviewedAt`, `reviewedBy`, optional `reason`, `appliedAt`, `applyAction`), backs up the previous queue file to `~/wise-skill-hub-backup-<date>/registry/registry-queue.json`, and appends a `queue/approved` audit row. Result (approved apply): `{ ok: true, applied: true, action: "approve", id, status: "approved", type, name, file, fileAction, security, backup, reviewedBy, decidedAt, submission }`.
 - `registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]` requires a non-empty single-line reason (max 500, no secrets); preview writes nothing; with `--apply` only updates the queue record (`status: "rejected"`, `reviewedAt`, `reviewedBy`, `reason`) and appends a `queue/rejected` audit row — no hub content is written.
 - Queue safety: IDs look like `sub-YYYYMMDD-HHMMSS-<8 hex>` and are validated; queue file (≤ 1 MB, ≤ 500 entries) and hub targets are refused when symlinked or non-regular; previews and read-only commands never write queue/audit/hub files; queue approval does not grant Git/CI review separation (use Git PRs for that) and identity is self-declared `--by` until phase 4.3 SSO/roles.
+
+### Version history, signing, and local stats
+
+- **Version history (`registry history <item> [--limit <n>] [--json]`)** is read-only/offline and accepts `<type>/<name>` (singular aliases accepted) or an unambiguous bare name; ambiguous bare names, invalid refs, and unknown items exit 1. `--limit` is 1-100 (default 20). It combines:
+  - local Git log for the item path (`git log --name-status`, commit hash/short hash/date/author name/subject/refs/changes including rename old paths); failures degrade to `git: { available: false, error: "git-failed" }` without printing stderr; commits are marked `breaking` with reasons `commit-marker` (conventional `!:` or `BREAKING`/`BREAKING CHANGE` subject) or `item-deleted`;
+  - local snapshots containing the item (newest first, max 50 scanned): `{ id, createdAt, label, sha256, version }` (snapshot `version` safely read from snapshot `SKILL.md` for skills; symlinked snapshot content is ignored);
+  - `hub.lock.json` entry/state (`lock: { present, valid, error, entry, state }`) and current content hash/version/metadata (`current: { present, version, sha256, metadata, lockState }`);
+  - version timeline (`versions`: snapshot/lock/current sources) and warnings: `major-version-change` (`{ from, to }` from semver majors), `item-deprecated` (`replacement`), and `item-quarantined`. JSON contract: `{ ok, type, name, item, limit, current, lock, snapshots, git, versions, warnings }`. Breaking-change detection is heuristic, not a semantic diff.
+- **Ed25519 signing (`registry keygen`, `registry sign [--apply]`, `registry trust-key <file> [--apply]`, `registry verify-signature [--key <file>]`, `hub pull --verify-signature`)** uses Node's built-in `crypto` (no dependencies, no network):
+  - `keygen` writes `~/.wise-skill-hub/keys/hub-signing.key` (PKCS#8 PEM, mode 0600, never printed/logged) and `.pub` (SPKI PEM), refuses to overwrite existing keys, and adds the public key (`id: "ed25519:<16 hex of SPKI-DER sha256>"`) to `~/.wise-skill-hub/trusted-keys.json`.
+  - `sign` builds a deterministic **catalog summary** `{ version: 1, metadata: { present, sha256 }, items: { skills, agents, mcp, setups, profiles } }` where each item is `{ name, sha256 }` (skills use the same content fingerprint as lock; other items hash their file bytes; symlinked items/files are skipped). It signs `"catalog-summary"` and, when `hub.lock.json` exists, `"hub.lock.json"` with the Ed25519 private key over `wise-skill-hub-signature-v1\n<name>\n<sha256>\n`. Preview is default; `--apply` writes `<hubRoot>/hub.signatures.json` (`{ version: 1, algorithm: "ed25519", keyId, publicKey, signatures: { "<name>": { sha256, signature } }, signedAt }`) and backs up an existing differing file under `~/wise-skill-hub-backup-<date>/hub/hub.signatures.json`. `hub.signatures.json` is included in snapshots.
+  - Verification uses **only locally trusted keys** (`trusted-keys.json`) or an explicit `--key <public-key-file>`; an embedded `publicKey` alone is never trusted. `trust-key` previews by default and `--apply` adds the key with a backup of the trust store (`~/wise-skill-hub-backup-<date>/registry/trusted-keys.json`). `verify-signature` checks envelope schema, trusted key match, summary digest, lock digest, and both signatures, returning `{ ok, algorithm, keyId, trusted, checks: { catalogSummary: { ok, sha256, expectedSha256, signatureValid }, lock: { ok, present, sha256, expectedSha256, digestMatch, signatureValid } }, errors }` with safe codes (`signature-missing|unsafe|invalid`, `no-trusted-keys`, `trusted-keys-unsafe|invalid`, `key-missing|invalid`, `untrusted-key`, `summary-mismatch`, `lock-missing|invalid|unsafe|mismatch|signature-missing`, `signature-invalid`). Symlink/non-regular key, trust, lock, and signature files are refused.
+  - `hub pull --verify-signature [--key <file>]` verifies after `git pull --ff-only` and returns 1 **without syncing** on failure; success logs the verified `keyId` and continues to sync (or skips sync with `--no-sync`). Key rotation/revocation is manual (remove/add entries in the trust store).
+- **Opt-in local stats (`registry stats [--json]`)** are disabled by default. Enable only via local user config `"stats": true` (a `hub.json` `stats` field is ignored) or `WISE_SKILL_HUB_STATS=1`. Append-only `~/.wise-skill-hub/stats.jsonl` (mode 0600, 512 KB cap, symlink/non-regular safe, no network) stores only fixed rows: CLI use/error (`{ ts, event: "use", command, status: "ok"|"error" }`) and installations (`{ ts, event: "install", kind: "setup"|"project-install", installed, failed }`, recorded after `setup install --apply` and `project apply --install --apply`). No command arguments, paths, setup names, usernames, or IPs are written. `registry stats --json` returns `{ file: "stats.jsonl", status, version: 1, enabled, events, uses, errors, installs, installFailures, installEvents, lastUsedAt, lastInstallAt, lastErrorAt, byCommand }`; human output prints uses/errors/installed actions/last timestamps or an opt-in hint when disabled.
 
 ## Web catalog (`site` / `serve`)
 
@@ -795,6 +822,7 @@ Safety tests (`node --test test/safety.test.js`) run the CLI under a preload fil
 - **Advanced extensions** complete: skill frontmatter versions + semver `skillRanges` constraints, deterministic `hub.lock.json` + `outdated` drift check, secret-free environment snapshots (`env snapshot|compare`), project-scoped `.wise/profile.json` (`project detect|apply|report`), and opt-in OpenAI-compatible model review (`eval --model`).
 - **Corporate catalog (phase 4.1)** complete: optional `catalog.json` ownership/status/tags/notes metadata, per-item trust badges from doctor/security/eval/deps/lock, `/api/v1/search` filters, filterable dashboard, local publish audit log + `registry audit`; snapshot scope includes `catalog.json`.
 - **Contribution workflow (phase 4.2)** complete: Git PR + `registry gate` CI checks with workflow/CODEOWNERS templates, optional local JSON approval queue (`registry submit`, `registry queue list|show|approve|reject`) with preview-by-default, revalidation, static security scan blocking, backups, and queue audit rows; token publish API also enforces the security scan.
+- **History, signing & stats (phase 4.4)** complete: `registry history` (Git/snapshots/lock/metadata + breaking warnings), Ed25519 `registry keygen|sign|trust-key|verify-signature`, `hub pull --verify-signature`, and opt-in local `stats.jsonl` counters (`registry stats`).
 - MCP writes are supported on JSON-config harnesses (`claude`, `cursor`) and Codex TOML (`~/.codex/config.toml`, `[mcp_servers.<name>]` tables); other harnesses report `harness-mcp-unsupported`.
 - **Managed hooks:** hub-defined hooks (`hooks/*.json`) are installed/removed with `hooks list|status|install|remove` (preview by default, backups, exact-entry state tracking, symlink refusal, Claude/Codex/Cursor adapters). `hooks` capability metadata is exposed by `harnesses --json`; `doctor` validates hook definitions and `security scan` scans hook commands.
 - In a company hub, skill updates are performed with `hub pull`; `apply` skips the skills CLI step.

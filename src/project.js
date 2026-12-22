@@ -350,6 +350,16 @@ function cmdProjectApply({
       results.push(res);
       if (res.failed.length > 0) exitCode = 1;
     }
+    try {
+      const { recordInstall } = require('./stats.js');
+      let installed = 0;
+      let failed = 0;
+      for (const res of results) {
+        installed += res.done.length;
+        failed += res.failed.length;
+      }
+      recordInstall({ resolved, installed, failed, kind: 'project-install' });
+    } catch { /* stats are best-effort and opt-in */ }
     let syncCode;
     if (plans.length > 0) {
       syncCode = syncImpl ? syncImpl(resolved) : cmdSync({ resolved, log: applyLog });

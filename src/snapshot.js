@@ -10,7 +10,7 @@ const { t } = require('./messages.js');
 
 const SNAPSHOT_VERSION = 1;
 const SNAPSHOT_ROOTS = ['skills', 'agents', 'mcp', 'hooks', 'setups', 'profiles'];
-const SNAPSHOT_ROOT_FILES = ['hub.json', '.skill-lock.json', 'hub.lock.json', 'catalog.json'];
+const SNAPSHOT_ROOT_FILES = ['hub.json', '.skill-lock.json', 'hub.lock.json', 'catalog.json', 'hub.signatures.json'];
 
 const ID_RE = /^\d{8}-\d{6}(?:-\d+)?$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
@@ -793,6 +793,7 @@ module.exports = {
   isValidSnapshotId,
   validateSnapshotLabel,
   collectHubFiles,
+  loadManifest,
   createSnapshot,
   listSnapshots,
   diffSnapshot,

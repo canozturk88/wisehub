@@ -781,6 +781,62 @@ test('CLI registry: index --json, bilinmeyen alt komut, help', () => {
   }
 });
 
+test('CLI registry history/keygen/sign/verify/stats + hub pull --verify-signature bayrakları', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-reg44-'));
+  const hub = path.join(home, 'hub');
+  const writeFile = (rel, c) => { const f = path.join(hub, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
+  fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: hub }, lang: 'en' }));
+  writeFile('skills/alpha/SKILL.md', '---\nname: alpha\ndescription: Alpha\nversion: 1.0.0\n---\nBody\n');
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env });
+  assert.equal(run('lock', '--apply', '--json').status, 0);
+
+  const hist = run('registry', 'history', 'skills/alpha', '--json');
+  assert.equal(hist.status, 0, hist.stderr);
+  const histJson = JSON.parse(hist.stdout);
+  assert.equal(histJson.ok, true);
+  assert.equal(histJson.item, 'skills/alpha');
+  assert.equal(histJson.current.present, true);
+  assert.equal(histJson.current.version, '1.0.0');
+  assert.equal(run('registry', 'history', 'skills/alpha', '--limit', '0', '--json').status, 1);
+  assert.equal(run('registry', 'history', '../evil', '--json').status, 1);
+
+  const stats = run('registry', 'stats', '--json');
+  assert.equal(stats.status, 0, stats.stderr);
+  assert.equal(JSON.parse(stats.stdout).enabled, false);
+
+  assert.equal(run('registry', 'sign', '--json').status, 1, 'anahtar yokken sign başarısız');
+  assert.equal(run('registry', 'verify-signature', '--json').status, 1, 'imza yokken verify başarısız');
+  const keygen = run('registry', 'keygen', '--json');
+  assert.equal(keygen.status, 0, keygen.stderr);
+  const keygenJson = JSON.parse(keygen.stdout);
+  assert.match(keygenJson.keyId, /^ed25519:[0-9a-f]{16}$/);
+  assert.ok(!keygen.stdout.includes('PRIVATE KEY'));
+  const pubFile = path.join(home, '.wise-skill-hub', 'keys', 'hub-signing.pub');
+  assert.ok(fs.existsSync(pubFile));
+  const signPreview = run('registry', 'sign', '--json');
+  assert.equal(signPreview.status, 0, signPreview.stderr);
+  assert.equal(JSON.parse(signPreview.stdout).applied, false);
+  assert.equal(fs.existsSync(path.join(hub, 'hub.signatures.json')), false);
+  const signApply = run('registry', 'sign', '--apply', '--json');
+  assert.equal(signApply.status, 0, signApply.stderr);
+  assert.equal(JSON.parse(signApply.stdout).applied, true);
+  assert.ok(fs.existsSync(path.join(hub, 'hub.signatures.json')));
+  const verify = run('registry', 'verify-signature', '--json');
+  assert.equal(verify.status, 0, verify.stderr);
+  assert.equal(JSON.parse(verify.stdout).ok, true);
+  assert.equal(run('registry', 'verify-signature', '--key', pubFile, '--json').status, 0);
+  assert.equal(run('registry', 'verify-signature', '--key').status, 1);
+  assert.equal(run('registry', 'trust-key', pubFile, '--json').status, 0);
+  assert.equal(run('registry', 'trust-key').status, 1);
+  assert.equal(run('hub', 'pull', '--key').status, 1);
+  const help = run('--help');
+  for (const text of ['--verify-signature', 'registry history', 'registry keygen', 'registry sign', 'registry verify-signature', 'registry stats']) {
+    assert.ok(help.stdout.includes(text), `help eksik: ${text}`);
+  }
+});
+
 test('CLI TR yardım/usage: yeni komut satırları ve hata mesajları Türkçe', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-tr-'));
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
@@ -788,7 +844,7 @@ test('CLI TR yardım/usage: yeni komut satırları ve hata mesajları Türkçe',
   const env = { ...process.env, HOME: home, USERPROFILE: home };
   const help = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env });
   assert.equal(help.status, 0);
-  for (const line of ['snapshot create', 'deps check', 'version [--json]', 'profile match', 'eval [skill...]', 'registry serve', 'registry audit', 'registry gate', 'registry submit', 'registry queue list']) {
+  for (const line of ['snapshot create', 'deps check', 'version [--json]', 'profile match', 'eval [skill...]', 'registry serve', 'registry audit', 'registry gate', 'registry submit', 'registry queue list', 'registry history', 'registry sign', 'registry verify-signature', 'registry stats', '--verify-signature']) {
     assert.ok(help.stdout.includes(line), `TR help eksik: ${line}`);
   }
   assert.ok(help.stdout.includes('Kullanım:'));

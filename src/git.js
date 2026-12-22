@@ -35,7 +35,17 @@ function gitPull(dir, { gitImpl = defaultGitImpl } = {}) {
   return normalizeResult(gitImpl(['-C', dir, 'pull', '--ff-only']));
 }
 
-function cmdHubPull({ resolved = resolveConfig(), noSync = false, gitImpl, syncImpl, log = console.log, err = console.error } = {}) {
+function cmdHubPull({
+  resolved = resolveConfig(),
+  noSync = false,
+  verifySignature = false,
+  keyFile = null,
+  gitImpl,
+  syncImpl,
+  verifyImpl,
+  log = console.log,
+  err = console.error,
+} = {}) {
   const lang = (resolved.config && resolved.config.lang) || 'en';
   const result = gitPull(resolved.paths.hubRoot, { gitImpl });
   if (!result.ok) {
@@ -44,6 +54,19 @@ function cmdHubPull({ resolved = resolveConfig(), noSync = false, gitImpl, syncI
     return 1;
   }
   log(t(lang, 'hubPull.done', { root: resolved.config.hub.root }));
+  if (verifySignature) {
+    const verified = typeof verifyImpl === 'function'
+      ? verifyImpl({ resolved, keyFile })
+      : require('./signing.js').verifyHubSignatures({ resolved, keyFile });
+    if (!verified || !verified.ok) {
+      const errors = verified && Array.isArray(verified.errors) && verified.errors.length > 0
+        ? verified.errors.join(', ')
+        : 'signature-invalid';
+      err(t(lang, 'hubPull.verifyFailed', { errors }));
+      return 1;
+    }
+    log(t(lang, 'hubPull.verified', { keyId: verified.keyId || '-' }));
+  }
   if (noSync) return 0;
   return syncImpl ? syncImpl(resolved) : cmdSync({ resolved, log });
 }

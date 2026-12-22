@@ -34,6 +34,9 @@ const auditMod = require('./src/audit.js');
 const submissionsMod = require('./src/submissions.js');
 const registryQueueMod = require('./src/registry-queue.js');
 const registryGateMod = require('./src/registry-gate.js');
+const historyMod = require('./src/history.js');
+const signingMod = require('./src/signing.js');
+const statsMod = require('./src/stats.js');
 const versioningMod = require('./src/versioning.js');
 const envMod = require('./src/env.js');
 const projectMod = require('./src/project.js');
@@ -57,7 +60,7 @@ const PROTECTED = new Set(config.LEGACY_PROTECTED);
 
 const VALUE_FLAGS = new Set([
   'dir', 'harnesses', 'harness', 'lang', 'md', 'source', 'out', 'port', 'update', 'timeout',
-  'min-score', 'model', 'type', 'note', 'by', 'reason', 'status', 'limit',
+  'min-score', 'model', 'type', 'note', 'by', 'reason', 'status', 'limit', 'key',
 ]);
 
 /**
@@ -123,7 +126,7 @@ Usage:
   wise-skill-hub import-hub <file> [--apply]  Compare archive against hub (default report; --apply backs up and writes)
   wise-skill-hub harnesses [--json]      Harness table (6 built-ins + custom; enabled/detected)
   wise-skill-hub config                  Print the effective config as JSON
-  wise-skill-hub hub pull [--no-sync]    Update the company hub with git pull (+ sync)
+  wise-skill-hub hub pull [--no-sync] [--verify-signature] [--key <file>]  Update the company hub with git pull (+ verify signature + sync)
   wise-skill-hub setup list [--refresh] [--source <name>]  List setups (--refresh updates sources via git)
   wise-skill-hub setup show <name>       Setup content + install plan (read-only preview)
   wise-skill-hub setup install <name> [--apply] [--locked]  Install setup (default preview; --apply writes; --locked requires exact hub.lock.json match)
@@ -149,6 +152,12 @@ Usage:
   wise-skill-hub registry queue show <id> [--json]  Show one queued submission
   wise-skill-hub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]  Approve a submission and write it to the hub (preview; --apply writes)
   wise-skill-hub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]  Reject a submission with a reason (preview; --apply writes)
+  wise-skill-hub registry history <item> [--limit <n>] [--json]  Show Git/snapshot/lock version history for a catalog item (read-only)
+  wise-skill-hub registry keygen [--json]  Generate a local Ed25519 signing keypair and trust it locally
+  wise-skill-hub registry sign [--apply] [--json]  Sign hub.lock.json and catalog summary into hub.signatures.json (preview by default)
+  wise-skill-hub registry trust-key <file> [--apply] [--json]  Add an Ed25519 public key to the local trust store (preview by default)
+  wise-skill-hub registry verify-signature [--key <file>] [--json]  Verify hub.signatures.json with local/trusted keys (read-only)
+  wise-skill-hub registry stats [--json]  Show opt-in local usage/install counters (read-only)
   wise-skill-hub lock [--apply] [--json]  Create/update hub.lock.json (skill versions + hashes; preview by default)
   wise-skill-hub outdated [--upstream] [--json]  Compare hub skills against hub.lock.json (--upstream: network GitHub/npm check)
   wise-skill-hub env snapshot [--json] [--out <file>]  Capture AI harness environment snapshot (secret-free)
@@ -187,7 +196,7 @@ Kullanım:
   wise-skill-hub import-hub <dosya> [--apply]  Archive'dan hub'ı karşılaştırmalı kur (default salt-rapor; --apply yedekleyip yazar)
   wise-skill-hub harnesses [--json]      Harness tablosu (6 yerleşik + custom; etkin/tespit edildi)
   wise-skill-hub config                  Etkin config'i JSON olarak yaz
-  wise-skill-hub hub pull [--no-sync]    Şirket hub'ını git pull ile güncelle (+ senkron)
+  wise-skill-hub hub pull [--no-sync] [--verify-signature] [--key <dosya>]  Şirket hub'ını git pull ile güncelle (+ imza doğrula + senkron)
   wise-skill-hub setup list [--refresh] [--source <ad>]  Setup'ları listele (--refresh kaynakları git ile günceller)
   wise-skill-hub setup show <ad>         Setup içeriği + kurulum planı (salt-önizleme)
   wise-skill-hub setup install <ad> [--apply] [--locked]  Setup kur (varsayılan önizleme; --apply yazar; --locked tam hub.lock.json eşleşmesi ister)
@@ -213,6 +222,12 @@ Kullanım:
   wise-skill-hub registry queue show <id> [--json]  Bir gönderimi gösterir
   wise-skill-hub registry queue approve <id> [--by <ad>] [--reason <metin>] [--apply] [--json]  Gönderimi onaylayıp hub'a yazar (önizleme; --apply yazar)
   wise-skill-hub registry queue reject <id> --reason <gerekçe> [--by <ad>] [--apply] [--json]  Gönderimi gerekçeyle reddeder (önizleme; --apply yazar)
+  wise-skill-hub registry history <öğe> [--limit <n>] [--json]  Katalog öğesi için Git/snapshot/lock sürüm geçmişini gösterir (salt-okunur)
+  wise-skill-hub registry keygen [--json]  Yerel Ed25519 imza anahtar çifti üretir ve yerelde güvenilir sayar
+  wise-skill-hub registry sign [--apply] [--json]  hub.lock.json ve katalog özetini hub.signatures.json içine imzalar (varsayılan önizleme)
+  wise-skill-hub registry trust-key <dosya> [--apply] [--json]  Ed25519 açık anahtarını yerel güven deposuna ekler (varsayılan önizleme)
+  wise-skill-hub registry verify-signature [--key <dosya>] [--json]  hub.signatures.json imzasını yerel/güvenilen anahtarlarla doğrular (salt-okunur)
+  wise-skill-hub registry stats [--json]  Opt-in yerel kullanım/kurulum sayaçlarını gösterir (salt-okunur)
   wise-skill-hub lock [--apply] [--json]  hub.lock.json oluşturur/günceller (skill sürümleri + hash'ler; varsayılan önizleme)
   wise-skill-hub outdated [--upstream] [--json]  Hub skill'lerini hub.lock.json ile karşılaştırır (--upstream: ağ üzerinden GitHub/npm kontrolü)
   wise-skill-hub env snapshot [--json] [--out <dosya>]  AI harness ortam snapshot'ı alır (secret içermez)
@@ -241,7 +256,7 @@ const RESOLVED_COMMANDS = new Set([
   'version', 'deps', 'profile', 'eval', 'registry', 'lock', 'outdated', 'env', 'project',
 ]);
 
-async function main(argv = []) {
+async function runCli(argv = []) {
   const cmd = argv[0];
   const { flags, rest } = parseCliArgs(argv.slice(1));
 
@@ -306,9 +321,18 @@ async function main(argv = []) {
         return await initMod.cmdConfig({ resolved });
       case 'hub':
         if (rest[0] === 'pull') {
-          return await git.cmdHubPull({ resolved, noSync: !!flags['no-sync'] });
+          if (flags.key === false || flags.key === '') {
+            usage('wise-skill-hub hub pull [--no-sync] [--verify-signature] [--key <file>]');
+            return 1;
+          }
+          return await git.cmdHubPull({
+            resolved,
+            noSync: !!flags['no-sync'],
+            verifySignature: !!flags['verify-signature'],
+            keyFile: typeof flags.key === 'string' && flags.key ? flags.key : null,
+          });
         }
-        usage('wise-skill-hub hub pull [--no-sync]');
+        usage('wise-skill-hub hub pull [--no-sync] [--verify-signature] [--key <file>]');
         return 1;
       case 'setup': {
         const sub = rest[0];
@@ -586,6 +610,51 @@ async function main(argv = []) {
             json: !!flags.json,
           });
         }
+        if (sub === 'history') {
+          if (!rest[1]) {
+            usage('wise-skill-hub registry history <item> [--limit <n>] [--json]');
+            return 1;
+          }
+          return await historyMod.cmdRegistryHistory({
+            item: rest[1],
+            limit: flags.limit === undefined ? undefined : flags.limit,
+            resolved,
+            json: !!flags.json,
+            defaultGitImpl: git.defaultGitImpl,
+          });
+        }
+        if (sub === 'keygen') {
+          return await signingMod.cmdRegistryKeygen({ resolved, json: !!flags.json });
+        }
+        if (sub === 'sign') {
+          return await signingMod.cmdRegistrySign({ apply: !!flags.apply, resolved, json: !!flags.json });
+        }
+        if (sub === 'trust-key') {
+          if (!rest[1]) {
+            usage('wise-skill-hub registry trust-key <file> [--apply] [--json]');
+            return 1;
+          }
+          return await signingMod.cmdRegistryTrustKey({
+            file: rest[1],
+            apply: !!flags.apply,
+            resolved,
+            json: !!flags.json,
+          });
+        }
+        if (sub === 'verify-signature') {
+          if (flags.key === false || flags.key === '') {
+            usage('wise-skill-hub registry verify-signature [--key <file>] [--json]');
+            return 1;
+          }
+          return await signingMod.cmdRegistryVerifySignature({
+            resolved,
+            keyFile: typeof flags.key === 'string' && flags.key ? flags.key : null,
+            json: !!flags.json,
+          });
+        }
+        if (sub === 'stats') {
+          return await statsMod.cmdRegistryStats({ resolved, json: !!flags.json });
+        }
         if (sub === 'submit') {
           if (!rest[1]) {
             usage('wise-skill-hub registry submit <file> [--type setup|profile] [--note <text>] [--by <name>] [--apply] [--json]');
@@ -653,7 +722,7 @@ async function main(argv = []) {
           usage('wise-skill-hub registry queue <list|show|approve|reject> ...');
           return 1;
         }
-        usage('wise-skill-hub registry <index|serve|audit|gate|submit|queue> ...');
+        usage('wise-skill-hub registry <index|serve|audit|gate|submit|queue|history|keygen|sign|trust-key|verify-signature|stats> ...');
         return 1;
       }
       default:
@@ -664,6 +733,27 @@ async function main(argv = []) {
       console.error(e.message);
       return 1;
     }
+    throw e;
+  }
+}
+
+function recordCliUsage(cmd, status) {
+  try {
+    const resolved = config.resolveConfig();
+    if (!statsMod.statsEnabled(resolved)) return;
+    const name = typeof cmd === 'string' && /^[a-z][a-z0-9-]*$/i.test(cmd) ? cmd.toLowerCase() : 'help';
+    statsMod.recordUse({ resolved, command: name, status });
+  } catch { /* stats are best-effort and opt-in */ }
+}
+
+async function main(argv = []) {
+  const cmd = argv[0];
+  try {
+    const code = await runCli(argv);
+    recordCliUsage(cmd, code === 0 ? 'ok' : 'error');
+    return code;
+  } catch (e) {
+    recordCliUsage(cmd, 'error');
     throw e;
   }
 }
@@ -857,6 +947,42 @@ module.exports = {
   cmdRegistryQueueReject: registryQueueMod.cmdRegistryQueueReject,
   runRegistryGate: registryGateMod.runRegistryGate,
   cmdRegistryGate: registryGateMod.cmdRegistryGate,
+  // Registry history + signing + opt-in stats
+  HISTORY_LIMIT_DEFAULT: historyMod.HISTORY_LIMIT_DEFAULT,
+  HISTORY_LIMIT_MAX: historyMod.HISTORY_LIMIT_MAX,
+  parseHistoryLimit: historyMod.parseHistoryLimit,
+  parseGitLog: historyMod.parseGitLog,
+  resolveItemRef: historyMod.resolveItemRef,
+  getItemHistory: historyMod.getItemHistory,
+  cmdRegistryHistory: historyMod.cmdRegistryHistory,
+  SIGNATURE_VERSION: signingMod.SIGNATURE_VERSION,
+  SIGNATURE_ALGORITHM: signingMod.SIGNATURE_ALGORITHM,
+  SIGNATURES_FILE: signingMod.SIGNATURES_FILE,
+  SIGNATURE_NAMES: signingMod.SIGNATURE_NAMES,
+  buildCatalogSummary: signingMod.buildCatalogSummary,
+  catalogSummaryDigest: signingMod.catalogSummaryDigest,
+  parsePublicKey: signingMod.parsePublicKey,
+  loadTrustedKeys: signingMod.loadTrustedKeys,
+  saveTrustedKeys: signingMod.saveTrustedKeys,
+  generateSigningKey: signingMod.generateSigningKey,
+  loadSigningPrivateKey: signingMod.loadSigningPrivateKey,
+  validateEnvelope: signingMod.validateEnvelope,
+  readSignaturesFile: signingMod.readSignaturesFile,
+  signHubArtifacts: signingMod.signHubArtifacts,
+  verifyHubSignatures: signingMod.verifyHubSignatures,
+  cmdRegistryKeygen: signingMod.cmdRegistryKeygen,
+  cmdRegistryTrustKey: signingMod.cmdRegistryTrustKey,
+  cmdRegistrySign: signingMod.cmdRegistrySign,
+  cmdRegistryVerifySignature: signingMod.cmdRegistryVerifySignature,
+  STATS_EVENT_VERSION: statsMod.STATS_EVENT_VERSION,
+  statsEnabled: statsMod.statsEnabled,
+  statsFilePath: statsMod.statsFilePath,
+  recordUse: statsMod.recordUse,
+  recordInstall: statsMod.recordInstall,
+  readStats: statsMod.readStats,
+  aggregateStats: statsMod.aggregateStats,
+  cmdRegistryStats: statsMod.cmdRegistryStats,
+  loadManifest: snapshotMod.loadManifest,
   // Versioning modülü
   HUB_LOCK_VERSION: versioningMod.HUB_LOCK_VERSION,
   parseRangeTokens: versioningMod.parseRangeTokens,
@@ -892,7 +1018,7 @@ module.exports = {
   // Mesajlar
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI
-  parseCliArgs, HELP, HELP_EN, HELP_TR, main,
+  parseCliArgs, HELP, HELP_EN, HELP_TR, main, runCli,
 };
 
 if (require.main === module) {
