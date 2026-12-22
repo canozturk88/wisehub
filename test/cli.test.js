@@ -775,8 +775,10 @@ test('CLI registry: index --json, bilinmeyen alt komut, help', () => {
   assert.equal(run('registry', 'queue', 'nope').status, 1);
 
   assert.equal(run('registry', 'nope').status, 1);
+  assert.equal(run('registry', 'serve', '--roles-file', 'nope.json').status, 1, 'trusted-proxy olmadan auth bayrağı reddedilir');
+  assert.equal(run('registry', 'serve', '--trusted-proxy', '--rate-limit', 'abc').status, 1);
   const help = run('--help');
-  for (const text of ['registry serve', 'registry audit', 'registry gate', 'registry submit', 'registry queue list']) {
+  for (const text of ['registry serve', 'registry audit', 'registry gate', 'registry submit', 'registry queue list', '--trusted-proxy', '--roles-file', '--jwks-file', '--rate-limit']) {
     assert.ok(help.stdout.includes(text), `EN help eksik: ${text}`);
   }
 });
@@ -844,7 +846,7 @@ test('CLI TR yardım/usage: yeni komut satırları ve hata mesajları Türkçe',
   const env = { ...process.env, HOME: home, USERPROFILE: home };
   const help = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env });
   assert.equal(help.status, 0);
-  for (const line of ['snapshot create', 'deps check', 'version [--json]', 'profile match', 'eval [skill...]', 'registry serve', 'registry audit', 'registry gate', 'registry submit', 'registry queue list', 'registry history', 'registry sign', 'registry verify-signature', 'registry stats', '--verify-signature']) {
+  for (const line of ['snapshot create', 'deps check', 'version [--json]', 'profile match', 'eval [skill...]', 'registry serve', 'registry audit', 'registry gate', 'registry submit', 'registry queue list', 'registry history', 'registry sign', 'registry verify-signature', 'registry stats', '--verify-signature', '--trusted-proxy', '--roles-file']) {
     assert.ok(help.stdout.includes(line), `TR help eksik: ${line}`);
   }
   assert.ok(help.stdout.includes('Kullanım:'));

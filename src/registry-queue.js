@@ -310,106 +310,55 @@ function displayValue(value) {
   return JSON.stringify(value);
 }
 
-function cmdRegistrySubmit({
-  file,
+function isValidSubmissionId(id) {
+  return typeof id === 'string' && ID_RE.test(id);
+}
+
+function submitQueuePayload({
+  resolved,
+  raw,
   type = null,
   note = null,
-  by = null,
+  submittedBy = null,
   apply = false,
-  resolved = resolveConfig(),
-  json = false,
-  log = console.log,
-  errorLog = console.error,
   now = new Date(),
 } = {}) {
-  const lang = langOf(resolved);
-  if (type === false || type === '') {
-    errorLog(t(lang, 'registry.submit.invalidType', { value: '--type' }));
-    return 1;
+  if (type === false || type === '') return { ok: false, error: 'invalid-type', value: '--type' };
+  if (type !== null && type !== undefined && typeof type !== 'string') {
+    return { ok: false, error: 'invalid-type', value: String(type) };
   }
-  if (type !== null && type !== undefined) {
-    if (typeof type !== 'string') {
-      errorLog(t(lang, 'registry.submit.invalidType', { value: String(type) }));
-      return 1;
-    }
-  }
-  if (note === false) {
-    errorLog(t(lang, 'registry.submit.invalidNote', { max: MAX_NOTE_LENGTH }));
-    return 1;
-  }
-  if (by === false) {
-    errorLog(t(lang, 'registry.submit.invalidBy', { max: MAX_BY_LENGTH }));
-    return 1;
-  }
+  if (note === false) return { ok: false, error: 'invalid-note' };
+  if (submittedBy === false) return { ok: false, error: 'invalid-by' };
   const normalizedNote = normalizeOptionalText(note, MAX_NOTE_LENGTH);
-  if (!normalizedNote.ok) {
-    errorLog(t(lang, 'registry.submit.invalidNote', { max: MAX_NOTE_LENGTH }));
-    return 1;
-  }
-  const normalizedBy = normalizeOptionalText(by, MAX_BY_LENGTH);
-  if (!normalizedBy.ok) {
-    errorLog(t(lang, 'registry.submit.invalidBy', { max: MAX_BY_LENGTH }));
-    return 1;
-  }
+  if (!normalizedNote.ok) return { ok: false, error: 'invalid-note' };
+  const normalizedBy = normalizeOptionalText(submittedBy, MAX_BY_LENGTH);
+  if (!normalizedBy.ok) return { ok: false, error: 'invalid-by' };
 
-  const read = readSubmissionJsonFile(file);
-  if (!read.ok) {
-    if (read.error === 'missing') errorLog(t(lang, 'registry.submit.fileMissing', { path: String(file || '') }));
-    else if (read.error === 'unsafe-file' || read.error === 'unreadable') errorLog(t(lang, 'registry.submit.fileUnsafe', { path: String(file || '') }));
-    else if (read.error === 'too-large') errorLog(t(lang, 'registry.submit.fileTooLarge', { max: Math.floor(MAX_SUBMISSION_BYTES / 1024) }));
-    else errorLog(t(lang, 'registry.submit.invalidJson'));
-    return 1;
-  }
-  const validated = validateSubmission(read.value, { type: type === null || type === undefined ? null : type });
+  const validated = validateSubmission(raw, { type: type === null || type === undefined ? null : type });
   if (!validated.ok) {
-    if (validated.error === 'invalid-type') {
-      errorLog(t(lang, 'registry.submit.invalidType', { value: String(type) }));
-    } else {
-      errorLog(t(lang, 'registry.submit.invalid', { detail: validated.error }));
-    }
-    return 1;
+    if (validated.error === 'invalid-type') return { ok: false, error: 'invalid-type', value: String(type) };
+    return { ok: false, error: 'invalid', detail: validated.error };
   }
   const scan = scanSubmission(validated.normalized);
-  if (!scan.ok) {
-    const codes = [...new Set(scan.findings.filter((f) => f.severity === 'high' || f.severity === 'medium').map((f) => f.code))].join(', ');
-    errorLog(t(lang, 'registry.submit.securityBlocked', { codes }));
-    return 1;
-  }
+  if (!scan.ok) return { ok: false, error: 'security-blocked', security: scan };
   const target = inspectSubmissionTarget(resolved, validated.type, validated.normalized.name);
   const fileRel = `${validated.type === 'setup' ? 'setups' : 'profiles'}/${validated.normalized.name}.json`;
-  if (!target.ok) {
-    errorLog(t(lang, 'registry.submit.unsafeTarget', { file: fileRel }));
-    return 1;
-  }
+  if (!target.ok) return { ok: false, error: 'unsafe-target', file: fileRel };
   const queue = loadQueue({ resolved });
-  if (queue.status === 'unsafe' || queue.status === 'invalid') {
-    errorLog(queue.status === 'unsafe'
-      ? t(lang, 'registry.queue.unsafeFile', { error: queue.error || 'unsafe-file' })
-      : t(lang, 'registry.queue.invalidFile', { error: queue.error || 'invalid' }));
-    return 1;
-  }
-  if (queue.submissions.length >= MAX_QUEUE_ENTRIES) {
-    errorLog(t(lang, 'registry.queue.full', { max: MAX_QUEUE_ENTRIES }));
-    return 1;
-  }
+  if (queue.status === 'unsafe') return { ok: false, error: 'queue-unsafe', detail: queue.error || 'unsafe-file' };
+  if (queue.status === 'invalid') return { ok: false, error: 'queue-invalid', detail: queue.error || 'invalid' };
+  if (queue.submissions.length >= MAX_QUEUE_ENTRIES) return { ok: false, error: 'queue-full' };
 
-  if (!apply) {
-    if (json) {
-      log(JSON.stringify({
-        applied: false,
-        action: 'submit',
-        type: validated.type,
-        name: validated.normalized.name,
-        file: fileRel,
-        security: scan,
-        submission: null,
-      }, null, 2));
-    } else {
-      log(t(lang, 'registry.submit.securitySummary', { high: scan.high, medium: scan.medium, low: scan.low }));
-      log(t(lang, 'registry.submit.preview', { file: String(file) }));
-    }
-    return 0;
-  }
+  const base = {
+    applied: false,
+    action: 'submit',
+    type: validated.type,
+    name: validated.normalized.name,
+    file: fileRel,
+    security: scan,
+    submission: null,
+  };
+  if (!apply) return { ok: true, ...base };
 
   const nowDate = now instanceof Date ? now : new Date(now);
   const existingIds = new Set(queue.submissions.map((s) => s.id));
@@ -417,8 +366,7 @@ function cmdRegistrySubmit({
   try {
     id = generateSubmissionId(nowDate, existingIds);
   } catch (err) {
-    errorLog(t(lang, 'registry.queue.saveFailed', { error: err && err.message ? err.message : String(err) }));
-    return 1;
+    return { ok: false, error: 'save-failed', detail: err && err.message ? err.message : String(err) };
   }
   const record = {
     id,
@@ -438,35 +386,133 @@ function cmdRegistrySubmit({
   };
   const nextSubmissions = [...queue.submissions, record];
   const precheck = validateQueueData({ version: QUEUE_VERSION, submissions: nextSubmissions });
-  if (!precheck.ok) {
-    errorLog(t(lang, 'registry.queue.saveFailed', { error: precheck.error }));
-    return 1;
-  }
-  if (Buffer.byteLength(JSON.stringify({ version: QUEUE_VERSION, submissions: nextSubmissions }, null, 2) + '\n', 'utf8') > MAX_QUEUE_BYTES) {
-    errorLog(t(lang, 'registry.queue.tooLarge', { max: Math.floor(MAX_QUEUE_BYTES / 1024) }));
-    return 1;
-  }
+  if (!precheck.ok) return { ok: false, error: 'save-failed', detail: precheck.error };
+  const size = Buffer.byteLength(JSON.stringify({ version: QUEUE_VERSION, submissions: nextSubmissions }, null, 2) + '\n', 'utf8');
+  if (size > MAX_QUEUE_BYTES) return { ok: false, error: 'too-large' };
   const saved = saveQueueState({ resolved, submissions: nextSubmissions });
   if (!saved.ok) {
-    if (saved.error === 'too-large') errorLog(t(lang, 'registry.queue.tooLarge', { max: Math.floor(MAX_QUEUE_BYTES / 1024) }));
-    else errorLog(t(lang, 'registry.queue.saveFailed', { error: saved.error }));
-    return 1;
+    if (saved.error === 'too-large') return { ok: false, error: 'too-large' };
+    return { ok: false, error: 'save-failed', detail: saved.error };
   }
   appendQueueAudit({ resolved, now: nowDate, record, outcome: 'submitted' });
-  if (json) {
-    log(JSON.stringify({
-      applied: true,
-      action: 'submit',
-      type: validated.type,
-      name: validated.normalized.name,
-      file: fileRel,
-      security: scan,
-      submission: summarizeSubmission(record),
-    }, null, 2));
-  } else {
-    log(t(lang, 'registry.submit.securitySummary', { high: scan.high, medium: scan.medium, low: scan.low }));
-    log(t(lang, 'registry.submit.queued', { id: record.id, file: record.file }));
+  return {
+    ok: true,
+    ...base,
+    applied: true,
+    submission: summarizeSubmission(record),
+  };
+}
+
+function submitQueueErrorToLog(lang, errorLog, res, file) {
+  switch (res.error) {
+    case 'invalid-type':
+      errorLog(t(lang, 'registry.submit.invalidType', { value: res.value || '--type' }));
+      break;
+    case 'invalid-note':
+      errorLog(t(lang, 'registry.submit.invalidNote', { max: MAX_NOTE_LENGTH }));
+      break;
+    case 'invalid-by':
+      errorLog(t(lang, 'registry.submit.invalidBy', { max: MAX_BY_LENGTH }));
+      break;
+    case 'invalid':
+      errorLog(t(lang, 'registry.submit.invalid', { detail: res.detail || 'invalid' }));
+      break;
+    case 'security-blocked': {
+      const codes = [...new Set((res.security && res.security.findings ? res.security.findings : [])
+        .filter((f) => f.severity === 'high' || f.severity === 'medium').map((f) => f.code))].join(', ');
+      errorLog(t(lang, 'registry.submit.securityBlocked', { codes }));
+      break;
+    }
+    case 'unsafe-target':
+      errorLog(t(lang, 'registry.submit.unsafeTarget', { file: res.file || String(file || '') }));
+      break;
+    case 'queue-unsafe':
+      errorLog(t(lang, 'registry.queue.unsafeFile', { error: res.detail || 'unsafe-file' }));
+      break;
+    case 'queue-invalid':
+      errorLog(t(lang, 'registry.queue.invalidFile', { error: res.detail || 'invalid' }));
+      break;
+    case 'queue-full':
+      errorLog(t(lang, 'registry.queue.full', { max: MAX_QUEUE_ENTRIES }));
+      break;
+    case 'too-large':
+      errorLog(t(lang, 'registry.queue.tooLarge', { max: Math.floor(MAX_QUEUE_BYTES / 1024) }));
+      break;
+    case 'save-failed':
+      errorLog(t(lang, 'registry.queue.saveFailed', { error: res.detail || 'write-failed' }));
+      break;
+    default:
+      errorLog(t(lang, 'registry.queue.genericError'));
   }
+}
+
+function cmdRegistrySubmit({
+  file,
+  type = null,
+  note = null,
+  by = null,
+  apply = false,
+  resolved = resolveConfig(),
+  json = false,
+  log = console.log,
+  errorLog = console.error,
+  now = new Date(),
+} = {}) {
+  const lang = langOf(resolved);
+  if (type === false || type === '') {
+    errorLog(t(lang, 'registry.submit.invalidType', { value: '--type' }));
+    return 1;
+  }
+  if (type !== null && type !== undefined && typeof type !== 'string') {
+    errorLog(t(lang, 'registry.submit.invalidType', { value: String(type) }));
+    return 1;
+  }
+  if (note === false) {
+    errorLog(t(lang, 'registry.submit.invalidNote', { max: MAX_NOTE_LENGTH }));
+    return 1;
+  }
+  if (by === false) {
+    errorLog(t(lang, 'registry.submit.invalidBy', { max: MAX_BY_LENGTH }));
+    return 1;
+  }
+  if (!normalizeOptionalText(note, MAX_NOTE_LENGTH).ok) {
+    errorLog(t(lang, 'registry.submit.invalidNote', { max: MAX_NOTE_LENGTH }));
+    return 1;
+  }
+  if (!normalizeOptionalText(by, MAX_BY_LENGTH).ok) {
+    errorLog(t(lang, 'registry.submit.invalidBy', { max: MAX_BY_LENGTH }));
+    return 1;
+  }
+  const read = readSubmissionJsonFile(file);
+  if (!read.ok) {
+    if (read.error === 'missing') errorLog(t(lang, 'registry.submit.fileMissing', { path: String(file || '') }));
+    else if (read.error === 'unsafe-file' || read.error === 'unreadable') errorLog(t(lang, 'registry.submit.fileUnsafe', { path: String(file || '') }));
+    else if (read.error === 'too-large') errorLog(t(lang, 'registry.submit.fileTooLarge', { max: Math.floor(MAX_SUBMISSION_BYTES / 1024) }));
+    else errorLog(t(lang, 'registry.submit.invalidJson'));
+    return 1;
+  }
+  const res = submitQueuePayload({
+    resolved,
+    raw: read.value,
+    type,
+    note,
+    submittedBy: by,
+    apply,
+    now,
+  });
+  if (!res.ok) {
+    submitQueueErrorToLog(lang, errorLog, res, file);
+    return 1;
+  }
+  if (json) {
+    log(JSON.stringify(res, null, 2));
+    return 0;
+  }
+  log(t(lang, 'registry.submit.securitySummary', {
+    high: res.security.high, medium: res.security.medium, low: res.security.low,
+  }));
+  if (!res.applied) log(t(lang, 'registry.submit.preview', { file: String(file) }));
+  else log(t(lang, 'registry.submit.queued', { id: res.submission.id, file: res.file }));
   return 0;
 }
 
@@ -847,6 +893,9 @@ module.exports = {
   loadQueue,
   saveQueueState,
   parseQueueLimit,
+  isValidSubmissionId,
+  summarizeSubmission,
+  submitQueuePayload,
   decideQueueSubmission,
   cmdRegistrySubmit,
   cmdRegistryQueueList,

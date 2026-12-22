@@ -29,6 +29,26 @@ const {
   appendAuditEntry,
   readAuditLog,
 } = require('./audit.js');
+const {
+  DEFAULT_TRUSTED_PROXIES,
+  DEFAULT_ROLES,
+  parseTrustedProxies,
+  loadRolesFile,
+  loadJwksFile,
+  isLoopbackAddress,
+  resolveRole,
+  hasCapability,
+  authenticateRequest,
+} = require('./registry-auth.js');
+const {
+  QUEUE_STATUSES,
+  loadQueue,
+  parseQueueLimit,
+  isValidSubmissionId,
+  summarizeSubmission,
+  submitQueuePayload,
+  decideQueueSubmission,
+} = require('./registry-queue.js');
 
 const REGISTRY_SCHEMA_VERSION = 1;
 const MAX_BODY_BYTES = 64 * 1024;
@@ -751,66 +771,321 @@ a{color:inherit;text-decoration:none}
 </html>`;
 }
 
-function createRegistryServer({ resolved = resolveConfig(), now = () => new Date(), token } = {}) {
-  const writeToken = token !== undefined ? token : (process.env.WISE_SKILL_HUB_REGISTRY_TOKEN || null);
+async function readJsonObject(req, { allowEmpty = false } = {}) {
+  const body = await readBody(req);
+  if (!body.ok) {
+    return { ok: false, status: body.error === 'payload-too-large' ? 413 : 400, error: body.error };
+  }
+  if (allowEmpty && body.body.trim() === '') return { ok: true, value: {} };
+  let parsed;
+  try {
+    parsed = JSON.parse(body.body);
+  } catch {
+    return { ok: false, status: 400, error: 'invalid-json' };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, status: 400, error: 'invalid-json' };
+  }
+  return { ok: true, value: parsed };
+}
+
+function sendQueueSubmitHttpError(res, method, result) {
+  switch (result.error) {
+    case 'invalid-type':
+    case 'invalid-note':
+    case 'invalid-by':
+      sendJson(res, method, 422, { error: result.error });
+      return;
+    case 'invalid':
+      sendJson(res, method, 422, { error: 'invalid', detail: result.detail || 'invalid' });
+      return;
+    case 'security-blocked':
+      sendJson(res, method, 422, {
+        error: 'security-blocked',
+        findings: result.security && Array.isArray(result.security.findings) ? result.security.findings : [],
+      });
+      return;
+    case 'unsafe-target':
+      sendJson(res, method, 409, { error: 'unsafe-target' });
+      return;
+    case 'queue-full':
+      sendJson(res, method, 409, { error: 'queue-full' });
+      return;
+    case 'too-large':
+      sendJson(res, method, 409, { error: 'queue-too-large' });
+      return;
+    case 'queue-unsafe':
+    case 'queue-invalid':
+      sendJson(res, method, 500, { error: result.error, detail: result.detail || null });
+      return;
+    case 'save-failed':
+      sendJson(res, method, 500, { error: 'save-failed', detail: result.detail || null });
+      return;
+    default:
+      sendJson(res, method, 500, { error: 'internal-error' });
+  }
+}
+
+function sendQueueDecisionHttpError(res, method, result) {
+  switch (result.error) {
+    case 'invalid-id':
+      sendJson(res, method, 400, { error: 'invalid-id' });
+      return;
+    case 'not-found':
+      sendJson(res, method, 404, { error: 'not-found' });
+      return;
+    case 'already-decided':
+      sendJson(res, method, 409, { error: 'already-decided', status: result.status || null });
+      return;
+    case 'invalid-reason':
+    case 'invalid-by':
+      sendJson(res, method, 422, { error: result.error });
+      return;
+    case 'invalid-payload':
+      sendJson(res, method, 422, { error: 'invalid', detail: result.detail || 'invalid' });
+      return;
+    case 'security-blocked':
+      sendJson(res, method, 422, {
+        error: 'security-blocked',
+        findings: result.security && Array.isArray(result.security.findings) ? result.security.findings : [],
+      });
+      return;
+    case 'unsafe-target':
+      sendJson(res, method, 409, { error: 'unsafe-target' });
+      return;
+    case 'queue-unsafe':
+    case 'queue-invalid':
+      sendJson(res, method, 500, { error: result.error, detail: result.detail || null });
+      return;
+    case 'write-failed':
+    case 'save-failed':
+      sendJson(res, method, 500, { error: result.error, detail: result.detail || null });
+      return;
+    default:
+      sendJson(res, method, 500, { error: 'internal-error' });
+  }
+}
+
+function createRegistryServer({
+  resolved = resolveConfig(),
+  now = () => new Date(),
+  token,
+  trustedProxy = false,
+  trustedProxies = DEFAULT_TRUSTED_PROXIES,
+  roles = DEFAULT_ROLES,
+  jwks = null,
+  jwtIssuer = null,
+  jwtAudience = null,
+  rateLimit = 0,
+} = {}) {
+  const writeToken = trustedProxy ? null : (token !== undefined ? token : (process.env.WISE_SKILL_HUB_REGISTRY_TOKEN || null));
+  const proxyResult = parseTrustedProxies(trustedProxies);
+  const proxyCidrs = proxyResult.ok ? proxyResult.cidrs : parseTrustedProxies(DEFAULT_TRUSTED_PROXIES).cidrs;
+  const rolesConfig = roles && typeof roles === 'object' ? roles : DEFAULT_ROLES;
+  const limit = Number.isInteger(rateLimit) && rateLimit > 0 ? rateLimit : 0;
+  const rateBuckets = new Map();
+  const currentDate = () => {
+    try {
+      const d = typeof now === 'function' ? now() : now;
+      return d instanceof Date && !Number.isNaN(d.getTime()) ? d : new Date();
+    } catch {
+      return new Date();
+    }
+  };
+  const checkRate = (key) => {
+    if (!limit) return { ok: true };
+    const ms = currentDate().getTime();
+    const windowMs = 60 * 1000;
+    const start = Math.floor(ms / windowMs) * windowMs;
+    let bucket = rateBuckets.get(key);
+    if (!bucket || bucket.start !== start) {
+      bucket = { start, count: 0 };
+      rateBuckets.set(key, bucket);
+      if (rateBuckets.size > 5000) {
+        for (const [k, b] of rateBuckets) {
+          if (b.start !== start) rateBuckets.delete(k);
+        }
+      }
+    }
+    bucket.count += 1;
+    if (bucket.count > limit) {
+      return { ok: false, retryAfter: Math.max(1, Math.ceil((start + windowMs - ms) / 1000)) };
+    }
+    return { ok: true };
+  };
+
   return http.createServer(async (req, res) => {
     const method = req.method || 'GET';
     try {
       const url = new URL(req.url || '/', 'http://127.0.0.1');
       const pathname = url.pathname;
+      const openHealth = pathname === '/api/v1/health' && (method === 'GET' || method === 'HEAD');
+      let identity = null;
+      if (trustedProxy) {
+        if (!openHealth) {
+          const remoteAddress = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : '';
+          identity = authenticateRequest({
+            req,
+            remoteAddress,
+            trustedProxies: proxyCidrs,
+            jwks,
+            jwtIssuer,
+            jwtAudience,
+            now: currentDate(),
+          });
+          if (!identity.ok) {
+            sendJson(res, method, 401, { error: identity.error || 'unauthenticated' });
+            return;
+          }
+          identity.role = resolveRole({ roles: rolesConfig, user: identity.user, groups: identity.groups });
+          const rl = checkRate(identity.user);
+          if (!rl.ok) {
+            sendJson(res, method, 429, { error: 'rate-limited' }, { 'Retry-After': String(rl.retryAfter) });
+            return;
+          }
+        }
+      } else if (limit > 0 && !openHealth) {
+        const remoteAddress = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : '';
+        const rl = checkRate(`ip:${remoteAddress}`);
+        if (!rl.ok) {
+          sendJson(res, method, 429, { error: 'rate-limited' }, { 'Retry-After': String(rl.retryAfter) });
+          return;
+        }
+      }
+
       if (method === 'POST') {
         let type = null;
         if (pathname === '/api/v1/publish/setup') type = 'setup';
         else if (pathname === '/api/v1/publish/profile') type = 'profile';
-        if (!type) {
-          res.writeHead(405, { ...TEXT_HEADERS, Allow: 'GET, HEAD' });
-          res.end('Method Not Allowed');
+        if (type) {
+          if (trustedProxy) {
+            if (!identity || !hasCapability(identity.role, 'publish')) {
+              auditPublish({ resolved, now, type, status: 403, outcome: 'forbidden' });
+              sendJson(res, method, 403, { error: 'forbidden', role: identity ? identity.role : null });
+              return;
+            }
+          } else {
+            if (!writeToken) {
+              sendJson(res, method, 403, { error: 'write-disabled' });
+              return;
+            }
+            const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+            const expected = `Bearer ${writeToken}`;
+            if (!safeEqual(authHeader, expected)) {
+              auditPublish({ resolved, now, type, status: 401, outcome: 'unauthorized' });
+              sendJson(res, method, 401, { error: 'unauthorized' });
+              return;
+            }
+          }
+          const body = await readBody(req);
+          if (!body.ok) {
+            const status = body.error === 'payload-too-large' ? 413 : 400;
+            auditPublish({ resolved, now, type, status, outcome: body.error });
+            sendJson(res, method, status, { error: body.error });
+            return;
+          }
+          let raw;
+          try {
+            raw = JSON.parse(body.body);
+          } catch {
+            auditPublish({ resolved, now, type, status: 400, outcome: 'invalid-json' });
+            sendJson(res, method, 400, { error: 'invalid-json' });
+            return;
+          }
+          const result = publishItem({ resolved, type, raw });
+          const resultBody = result.body && typeof result.body === 'object' ? result.body : {};
+          const name = isValidName(resultBody.name) ? resultBody.name : null;
+          const dirName = type === 'setup' ? 'setups' : 'profiles';
+          const outcome = typeof resultBody.error === 'string'
+            ? resultBody.error
+            : resultBody.unchanged ? 'unchanged' : result.status === 201 ? 'created' : 'ok';
+          auditPublish({
+            resolved,
+            now,
+            type,
+            status: result.status,
+            outcome,
+            name,
+            file: name ? `${dirName}/${name}.json` : null,
+            backup: resultBody.backup ? true : false,
+          });
+          sendJson(res, method, result.status, result.body);
           return;
         }
-        if (!writeToken) {
-          sendJson(res, method, 403, { error: 'write-disabled' });
+        if (pathname === '/api/v1/queue/submit' || pathname.startsWith('/api/v1/queue/approve/') || pathname.startsWith('/api/v1/queue/reject/')) {
+          if (!trustedProxy) {
+            sendJson(res, method, 403, { error: 'auth-disabled' });
+            return;
+          }
+          if (pathname === '/api/v1/queue/submit') {
+            if (!hasCapability(identity.role, 'queue:submit')) {
+              sendJson(res, method, 403, { error: 'forbidden', role: identity.role });
+              return;
+            }
+            const parsed = await readJsonObject(req);
+            if (!parsed.ok) {
+              sendJson(res, method, parsed.status, { error: parsed.error });
+              return;
+            }
+            const body = parsed.value;
+            if (!Object.prototype.hasOwnProperty.call(body, 'payload')) {
+              sendJson(res, method, 422, { error: 'invalid', detail: 'payload is required' });
+              return;
+            }
+            const queued = submitQueuePayload({
+              resolved,
+              raw: body.payload,
+              type: body.type === undefined ? null : body.type,
+              note: body.note === undefined ? null : body.note,
+              submittedBy: identity.user,
+              apply: true,
+              now: currentDate(),
+            });
+            if (!queued.ok) {
+              sendQueueSubmitHttpError(res, method, queued);
+              return;
+            }
+            sendJson(res, method, 201, queued);
+            return;
+          }
+          if (!hasCapability(identity.role, 'queue:decide')) {
+            sendJson(res, method, 403, { error: 'forbidden', role: identity.role });
+            return;
+          }
+          const isApprove = pathname.startsWith('/api/v1/queue/approve/');
+          const prefix = isApprove ? '/api/v1/queue/approve/' : '/api/v1/queue/reject/';
+          let id;
+          try { id = decodeURIComponent(pathname.slice(prefix.length)); } catch { id = ''; }
+          if (!isValidSubmissionId(id) || id.includes('/')) {
+            sendJson(res, method, 400, { error: 'invalid-id' });
+            return;
+          }
+          const parsed = await readJsonObject(req, { allowEmpty: true });
+          if (!parsed.ok) {
+            sendJson(res, method, parsed.status, { error: parsed.error });
+            return;
+          }
+          const body = parsed.value;
+          const decision = decideQueueSubmission({
+            resolved,
+            id,
+            action: isApprove ? 'approve' : 'reject',
+            reason: body.reason === undefined ? null : body.reason,
+            by: identity.user,
+            apply: body.apply === true,
+            now: currentDate(),
+          });
+          if (!decision.ok) {
+            sendQueueDecisionHttpError(res, method, decision);
+            return;
+          }
+          const payload = { ...decision };
+          delete payload.lang;
+          sendJson(res, method, 200, payload);
           return;
         }
-        const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
-        const expected = `Bearer ${writeToken}`;
-        if (!safeEqual(auth, expected)) {
-          auditPublish({ resolved, now, type, status: 401, outcome: 'unauthorized' });
-          sendJson(res, method, 401, { error: 'unauthorized' });
-          return;
-        }
-        const body = await readBody(req);
-        if (!body.ok) {
-          const status = body.error === 'payload-too-large' ? 413 : 400;
-          auditPublish({ resolved, now, type, status, outcome: body.error });
-          sendJson(res, method, status, { error: body.error });
-          return;
-        }
-        let raw;
-        try {
-          raw = JSON.parse(body.body);
-        } catch {
-          auditPublish({ resolved, now, type, status: 400, outcome: 'invalid-json' });
-          sendJson(res, method, 400, { error: 'invalid-json' });
-          return;
-        }
-        const result = publishItem({ resolved, type, raw });
-        const resultBody = result.body && typeof result.body === 'object' ? result.body : {};
-        const name = isValidName(resultBody.name) ? resultBody.name : null;
-        const dirName = type === 'setup' ? 'setups' : 'profiles';
-        const outcome = typeof resultBody.error === 'string'
-          ? resultBody.error
-          : resultBody.unchanged ? 'unchanged' : result.status === 201 ? 'created' : 'ok';
-        auditPublish({
-          resolved,
-          now,
-          type,
-          status: result.status,
-          outcome,
-          name,
-          file: name ? `${dirName}/${name}.json` : null,
-          backup: resultBody.backup ? true : false,
-        });
-        sendJson(res, method, result.status, result.body);
+        res.writeHead(405, { ...TEXT_HEADERS, Allow: 'GET, HEAD' });
+        res.end('Method Not Allowed');
         return;
       }
       if (method !== 'GET' && method !== 'HEAD') {
@@ -820,7 +1095,7 @@ function createRegistryServer({ resolved = resolveConfig(), now = () => new Date
       }
 
       if (pathname === '/' || pathname === '/index.html') {
-        const html = renderSiteHtml(collectCatalogData({ resolved, now: now() }));
+        const html = renderSiteHtml(collectCatalogData({ resolved, now: currentDate() }));
         send(res, method, 200, HTML_HEADERS, html);
         return;
       }
@@ -828,13 +1103,13 @@ function createRegistryServer({ resolved = resolveConfig(), now = () => new Date
       if (pathname === '/dashboard') {
         let machine = null;
         try {
-          machine = collectEnvSnapshot({ resolved, now: now() });
+          machine = collectEnvSnapshot({ resolved, now: currentDate() });
         } catch {
           machine = null;
         }
         const html = renderDashboard({
-          registry: buildRegistry({ resolved, now: now() }),
-          writesEnabled: !!writeToken,
+          registry: buildRegistry({ resolved, now: currentDate() }),
+          writesEnabled: trustedProxy ? !!(identity && hasCapability(identity.role, 'publish')) : !!writeToken,
           hubName: path.basename(resolved.paths.hubRoot || 'hub'),
           machine,
         });
@@ -849,13 +1124,13 @@ function createRegistryServer({ resolved = resolveConfig(), now = () => new Date
       }
 
       if (pathname === '/api/v1/catalog') {
-        const registry = buildRegistry({ resolved, now: now() });
+        const registry = buildRegistry({ resolved, now: currentDate() });
         send(res, method, 200, JSON_HEADERS, JSON.stringify(registry, null, 2));
         return;
       }
 
       if (pathname === '/api/v1/search') {
-        const registry = buildRegistry({ resolved, now: now() });
+        const registry = buildRegistry({ resolved, now: currentDate() });
         const result = searchCatalog(registry, url.searchParams);
         if (!result.ok) {
           sendJson(res, method, 400, { error: 'invalid-query', detail: result.field });
@@ -867,6 +1142,10 @@ function createRegistryServer({ resolved = resolveConfig(), now = () => new Date
       }
 
       if (pathname === '/api/v1/audit') {
+        if (trustedProxy && !hasCapability(identity.role, 'audit:read')) {
+          sendJson(res, method, 403, { error: 'forbidden', role: identity.role });
+          return;
+        }
         const rawLimit = url.searchParams.get('limit');
         const parsedLimit = parseAuditLimit(rawLimit === null ? undefined : rawLimit);
         if (!parsedLimit.ok) {
@@ -883,6 +1162,83 @@ function createRegistryServer({ resolved = resolveConfig(), now = () => new Date
         return;
       }
 
+      if (pathname === '/api/v1/queue' || pathname.startsWith('/api/v1/queue/')) {
+        if (!trustedProxy) {
+          sendJson(res, method, 403, { error: 'auth-disabled' });
+          return;
+        }
+        if (!hasCapability(identity.role, 'queue:read')) {
+          sendJson(res, method, 403, { error: 'forbidden', role: identity.role });
+          return;
+        }
+        if (pathname === '/api/v1/queue') {
+          const statusRaw = url.searchParams.get('status');
+          let statusFilter = null;
+          if (statusRaw !== null && statusRaw !== '') {
+            const normalized = statusRaw.trim().toLowerCase();
+            if (!QUEUE_STATUSES.includes(normalized)) {
+              sendJson(res, method, 400, { error: 'invalid-query', detail: 'status' });
+              return;
+            }
+            statusFilter = normalized;
+          }
+          const limitRaw = url.searchParams.get('limit');
+          const parsedLimit = parseQueueLimit(limitRaw === null ? undefined : limitRaw);
+          if (!parsedLimit.ok) {
+            sendJson(res, method, 400, { error: 'invalid-query', detail: 'limit' });
+            return;
+          }
+          const queue = loadQueue({ resolved });
+          if (queue.status === 'unsafe' || queue.status === 'invalid') {
+            sendJson(res, method, 500, {
+              error: queue.status === 'unsafe' ? 'queue-unsafe' : 'queue-invalid',
+              detail: queue.error || null,
+            });
+            return;
+          }
+          const filtered = queue.submissions
+            .filter((rec) => !statusFilter || rec.status === statusFilter)
+            .slice()
+            .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)
+              || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+          const total = filtered.length;
+          const shown = filtered.slice(0, parsedLimit.value).map(summarizeSubmission);
+          sendJson(res, method, 200, {
+            total,
+            limit: parsedLimit.value,
+            status: statusFilter,
+            submissions: shown,
+          });
+          return;
+        }
+        const rest = pathname.slice('/api/v1/queue/'.length);
+        if (rest && !rest.includes('/')) {
+          let id;
+          try { id = decodeURIComponent(rest); } catch { id = ''; }
+          if (!isValidSubmissionId(id)) {
+            sendJson(res, method, 400, { error: 'invalid-id' });
+            return;
+          }
+          const queue = loadQueue({ resolved });
+          if (queue.status === 'unsafe' || queue.status === 'invalid') {
+            sendJson(res, method, 500, {
+              error: queue.status === 'unsafe' ? 'queue-unsafe' : 'queue-invalid',
+              detail: queue.error || null,
+            });
+            return;
+          }
+          const record = queue.submissions.find((s) => s.id === id);
+          if (!record) {
+            sendJson(res, method, 404, { error: 'not-found' });
+            return;
+          }
+          sendJson(res, method, 200, { submission: record });
+          return;
+        }
+        sendJson(res, method, 404, { error: 'not-found' });
+        return;
+      }
+
       if (pathname.startsWith('/api/v1/items/')) {
         const rest = pathname.slice('/api/v1/items/'.length).split('/');
         if (rest.length === 2 && rest[0] && rest[1]) {
@@ -895,7 +1251,7 @@ function createRegistryServer({ resolved = resolveConfig(), now = () => new Date
             type = '';
             name = '';
           }
-          const registry = buildRegistry({ resolved, now: now() });
+          const registry = buildRegistry({ resolved, now: currentDate() });
           const item = findItem(registry, type, name);
           if (item) {
             const key = `${type}/${name}`;
@@ -1028,10 +1384,18 @@ function cmdRegistryAudit({
 
 function cmdRegistryServe({
   port = 4180,
+  bind = '127.0.0.1',
   resolved = resolveConfig(),
   log = console.log,
   err = console.error,
   serverFactory = createRegistryServer,
+  trustedProxy = false,
+  trustedProxies,
+  rolesFile = null,
+  jwksFile = null,
+  jwtIssuer = null,
+  jwtAudience = null,
+  rateLimit,
 } = {}) {
   const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
   let parsedPort;
@@ -1041,6 +1405,98 @@ function cmdRegistryServe({
     err(t(lang, 'serve.invalidPort', { port }));
     return Promise.resolve(1);
   }
+  const bindRaw = typeof bind === 'string' ? bind.trim() : '';
+  if (bind === false || !bindRaw || !/^[A-Za-z0-9.:_%\[\]-]+$/.test(bindRaw)) {
+    err(t(lang, 'registry.auth.invalidBind', {
+      value: bind === false || bind === '' ? '--bind' : String(bind),
+    }));
+    return Promise.resolve(1);
+  }
+  const authOnlyFlags = [
+    ['--trusted-proxies', trustedProxies],
+    ['--roles-file', rolesFile],
+    ['--jwks-file', jwksFile],
+    ['--jwt-issuer', jwtIssuer],
+    ['--jwt-audience', jwtAudience],
+  ];
+  if (!trustedProxy) {
+    for (const [flag, value] of authOnlyFlags) {
+      if (value !== undefined && value !== null) {
+        err(t(lang, 'registry.auth.flagNeedsProxy', { flag }));
+        return Promise.resolve(1);
+      }
+    }
+  }
+  let parsedProxies = parseTrustedProxies(DEFAULT_TRUSTED_PROXIES).cidrs;
+  let roles = DEFAULT_ROLES;
+  let jwks = null;
+  let issuer = null;
+  let audience = null;
+  if (trustedProxy) {
+    if (trustedProxies !== undefined && trustedProxies !== null) {
+      const res = parseTrustedProxies(trustedProxies, { useDefault: false });
+      if (!res.ok) {
+        err(t(lang, 'registry.auth.invalidProxies', {
+          value: trustedProxies === false ? '--trusted-proxies' : String(trustedProxies),
+        }));
+        return Promise.resolve(1);
+      }
+      parsedProxies = res.cidrs;
+    }
+    if (rolesFile !== undefined && rolesFile !== null) {
+      if (rolesFile === false || rolesFile === '') {
+        err(t(lang, 'registry.auth.rolesFailed', { error: 'file-missing' }));
+        return Promise.resolve(1);
+      }
+      const read = loadRolesFile(rolesFile);
+      if (!read.ok) {
+        err(t(lang, 'registry.auth.rolesFailed', { error: read.error }));
+        return Promise.resolve(1);
+      }
+      roles = read.config;
+    }
+    if (jwksFile !== undefined && jwksFile !== null) {
+      if (jwksFile === false || jwksFile === '') {
+        err(t(lang, 'registry.auth.jwksFailed', { error: 'file-missing' }));
+        return Promise.resolve(1);
+      }
+      const read = loadJwksFile(jwksFile);
+      if (!read.ok) {
+        err(t(lang, 'registry.auth.jwksFailed', { error: read.error }));
+        return Promise.resolve(1);
+      }
+      jwks = read.jwks;
+    }
+    for (const [flag, value] of [['--jwt-issuer', jwtIssuer], ['--jwt-audience', jwtAudience]]) {
+      if (value === undefined || value === null) continue;
+      if (!jwks) {
+        err(t(lang, 'registry.auth.jwtNeedsJwks', { flag }));
+        return Promise.resolve(1);
+      }
+      if (typeof value !== 'string' || !value.trim() || value.trim().length > 200 || /[\x00-\x1f\x7f]/.test(value)) {
+        err(t(lang, 'registry.auth.invalidJwtOption', { flag }));
+        return Promise.resolve(1);
+      }
+      if (flag === '--jwt-issuer') issuer = value.trim();
+      else audience = value.trim();
+    }
+  }
+  let parsedRate = 0;
+  if (rateLimit !== undefined && rateLimit !== null) {
+    const raw = typeof rateLimit === 'number' ? String(rateLimit) : (typeof rateLimit === 'string' ? rateLimit.trim() : '');
+    if (rateLimit === false || rateLimit === '' || !/^\d+$/.test(raw)) {
+      err(t(lang, 'registry.auth.invalidRateLimit', {
+        value: rateLimit === false ? '--rate-limit' : (rateLimit === '' ? '--rate-limit=' : String(rateLimit)),
+      }));
+      return Promise.resolve(1);
+    }
+    parsedRate = Number(raw);
+    if (!Number.isInteger(parsedRate) || parsedRate < 0 || parsedRate > 100000) {
+      err(t(lang, 'registry.auth.invalidRateLimit', { value: String(rateLimit) }));
+      return Promise.resolve(1);
+    }
+  }
+  const loopbackBind = bindRaw === 'localhost' || isLoopbackAddress(bindRaw);
   return new Promise((resolve) => {
     let settled = false;
     const finish = (code) => {
@@ -1050,7 +1506,16 @@ function cmdRegistryServe({
     };
     let server;
     try {
-      server = serverFactory({ resolved });
+      server = serverFactory({
+        resolved,
+        trustedProxy: !!trustedProxy,
+        trustedProxies: parsedProxies,
+        roles,
+        jwks,
+        jwtIssuer: issuer,
+        jwtAudience: audience,
+        rateLimit: parsedRate,
+      });
     } catch (e) {
       err(t(lang, 'registry.failed', { message: e && e.message ? e.message : String(e) }));
       finish(1);
@@ -1059,7 +1524,14 @@ function cmdRegistryServe({
     server.once('listening', () => {
       const addr = server.address();
       const actualPort = addr && typeof addr === 'object' ? addr.port : parsedPort;
-      log(t(lang, 'registry.listening', { url: `http://127.0.0.1:${actualPort}/` }));
+      const displayHost = bindRaw.includes(':') && !bindRaw.startsWith('[') ? `[${bindRaw}]` : bindRaw;
+      const mode = trustedProxy
+        ? 'trusted-proxy auth'
+        : (process.env.WISE_SKILL_HUB_REGISTRY_TOKEN ? 'token-gated writes' : 'read-only');
+      log(t(lang, 'registry.listening', { url: `http://${displayHost}:${actualPort}/`, mode }));
+      if (!loopbackBind && !trustedProxy) {
+        log(t(lang, 'registry.auth.bindWarning', { bind: bindRaw }));
+      }
       finish(0);
     });
     server.once('error', (e) => {
@@ -1067,7 +1539,7 @@ function cmdRegistryServe({
       finish(1);
     });
     try {
-      server.listen(parsedPort, '127.0.0.1');
+      server.listen(parsedPort, bindRaw);
     } catch (e) {
       err(t(lang, 'registry.failed', { message: e && e.message ? e.message : String(e) }));
       finish(1);

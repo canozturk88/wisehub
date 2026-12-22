@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "defaultRole": "reader",
+  "users": {
+    "admin@example.com": "admin"
+  },
+  "groups": {
+    "ai-platform-admins": "admin",
+    "ai-platform-reviewers": "reviewer",
+    "ai-platform-publishers": "publisher",
+    "employees": "reader"
+  }
+}

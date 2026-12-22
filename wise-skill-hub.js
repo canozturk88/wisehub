@@ -37,6 +37,7 @@ const registryGateMod = require('./src/registry-gate.js');
 const historyMod = require('./src/history.js');
 const signingMod = require('./src/signing.js');
 const statsMod = require('./src/stats.js');
+const registryAuthMod = require('./src/registry-auth.js');
 const versioningMod = require('./src/versioning.js');
 const envMod = require('./src/env.js');
 const projectMod = require('./src/project.js');
@@ -61,6 +62,7 @@ const PROTECTED = new Set(config.LEGACY_PROTECTED);
 const VALUE_FLAGS = new Set([
   'dir', 'harnesses', 'harness', 'lang', 'md', 'source', 'out', 'port', 'update', 'timeout',
   'min-score', 'model', 'type', 'note', 'by', 'reason', 'status', 'limit', 'key',
+  'bind', 'trusted-proxies', 'roles-file', 'jwks-file', 'jwt-issuer', 'jwt-audience', 'rate-limit',
 ]);
 
 /**
@@ -144,7 +146,7 @@ Usage:
   wise-skill-hub profile create <name> [dir] [--apply] [--json]  Capture a project profile (preview; --apply writes)
   wise-skill-hub eval [skill...] [--min-score <n>] [--model <name[,name...]>] [--scenarios] [--json]  Static skill quality evaluation (rubric; optional model review/scenarios/comparison)
   wise-skill-hub registry index [--json]  Print the machine-readable registry catalog (read-only)
-  wise-skill-hub registry serve [--port <port>]  Serve the catalog portal + registry API on localhost (default port 4180)
+  wise-skill-hub registry serve [--port <port>] [--bind <addr>] [--trusted-proxy] [--trusted-proxies <cidrs>] [--roles-file <file>] [--jwks-file <file>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]  Serve catalog portal + registry API (default 127.0.0.1:4180; optional SSO proxy/JWKS roles)
   wise-skill-hub registry audit [--limit <n>] [--json]  Print the local registry publish audit log
   wise-skill-hub registry gate [--min-score <n>] [--strict] [--json]  Run the hub CI gate (catalog, doctor, security, eval, deps, lock)
   wise-skill-hub registry submit <file> [--type setup|profile] [--note <text>] [--by <name>] [--apply] [--json]  Validate and queue a submission (preview by default; --apply writes)
@@ -214,7 +216,7 @@ Kullanım:
   wise-skill-hub profile create <ad> [dizin] [--apply] [--json]  Projeden profil yakalar (önizleme; --apply yazar)
   wise-skill-hub eval [skill...] [--min-score <n>] [--model <ad[,ad...]>] [--scenarios] [--json]  Statik skill kalite değerlendirmesi (rubrik; isteğe bağlı model incelemesi/senaryolar/karşılaştırma)
   wise-skill-hub registry index [--json]  Makine-okunur registry kataloğunu yazdırır (salt-okunur)
-  wise-skill-hub registry serve [--port <port>]  Katalog portalını + registry API'sini localhost'ta açar (varsayılan port 4180)
+  wise-skill-hub registry serve [--port <port>] [--bind <adres>] [--trusted-proxy] [--trusted-proxies <cidrler>] [--roles-file <dosya>] [--jwks-file <dosya>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]  Katalog portalı + registry API'sini açar (varsayılan 127.0.0.1:4180; isteğe bağlı SSO proxy/JWKS rolleri)
   wise-skill-hub registry audit [--limit <n>] [--json]  Yerel registry yayın denetim günlüğünü yazdırır
   wise-skill-hub registry gate [--min-score <n>] [--strict] [--json]  Hub CI kapısını çalıştırır (catalog, doctor, security, eval, deps, lock)
   wise-skill-hub registry submit <dosya> [--type setup|profile] [--note <metin>] [--by <ad>] [--apply] [--json]  Gönderimi doğrular ve kuyruğa alır (varsayılan önizleme; --apply yazar)
@@ -592,7 +594,18 @@ async function runCli(argv = []) {
         }
         if (sub === 'serve') {
           const rawPort = flags.port === undefined || flags.port === false ? 4180 : flags.port;
-          return await registryMod.cmdRegistryServe({ port: rawPort, resolved });
+          return await registryMod.cmdRegistryServe({
+            port: rawPort,
+            bind: flags.bind === undefined ? '127.0.0.1' : flags.bind,
+            resolved,
+            trustedProxy: !!flags['trusted-proxy'],
+            trustedProxies: flags['trusted-proxies'],
+            rolesFile: flags['roles-file'] === undefined ? null : flags['roles-file'],
+            jwksFile: flags['jwks-file'] === undefined ? null : flags['jwks-file'],
+            jwtIssuer: flags['jwt-issuer'] === undefined ? null : flags['jwt-issuer'],
+            jwtAudience: flags['jwt-audience'] === undefined ? null : flags['jwt-audience'],
+            rateLimit: flags['rate-limit'],
+          });
         }
         if (sub === 'audit') {
           return await registryMod.cmdRegistryAudit({
@@ -912,6 +925,25 @@ module.exports = {
   cmdRegistryIndex: registryMod.cmdRegistryIndex,
   cmdRegistryServe: registryMod.cmdRegistryServe,
   cmdRegistryAudit: registryMod.cmdRegistryAudit,
+  // Registry auth (trusted proxy / JWKS / roles)
+  ROLES: registryAuthMod.ROLES,
+  DEFAULT_ROLES: registryAuthMod.DEFAULT_ROLES,
+  DEFAULT_TRUSTED_PROXIES: registryAuthMod.DEFAULT_TRUSTED_PROXIES,
+  parseIp: registryAuthMod.parseIp,
+  parseCidr: registryAuthMod.parseCidr,
+  parseTrustedProxies: registryAuthMod.parseTrustedProxies,
+  ipInCidr: registryAuthMod.ipInCidr,
+  isTrustedProxyAddress: registryAuthMod.isTrustedProxyAddress,
+  isLoopbackAddress: registryAuthMod.isLoopbackAddress,
+  validateRolesConfig: registryAuthMod.validateRolesConfig,
+  loadRolesFile: registryAuthMod.loadRolesFile,
+  resolveRole: registryAuthMod.resolveRole,
+  roleCapabilities: registryAuthMod.roleCapabilities,
+  hasCapability: registryAuthMod.hasCapability,
+  validateJwks: registryAuthMod.validateJwks,
+  loadJwksFile: registryAuthMod.loadJwksFile,
+  verifyJwt: registryAuthMod.verifyJwt,
+  authenticateRequest: registryAuthMod.authenticateRequest,
   // Catalog metadata + trust badges + audit helpers
   CATALOG_META_VERSION: catalogMetaMod.CATALOG_META_VERSION,
   CATALOG_META_FILE: catalogMetaMod.CATALOG_META_FILE,
@@ -940,6 +972,9 @@ module.exports = {
   loadQueue: registryQueueMod.loadQueue,
   parseQueueLimit: registryQueueMod.parseQueueLimit,
   decideQueueSubmission: registryQueueMod.decideQueueSubmission,
+  submitQueuePayload: registryQueueMod.submitQueuePayload,
+  summarizeSubmission: registryQueueMod.summarizeSubmission,
+  isValidSubmissionId: registryQueueMod.isValidSubmissionId,
   cmdRegistrySubmit: registryQueueMod.cmdRegistrySubmit,
   cmdRegistryQueueList: registryQueueMod.cmdRegistryQueueList,
   cmdRegistryQueueShow: registryQueueMod.cmdRegistryQueueShow,
