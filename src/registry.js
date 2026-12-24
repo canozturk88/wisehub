@@ -309,7 +309,8 @@ function displaySource(value) {
     .replace(/\.git$/i, '');
 }
 
-function dashCard(section, item, catalogEntry) {
+function dashCard(section, item, catalogEntry, options = {}) {
+  const inGroup = !!(options && options.inGroup);
   const metadata = catalogEntry && catalogEntry.metadata ? catalogEntry.metadata : { status: DEFAULT_STATUS };
   const badges = catalogEntry && catalogEntry.badges ? catalogEntry.badges : {};
   const status = CATALOG_STATUSES.includes(metadata.status) ? metadata.status : DEFAULT_STATUS;
@@ -334,7 +335,7 @@ function dashCard(section, item, catalogEntry) {
   if (metadata.owner) chips.push(`<span class="chip owner">owner: ${escapeHtml(metadata.owner)}</span>`);
   if (metadata.team) chips.push(`<span class="chip team">team: ${escapeHtml(metadata.team)}</span>`);
   if (metadata.collection) chips.push(`<span class="chip collection">collection: ${escapeHtml(metadata.collection)}</span>`);
-  if (metadata.source) {
+  if (!inGroup && metadata.source) {
     const sourceLabel = displaySource(metadata.source);
     if (isHttpUrl(metadata.source)) {
       chips.push(`<a class="chip source" href="${escapeHtml(metadata.source)}" target="_blank" rel="noreferrer" title="Source: ${escapeHtml(metadata.source)}">${escapeHtml(sourceLabel)}</a>`);
@@ -621,7 +622,7 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
           }
           return `<span class="group-source" title="${escapeHtml(source)}">${escapeHtml(label)}</span>`;
         }).join('');
-        const cards = group.items.map((d) => dashCard(s, d.it, d.catalogEntry)).join('');
+        const cards = group.items.map((d) => dashCard(s, d.it, d.catalogEntry, { inGroup: true })).join('');
         const githubSource = Array.from(group.sources).find((src) => /github\.com[/:]/i.test(src)) || null;
         const groupUpdateHtml = githubSource
           ? `<button type="button" class="badge muted badge-btn update-group-btn" data-update-check data-update-source="${escapeHtml(githubSource)}" title="Check latest GitHub release/tag">Check updates</button><span class="group-update-status" data-update-status data-update-source="${escapeHtml(githubSource)}" aria-live="polite"></span>`

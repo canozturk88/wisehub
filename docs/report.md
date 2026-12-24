@@ -1,6 +1,6 @@
 # wisehub — Project Report
 
-**Version:** 1.17.4 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
+**Version:** 1.17.5 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
 
 ## Executive summary
 
@@ -268,7 +268,7 @@ wisehub/
 ## Distribution and usage
 
 - Distributed directly from GitHub; no npm publication required. Run `npx -y github:canozturk88/wisehub <command>`. The primary command is `wisehub`; `wsh` is a short alias and `wise-skill-hub` remains a legacy alias.
-- Version pinning: `github:canozturk88/wisehub#v1.17.4`.
+- Version pinning: `github:canozturk88/wisehub#v1.17.5`.
 - Project site: <https://canozturk88.github.io/wisehub/> (static source in `site/`, deployed by `.github/workflows/pages.yml`; bilingual EN/TR, no external assets).
 - License: MIT. Package metadata (`repository`, `homepage`, `bugs`, `files`, `keywords`) is configured for a future npm release if desired. See `CHANGELOG.md` for release history.
 
@@ -292,7 +292,8 @@ wisehub/
 - **Portal navigation (1.17.2):** `GET /` portal header includes a `← Dashboard` link when served by `registry serve`; generated static sites remain unchanged.
 - **Multiline skill descriptions (1.17.3):** `parseSkillDescription` handles YAML block scalars (`>`, `>-`, `|`, `|-`) so cards/search show the real description instead of `>-`.
 - **Dashboard badge guide (1.17.4):** open-by-default English `Info — what do the badges mean?` panel on `/dashboard` with sidebar `Info` link.
-- **Release:** `1.17.4` (see `CHANGELOG.md`).
+- **Grouped card cleanup (1.17.5):** source link chip is omitted from cards inside collection groups (group header carries it); flat cards keep it.
+- **Release:** `1.17.5` (see `CHANGELOG.md`).
 
 ## Known limitations
 

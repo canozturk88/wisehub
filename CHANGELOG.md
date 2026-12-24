@@ -2,6 +2,12 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.17.5] - 2026-12-24
+
+### Changed
+
+- **No duplicate source chips on grouped cards:** cards rendered inside collection groups no longer repeat the source link chip; the collection group header already shows collection name and source link. `data-source` remains for filtering; flat/ungrouped cards keep their source chip.
+
 ## [1.17.4] - 2026-12-24
 
 ### Added

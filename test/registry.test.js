@@ -446,6 +446,7 @@ test('registry catalog metadata + search API + dashboard filtre/rozet/escaping',
     assert.ok(dash.body.includes('collection: Platform Core'));
     assert.ok(dash.body.includes('>github.com/acme/ai-hub</a>'));
     assert.ok(!dash.body.includes('source: github.com/acme/ai-hub'));
+    assert.ok(!dash.body.includes('class="chip source"'), 'gruplu kartlarda kaynak chip\'i tekrarlanmaz');
     assert.ok(dash.body.includes('class="group-head"'));
     assert.ok(dash.body.includes('<h3>Platform Core</h3>'));
     assert.ok(dash.body.includes('href="https://github.com/acme/ai-hub"'));
