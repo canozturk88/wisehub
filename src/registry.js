@@ -432,7 +432,7 @@ function harnessCard(h, machineNow) {
 </article>`;
 }
 
-function healthBadges(health) {
+function healthBadges(health, hasGitHubSource = false) {
   if (!health || typeof health !== 'object') return '';
   const items = [];
   if (health.doctor) {
@@ -466,6 +466,9 @@ function healthBadges(health) {
     const lockState = !health.lock.present ? 'missing' : !health.lock.valid ? 'invalid' : health.lock.outdated ? 'outdated' : 'locked';
     const tone = lockState === 'locked' ? 'ok' : lockState === 'invalid' ? 'error' : lockState === 'missing' ? 'muted' : 'warn';
     items.push(`<button type="button" class="badge ${tone} badge-btn" data-health-topic="lock" title="View details">lock ${escapeHtml(lockState)}</button>`);
+  }
+  if (hasGitHubSource) {
+    items.push(`<button type="button" id="updates-check" class="badge muted badge-btn" data-update-check data-update-global title="Check collection release updates (network)">Collection updates: check</button>`);
   }
   return items.length ? `<div class="health-row" aria-label="Trust summary">${items.join('')}</div>` : '';
 }
@@ -548,19 +551,6 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
     metadataNotice = `<div class="notice" role="status">${metadata.orphans.length} catalog.json entr${metadata.orphans.length === 1 ? 'y does' : 'ies do'} not match a hub item and ${metadata.orphans.length === 1 ? 'was' : 'were'} ignored.</div>`;
   }
 
-  const updatesHtml = hasGitHubSource
-    ? `<section class="updates-panel" id="updates" aria-label="Collection updates">
-        <div class="updates-head">
-          <div>
-            <h2>Collection updates</h2>
-            <p class="updates-sub">Check the latest GitHub release or tag for catalog collection sources against local versions. Network is used only when you click.</p>
-          </div>
-          <button type="button" id="updates-check" class="updates-btn">Check updates</button>
-        </div>
-        <div id="updates-result" class="updates-result" aria-live="polite"></div>
-      </section>`
-    : '';
-
   const filtersHtml = `<section class="filters" aria-label="Catalog filters">
     <div class="filter-field"><label for="filter-type">Type</label><select id="filter-type" class="select">${typeOptions}</select></div>
     <div class="filter-field"><label for="filter-status">Status</label><select id="filter-status" class="select">${statusOptions}</select></div>
@@ -632,10 +622,14 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
           return `<span class="group-source" title="${escapeHtml(source)}">${escapeHtml(label)}</span>`;
         }).join('');
         const cards = group.items.map((d) => dashCard(s, d.it, d.catalogEntry)).join('');
+        const githubSource = Array.from(group.sources).find((src) => /github\.com[/:]/i.test(src)) || null;
+        const groupUpdateHtml = githubSource
+          ? `<button type="button" class="badge muted badge-btn update-group-btn" data-update-check data-update-source="${escapeHtml(githubSource)}" title="Check latest GitHub release/tag">Check updates</button><span class="group-update-status" data-update-status data-update-source="${escapeHtml(githubSource)}" aria-live="polite"></span>`
+          : '';
         return `<div class="group" data-group="${escapeHtml(group.label)}">
           <div class="group-head">
             <div class="group-title"><h3>${escapeHtml(group.label)}</h3>${sourcesHtml}</div>
-            <span class="count">${group.items.length} item${group.items.length === 1 ? '' : 's'}</span>
+            <div class="group-actions">${groupUpdateHtml}<span class="count">${group.items.length} item${group.items.length === 1 ? '' : 's'}</span></div>
           </div>
           <div class="grid">${cards}</div>
         </div>`;
@@ -704,22 +698,10 @@ a{color:inherit;text-decoration:none}
 .stat-foot{font-size:12.5px;color:var(--muted)}
 .hub-note{margin:10px 0 14px;font-size:12.5px;color:var(--muted)}
 .health-row{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}
-.updates-panel{margin:0 0 16px;padding:14px 16px;border-radius:14px;border:1px solid var(--border);background:var(--surface);box-shadow:0 1px 2px rgba(15,23,42,.03)}
-.updates-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
-.updates-head h2{margin:0;font-size:14px;letter-spacing:-.01em}
-.updates-sub{margin:3px 0 0;color:var(--muted);font-size:12px}
-.updates-btn{cursor:pointer;padding:8px 13px;border-radius:9px;border:1px solid var(--border);background:var(--muted-bg);color:var(--text);font:inherit;font-size:12.5px;font-weight:650}
-.updates-btn:hover{border-color:var(--accent)}
-.updates-btn:disabled{opacity:.6;cursor:default}
-.updates-result{margin-top:10px;display:grid;gap:8px}
-.updates-result:empty{display:none}
-.update-item{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);font-size:12.5px}
-.update-main{min-width:0;display:flex;flex-direction:column;gap:2px}
-.update-name{font-weight:650}
-.update-detail{color:var(--muted);overflow-wrap:anywhere}
-.update-side{display:flex;flex-direction:column;gap:4px;align-items:flex-end}
-.update-link{color:var(--accent);text-decoration:underline;text-underline-offset:2px;font-size:12px}
-.update-empty{margin:0;color:var(--muted);font-size:12.5px}
+.group-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.group-update-status:empty{display:none}
+.group-update-status{overflow-wrap:anywhere}
+.update-group-btn:disabled,.badge-btn:disabled{opacity:.6;cursor:default}
 .notice{margin:0 0 14px;padding:10px 13px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:12.5px}
 .notice.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border)}
 .filters{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px;margin:16px 0 8px;padding:12px 14px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 1px 2px rgba(15,23,42,.03)}
@@ -768,6 +750,8 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
 .badge.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border)}
 .badge.error{color:var(--err);background:var(--err-bg);border-color:var(--err-border)}
 .badge.muted{color:var(--muted)}
+a.badge-link{text-decoration:none;border-style:dashed}
+a.badge-link:hover{border-color:var(--accent);color:var(--accent)}
 .badge.status-approved{color:var(--ok);background:var(--ok-bg);border-color:var(--ok-border)}
 .badge.status-draft{color:var(--muted)}
 .badge.status-deprecated{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border)}
@@ -950,8 +934,7 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
 
       <section class="stats" aria-label="Hub catalog counts">${statCards}</section>
       <p class="hub-note">Hub catalog counts reflect definitions stored in this hub. Harness-configured MCP servers on this computer appear under <a href="#sec-machine" style="text-decoration:underline">This machine</a>.</p>
-      ${healthBadges(catalog.health)}
-      ${updatesHtml}
+      ${healthBadges(catalog.health, hasGitHubSource)}
       ${metadataNotice}
       ${filtersHtml}
 
@@ -1111,78 +1094,92 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
     if (text !== undefined && text !== null) node.textContent = String(text);
     return node;
   }
-  var updatesBtn = document.getElementById('updates-check');
-  var updatesResult = document.getElementById('updates-result');
-  function renderUpdates(data) {
-    if (!updatesResult) return;
-    updatesResult.textContent = '';
-    var sources = data && Array.isArray(data.sources) ? data.sources : [];
-    var summary = data && data.summary && typeof data.summary === 'object' ? data.summary : {};
-    if (!sources.length) {
-      updatesResult.appendChild(el('p', 'update-empty', 'No GitHub catalog sources were found.'));
-      return;
+  var updateButtons = Array.prototype.slice.call(document.querySelectorAll('[data-update-check]'));
+  var updateStatusEls = Array.prototype.slice.call(document.querySelectorAll('[data-update-status]'));
+  var globalUpdateBtn = document.getElementById('updates-check');
+  function updateTone(status) {
+    if (status === 'outdated') return 'warn';
+    if (status === 'error') return 'error';
+    if (status === 'current') return 'ok';
+    return 'muted';
+  }
+  function updateBadgeText(src) {
+    var status = String(src.status || 'unknown');
+    if (status === 'outdated') {
+      return 'update available: ' + (src.localVersion || '?') + ' -> ' + (src.latestTag || src.latestVersion || '?');
     }
-    var summaryText = (Number(summary.sourcesChecked) || 0) + ' source(s) checked - '
-      + (Number(summary.sourcesOutdated) || 0) + ' update(s) available';
-    if (Number(summary.sourceErrors) > 0) summaryText += ' - ' + Number(summary.sourceErrors) + ' error(s)';
-    updatesResult.appendChild(el('p', 'update-empty', summaryText));
+    if (status === 'current') return 'up to date: ' + (src.latestTag || src.latestVersion || '?');
+    if (status === 'unknown') return 'latest ' + (src.latestTag || src.latestVersion || '?') + ' - local version unknown';
+    if (status === 'no-release') return 'no releases or tags';
+    if (status === 'error') return 'check failed: ' + (src.error || 'error');
+    return status;
+  }
+  function updateTitleText(src) {
+    var bits = [];
+    if (src.releaseName) bits.push(String(src.releaseName));
+    if (src.publishedAt) bits.push(String(src.publishedAt).slice(0, 10));
+    if (src.source) bits.push(String(src.source));
+    return bits.join(' - ');
+  }
+  function applyUpdateResults(data) {
+    var sources = data && Array.isArray(data.sources) ? data.sources : [];
+    var bySource = {};
     sources.forEach(function (src) {
-      if (!src || typeof src !== 'object') return;
-      var item = el('div', 'update-item');
-      var main = el('div', 'update-main');
-      main.appendChild(el('div', 'update-name', src.name || src.repo || 'source'));
+      if (src && typeof src.source === 'string') bySource[src.source] = src;
+    });
+    updateStatusEls.forEach(function (node) {
+      var source = node.getAttribute('data-update-source') || '';
+      var src = bySource[source];
+      if (!src) return;
       var status = String(src.status || 'unknown');
-      var detail = '';
-      if (status === 'outdated') {
-        detail = 'update available - local ' + (src.localVersion || '?') + ' -> ' + (src.latestTag || src.latestVersion || '?');
-        if (src.publishedAt) detail += ' (' + String(src.publishedAt).slice(0, 10) + ')';
-        if (src.releaseName) detail += ' - ' + String(src.releaseName);
-      } else if (status === 'current') {
-        detail = 'up to date - local ' + (src.localVersion || '?') + ' - latest ' + (src.latestTag || src.latestVersion || '?');
-      } else if (status === 'unknown') {
-        detail = 'latest ' + (src.latestTag || src.latestVersion || '?') + ' - local version not detected';
-      } else if (status === 'no-release') {
-        detail = 'no releases or tags found';
-      } else if (status === 'error') {
-        detail = 'could not check: ' + (src.error || 'error');
-      } else {
-        detail = status;
-      }
-      main.appendChild(el('div', 'update-detail', detail));
-      item.appendChild(main);
-      var side = el('div', 'update-side');
-      var tone = status === 'outdated' ? 'warn' : status === 'error' ? 'error' : status === 'current' ? 'ok' : 'muted';
-      var label = status === 'outdated' ? 'update available' : status === 'current' ? 'up to date' : status;
-      side.appendChild(el('span', 'badge ' + tone, label));
-      if (typeof src.source === 'string' && /^https:\\/\\/github\\.com\\//i.test(src.source)) {
-        var link = el('a', 'update-link', 'GitHub');
-        link.href = src.source;
-        link.target = '_blank';
-        link.rel = 'noreferrer';
-        side.appendChild(link);
-      }
-      item.appendChild(side);
-      updatesResult.appendChild(item);
+      node.className = 'badge group-update-status ' + updateTone(status);
+      node.textContent = updateBadgeText(src);
+      node.title = updateTitleText(src);
     });
+    updateButtons.forEach(function (btn) {
+      if (!btn.hasAttribute('data-update-global')) btn.textContent = 'Recheck';
+    });
+    if (globalUpdateBtn) {
+      var summary = data && data.summary && typeof data.summary === 'object' ? data.summary : {};
+      var outdated = Number(summary.sourcesOutdated) || 0;
+      var errors = Number(summary.sourceErrors) || 0;
+      var checked = Number(summary.sourcesChecked) || 0;
+      var tone = outdated > 0 ? 'warn' : errors > 0 ? 'error' : checked > 0 ? 'ok' : 'muted';
+      globalUpdateBtn.className = 'badge ' + tone + ' badge-btn';
+      globalUpdateBtn.textContent = outdated > 0
+        ? 'Collection updates: ' + outdated + ' available'
+        : errors > 0
+          ? 'Collection updates: ' + errors + ' error' + (errors === 1 ? '' : 's')
+          : checked > 0 ? 'Collection updates: ok' : 'Collection updates: none';
+      globalUpdateBtn.title = checked + ' source(s) checked';
+    }
   }
-  if (updatesBtn && updatesResult) {
-    updatesBtn.addEventListener('click', function () {
-      updatesBtn.disabled = true;
-      updatesResult.textContent = '';
-      updatesResult.appendChild(el('p', 'update-empty', 'Checking GitHub releases...'));
-      fetch('/api/v1/updates', { cache: 'no-store' }).then(function (res) {
-        if (!res.ok) throw new Error('http-' + res.status);
-        return res.json();
-      }).then(function (data) {
-        renderUpdates(data);
-        updatesBtn.disabled = false;
-      }).catch(function () {
-        updatesResult.textContent = '';
-        updatesResult.appendChild(el('p', 'update-empty', 'Could not check collection updates.'));
-        updatesBtn.disabled = false;
+  function checkCollectionUpdates() {
+    if (!updateButtons.length && !updateStatusEls.length) return;
+    updateButtons.forEach(function (btn) { btn.disabled = true; });
+    if (globalUpdateBtn) globalUpdateBtn.textContent = 'Collection updates: checking...';
+    fetch('/api/v1/updates', { cache: 'no-store' }).then(function (res) {
+      if (!res.ok) throw new Error('http-' + res.status);
+      return res.json();
+    }).then(function (data) {
+      applyUpdateResults(data);
+      updateButtons.forEach(function (btn) { btn.disabled = false; });
+    }).catch(function () {
+      updateStatusEls.forEach(function (node) {
+        node.className = 'badge group-update-status error';
+        node.textContent = 'check failed';
       });
+      if (globalUpdateBtn) {
+        globalUpdateBtn.className = 'badge error badge-btn';
+        globalUpdateBtn.textContent = 'Collection updates: failed';
+      }
+      updateButtons.forEach(function (btn) { btn.disabled = false; });
     });
   }
+  updateButtons.forEach(function (btn) {
+    btn.addEventListener('click', function () { checkCollectionUpdates(); });
+  });
+  window.setTimeout(function () { checkCollectionUpdates(); }, 50);
   function appendHelp(parent, topic) {
     var help = DETAIL_HELP[topic];
     if (!help) return;

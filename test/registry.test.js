@@ -584,7 +584,7 @@ test('registry publish API güvenlik kapısı: riskli setup 422 security-blocked
   }
 });
 
-test('registry updates: GET /api/v1/updates GitHub release karşılaştırması + dashboard paneli', async () => {
+test('registry updates: GET /api/v1/updates GitHub release karşılaştırması + dashboard grup rozeti', async () => {
   const { resolved, hub } = mkHub({
     'catalog.json': {
       version: 1,
@@ -613,7 +613,10 @@ test('registry updates: GET /api/v1/updates GitHub release karşılaştırması 
     const dash = await request(port, 'GET', '/dashboard');
     assert.equal(dash.status, 200);
     assert.ok(dash.body.includes('id="updates-check"'));
-    assert.ok(dash.body.includes('id="updates-result"'));
+    assert.ok(dash.body.includes('Collection updates: check'));
+    assert.ok(dash.body.includes('data-update-check'));
+    assert.ok(dash.body.includes('data-update-status'));
+    assert.ok(dash.body.includes('data-update-source="https://github.com/bmad-code-org/BMAD-METHOD"'));
     assert.ok(dash.body.includes('href="/api/v1/updates"'));
     assert.equal(called, 0, 'dashboard HTML tek başına ağa çıkmaz');
 

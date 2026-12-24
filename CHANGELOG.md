@@ -2,6 +2,12 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.17.1] - 2026-12-24
+
+### Changed
+
+- **Visible collection update status:** `/dashboard` no longer hides updates in a separate panel above the catalog. When the page loads, its browser JS calls `GET /api/v1/updates` and fills a `Collection updates` health badge (`Collection updates: 1 available`) plus a `Check updates` / `Recheck` button and status badge on each collection group header (e.g. `BMAD Method` → `update available: 7.2.1 -> v7.3.0`; `GEO SEO` → `no releases or tags`). The dashboard HTML is still served offline and values are inserted with `textContent`; the existing CLI `wisehub check` output is unchanged. Docs updated; tests total 338.
+
 ## [1.17.0] - 2026-12-24
 
 ### Added
