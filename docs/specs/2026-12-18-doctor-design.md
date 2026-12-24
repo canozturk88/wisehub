@@ -25,7 +25,7 @@ Kullanıcıya "hub'ımda bozuk/eksik/çelişkili ne var?" sorusunun yanıtını 
 2. **Issue modeli (ortak, sonraki Scanner/MCP Doctor için de kullanılacak):**
    `{ severity: 'error'|'warn'|'info', code: string, scope: 'skill'|'agent'|'mcp'|'setup'|'hub'|'harness', name: string|null, message: string }`
    Kodlar stabil İngilizce; `message` etkin dile (`lang`) göre `messages.js` üzerinden yerelleştirilir. Sıralama: severity (error→warn→info), sonra scope, name, code.
-3. **Skor/grad:** `score = max(0, 100 - 10*errors - 3*warnings - 1*infos)`; grad `A≥90, B≥80, C≥70, D≥60, aksi F`. Deterministik; subjektif değil.
+3. **Skor/grad:** `score = max(0, 100 - 10*errors - 3*warnings - min(infos, 5))`; grad `A≥90, B≥80, C≥70, D≥60, aksi F`. Deterministik; subjektif değil. Bilgi bulguları en fazla 5 puan düşürür (v1.16.0).
 4. **Exit kodları:** `errors > 0` → 1; `--strict` ve `warnings > 0` → 1; aksi halde 0. `info` asla başarısız etmez. `--json` modunda stdout yalnız JSON içerir.
 5. **Statik / salt-okunur / offline:** hiçbir dosya yazılmaz; `.env*` okunmaz; ağ yok; symlink'li hub öğeleri `lstat` ile symlink olarak atlanır (doctor onları denetlemez; sync/install zaten korur).
 6. **`harnesses --json`:** mevcut `harnesses` metin çıktısı değişmez; `--json` ile `resolveHarnesses` sonuç dizisi JSON basılır (id, label, enabled, detected, custom, skillsDir, agentsDir, mcp).
@@ -40,7 +40,7 @@ Kullanıcıya "hub'ımda bozuk/eksik/çelişkili ne var?" sorusunun yanıtını 
 | `skill.missing-name` | error | skill | `name` boş/eksik |
 | `skill.missing-description` | error | skill | `description` boş/eksik (blok skalar dahil) |
 | `skill.name-mismatch` | warn | skill | Frontmatter `name` klasör adıyla farklı |
-| `skill.broken-reference` | warn | skill | `SKILL.md` içindeki relative markdown link/görsel hedefi ya da `./`, `references/`, `scripts/`, `assets/`, `templates/` gibi relative kod-yolu token'ı skill dizininde yok |
+| `skill.broken-reference` | warn | skill | `SKILL.md` içindeki relative markdown link/görsel hedefi ya da `./`, `references/`, `scripts/`, `assets/`, `templates/` gibi relative kod-yolu token'ı skill dizininde yok; çitli kod blokları, `URL`/`PATH` gibi yer tutucu hedefler, tablo satırı kod aralıkları, `e.g.`/`for example`/`example`/`örnek` içeren örnek satırları ve `...`/`/` ile biten token'lar yok sayılır (v1.16.0 false-positive filtresi) |
 | `skill.duplicate` | warn | skill | İki skill klasörü birebir aynı içerik (`dirHash` eşit); her ikisi için birer issue |
 | `skill.unused-file` | info | skill | Skill dizinindeki `SKILL.md` dışı bir dosyanın relative yolu `SKILL.md` metninde hiç geçmiyor |
 | `skill.empty-body` | warn | skill | Frontmatter sonrası gövde boş |

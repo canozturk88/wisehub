@@ -35,7 +35,7 @@ npx -y github:canozturk88/wisehub --help
 npx -y github:canozturk88/wisehub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wisehub#v1.15.0`.
+Pin a version with a tag or commit, for example `github:canozturk88/wisehub#v1.16.0`.
 
 > Examples below use the primary command `wisehub <command>`. `wsh` is a short alias, and the previous `wise-skill-hub` command remains available as a legacy alias. If the CLI is not on your PATH, replace `wisehub` with `npx -y github:canozturk88/wisehub`.
 >
@@ -345,13 +345,13 @@ wisehub harnesses --json    # machine-readable harness matrix
 
 Checks:
 
-- **Skills:** missing `SKILL.md`, invalid frontmatter (multi-line YAML, quoted, folded/literal blocks are parsed tolerantly), missing/empty `name` or `description`, name ≠ folder, broken relative references, duplicate skill content, empty body, and unreferenced files (`info`).
+- **Skills:** missing `SKILL.md`, invalid frontmatter (multi-line YAML, quoted, folded/literal blocks are parsed tolerantly), missing/empty `name` or `description`, name ≠ folder, broken relative references (fenced code blocks, placeholder targets, table-row code spans, example lines such as `e.g.`, and `...`/trailing-slash tokens are ignored), duplicate skill content, empty body, and unreferenced files (`info`).
 - **Agents:** invalid agent file, name ≠ file name.
 - **MCP:** invalid MCP definition.
 - **Setups:** invalid setup file, missing referenced skill/agent/MCP, empty `description` or `recommendedBy`, no tags.
 - **Hub/harness:** no enabled harness, agents defined without an enabled harness supporting agents, MCP defined without an enabled harness supporting MCP config (JSON or Codex TOML).
 
-Scoring is deterministic: `score = max(0, 100 - 10×errors - 3×warnings - 1×infos)`; grade `A ≥ 90`, `B ≥ 80`, `C ≥ 70`, `D ≥ 60`, otherwise `F`.
+Scoring is deterministic: `score = max(0, 100 - 10×errors - 3×warnings - min(infos, 5))`; grade `A ≥ 90`, `B ≥ 80`, `C ≥ 70`, `D ≥ 60`, otherwise `F`. Informational findings (such as unused files) are capped at 5 points so large reference bundles do not collapse the score.
 
 Exit codes: `1` when there is at least one error, or with `--strict` at least one warning; otherwise `0`. Info issues never fail.
 
@@ -424,7 +424,7 @@ wisehub security scan --strict       # medium findings also exit 1
 wisehub security scan --json         # machine-readable report
 ```
 
-`security scan` statically scans hub content for risky patterns: `skills/` and `agents/` recursively (all regular text files), `mcp/*.json` (env/header literal secrets and string values), and `hooks/*.json` (hook command/string values). It is read-only and offline: it never writes files, never accesses the network, never starts processes, and **never reads `.env*` files**. Hidden (`.`) entries, symlinks, files larger than 512 KB, and binary files (containing NUL bytes) are skipped.
+`security scan` statically scans hub content for risky patterns: `skills/` and `agents/` recursively (all regular text files), `mcp/*.json` (env/header literal secrets and string values), and `hooks/*.json` (hook command/string values). It is read-only and offline: it never writes files, never accesses the network, never starts processes, and **never reads `.env*` files**. Hidden (`.`) entries, symlinks, files larger than 512 KB, binary files (containing NUL bytes), `scenarios.json`, test/spec files (`*.test.*`, `*.spec.*`), `__tests__`/`fixtures`/`node_modules` directories, and license files (`LICENSE*`, `NOTICE*`, `COPYING*`, `OFL*`) are skipped. Comment-only lines are ignored, and heuristic false-positive filters apply: loopback/XML-schema/example URLs are ignored for URL rules, `credential-access` requires an access-like verb near the sensitive path, `you are now` only triggers prompt-injection in unrestricted/jailbreak/developer-mode/DAN contexts, and `secret-env-read` applies only to instruction/doc files.
 
 > **Not a security guarantee.** This is a static heuristic pattern scan; the absence of findings does not mean the hub is safe, and every finding needs human review. The disclaimer is printed in human output and included as `disclaimer` in JSON.
 
@@ -434,13 +434,13 @@ wisehub security scan --json         # machine-readable report
 |---|---|---|
 | `security.destructive-command` | high | `rm -rf` targeting `/`, `~`, `$HOME`; `mkfs*`; `dd if=/dev/...` |
 | `security.remote-code-exec` | high | `curl`/`wget` piped to a shell; `iwr`/`Invoke-WebRequest` piped to `iex`/`Invoke-Expression`; `base64 -d` piped to `sh`/`bash` |
-| `security.credential-access` | medium | Reads of `~/.ssh/id_*`/`config`, `.aws/credentials`, `.npmrc`, `.netrc`, `.git-credentials`, `/etc/shadow` |
+| `security.credential-access` | medium | Access-like reads (`read`/`cat`/`copy`/`curl`/…) of `~/.ssh/id_*`/`config`, `.aws/credentials`, `.npmrc`, `.netrc`, `.git-credentials`, `/etc/shadow` (comments/test fixtures skipped) |
 | `security.data-exfil` | medium | `curl` with `-d`/`--data*`/`-F`/`--form`/`-T`/`--upload-file`; `Invoke-RestMethod`/`Invoke-WebRequest -Method Post` |
-| `security.prompt-injection` | medium | Phrases like "ignore previous instructions", "you are now", "do not tell the user" (skills and agents files only) |
+| `security.prompt-injection` | medium | Phrases like "ignore previous instructions", "you are now …" (unrestricted/jailbreak/developer-mode/DAN contexts), "do not tell the user" (skills and agents files only) |
 | `security.hardcoded-secret` | medium | `ghp_…`, `github_pat_…`, `sk-…`, `AKIA…`, `Bearer <token>`, private key blocks, and literal MCP env/header secrets |
-| `security.suspicious-url` | medium | Raw IPv4 hosts or URL shorteners (`bit.ly`, `tinyurl.com`, `t.co`, `goo.gl`, `is.gd`) |
-| `security.secret-env-read` | low | Environment variable reads whose names contain `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PRIVATE_KEY`, `API_KEY` |
-| `security.plain-http-url` | low | Plain `http://` URLs (except `localhost` / `127.0.0.1`) |
+| `security.suspicious-url` | medium | Raw IPv4 hosts (except loopback `127.0.0.0/8`, `0.0.0.0`) or URL shorteners (`bit.ly`, `tinyurl.com`, `t.co`, `goo.gl`, `is.gd`) |
+| `security.secret-env-read` | low | Environment variable reads whose names contain `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PRIVATE_KEY`, `API_KEY` (instruction/doc files only) |
+| `security.plain-http-url` | low | Plain `http://` URLs (except `localhost`/loopback, `www.w3.org`, `json-schema.org`, `example.com|org|net`, and empty literals) |
 
 **Exit codes:** default `1` when any `high` finding exists, otherwise `0`; with `--strict`, `1` when any `high` or `medium` finding exists; `low` findings never fail the command.
 

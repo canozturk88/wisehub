@@ -236,10 +236,23 @@ function parseMarkdownDestination(raw) {
   return ws === -1 ? inside : inside.slice(0, ws);
 }
 
+function stripFencedCodeBlocks(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  let inFence = false;
+  return lines.map((line) => {
+    if (/^\s*(```|~~~)/.test(line)) {
+      inFence = !inFence;
+      return '';
+    }
+    return inFence ? '' : line;
+  }).join('\n');
+}
+
 // SKILL.md gövdesindeki kırık relative link/görsel ve kod-yolu referanslarını döndürür.
 function collectBrokenReferences(skillDir, body) {
   const broken = [];
   const seen = new Set();
+  const source = stripFencedCodeBlocks(body);
   const consider = (rawTarget) => {
     let target = String(rawTarget || '').trim();
     if (target.length >= 2 && target.startsWith('<') && target.endsWith('>')) {
@@ -253,6 +266,7 @@ function collectBrokenReferences(skillDir, body) {
     if (fsTarget === '') return;
     if (fsTarget.startsWith('/') || /^[A-Za-z]:\//.test(fsTarget)) return;
     if (SKIP_TARGET_CHARS.test(fsTarget)) return;
+    if (/^(?:URL|PATH|FILE|LINK|HREF|PLACEHOLDER)$/i.test(fsTarget)) return;
     if (seen.has(fsTarget)) return;
     seen.add(fsTarget);
     const resolved = path.resolve(skillDir, fsTarget);
@@ -263,13 +277,20 @@ function collectBrokenReferences(skillDir, body) {
 
   const mdRe = /!?\[[^\]]*\]\(([^)]+)\)/g;
   let match;
-  while ((match = mdRe.exec(body)) !== null) {
+  while ((match = mdRe.exec(source)) !== null) {
     consider(parseMarkdownDestination(match[1]));
   }
   const codeRe = /`([^`\n]+)`/g;
-  while ((match = codeRe.exec(body)) !== null) {
+  while ((match = codeRe.exec(source)) !== null) {
     const token = match[1].trim();
-    if (CODE_PREFIXES.some((prefix) => token.startsWith(prefix))) consider(token);
+    if (token.includes('...') || /[\\/]$/.test(token)) continue;
+    if (!CODE_PREFIXES.some((prefix) => token.startsWith(prefix))) continue;
+    const lineStart = source.lastIndexOf('\n', match.index - 1) + 1;
+    const lineEnd = source.indexOf('\n', match.index);
+    const line = source.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
+    if (/^\s*\|/.test(line)) continue;
+    if (/(?:e\.g\.|for example|such as|\bexample\b|örnek|örneğin)/i.test(line)) continue;
+    consider(token);
   }
   return broken;
 }
@@ -510,7 +531,7 @@ function runDoctor({ resolved = resolveConfig() } = {}) {
     mcp: mcpFiles.length,
     setups: setupFiles.length,
   };
-  const score = Math.max(0, 100 - 10 * errors - 3 * warnings - infos);
+  const score = Math.max(0, 100 - 10 * errors - 3 * warnings - Math.min(infos, 5));
   return { score, grade: gradeFor(score), summary, issues };
 }
 

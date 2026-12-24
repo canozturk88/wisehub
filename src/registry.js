@@ -439,9 +439,18 @@ function healthBadges(health) {
     items.push(`<button type="button" class="badge ${tone} badge-btn" data-health-topic="doctor" title="View details">doctor ${escapeHtml(health.doctor.grade)} (${Number(health.doctor.score) || 0})</button>`);
   }
   if (health.security) {
-    const tone = health.security.high > 0 ? 'error' : (health.security.medium > 0 || health.security.low > 0) ? 'warn' : 'ok';
-    const total = (Number(health.security.high) || 0) + (Number(health.security.medium) || 0) + (Number(health.security.low) || 0);
-    items.push(`<button type="button" class="badge ${tone} badge-btn" data-health-topic="security" title="View details">security ${total} finding${total === 1 ? '' : 's'}</button>`);
+    const high = Number(health.security.high) || 0;
+    const medium = Number(health.security.medium) || 0;
+    const low = Number(health.security.low) || 0;
+    const tone = high > 0 ? 'error' : medium > 0 ? 'warn' : low > 0 ? 'muted' : 'ok';
+    const bits = [];
+    if (high) bits.push(`${high} high`);
+    if (medium) bits.push(`${medium} medium`);
+    if (low) bits.push(`${low} low`);
+    const label = bits.length
+      ? `security: ${bits.join(', ')}${(!high && !medium && low) ? ' (advisory)' : ''}`
+      : 'security: ok';
+    items.push(`<button type="button" class="badge ${tone} badge-btn" data-health-topic="security" title="View details">${escapeHtml(label)}</button>`);
   }
   if (health.eval) {
     const avg = Number(health.eval.average) || 0;

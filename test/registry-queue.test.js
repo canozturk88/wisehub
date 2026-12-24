@@ -119,7 +119,7 @@ test('submission validation + güvenlik taraması: tip çıkarımı, secret/dest
   assert.ok(destructive.high >= 1);
   assert.ok(destructive.findings.some((f) => f.code === 'security.remote-code-exec'));
 
-  const low = scanSubmission(setupPayload('link', { description: 'See http://example.com/docs for details' }));
+  const low = scanSubmission(setupPayload('link', { description: 'See http://acme.internal/docs for details' }));
   assert.equal(low.ok, true, 'low bulgular onayı engellemez');
   assert.ok(low.low >= 1);
   assert.ok(low.findings.some((f) => f.code === 'security.plain-http-url'));

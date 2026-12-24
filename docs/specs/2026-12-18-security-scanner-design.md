@@ -20,7 +20,7 @@ Hub içeriğindeki (skill'ler + script/dosyalar, agent prompt'ları, MCP tanıml
 
 ## Tasarım kararları
 
-1. **Taranan dosyalar:** `hubRoot` altında `skills/` ve `agents/` recursive + `mcp/` içindeki `*.json`. Gizli (`.` ile başlayan) dosya/dizinler, symlink'ler, 512 KB üstü dosyalar ve binary dosyalar (içinde NUL baytı) atlanır; `filesScanned` okunan metin dosyası sayısıdır. `.env*` hiçbir koşulda okunmaz.
+1. **Taranan dosyalar:** `hubRoot` altında `skills/` ve `agents/` recursive + `mcp/` içindeki `*.json`. Gizli (`.` ile başlayan) dosya/dizinler, symlink'ler, 512 KB üstü dosyalar, binary dosyalar (içinde NUL baytı), `scenarios.json`, test/spec dosyaları (`*.test.*`, `*.spec.*`), `__tests__`/`fixtures`/`node_modules` dizinleri ve lisans dosyaları (`LICENSE*`, `NOTICE*`, `COPYING*`, `OFL*`) atlanır; `filesScanned` okunan metin dosyası sayısıdır. `.env*` hiçbir koşulda okunmaz. Yorum yalnız satırlar (`//`, `/*`, `*`, `<!--`, `#`, `;`) atlanır.
 2. **Bulgu modeli:** `{ severity: 'high'|'medium'|'low', code, file, line, message }` — `file` hubRoot'a göre POSIX relative yol; `line` 1 tabanlı; `message` etkin dile göre (`resolved.config.lang`) `messages.js`'ten gelir ve **hiçbir eşleşen metni/secret değerini içermez**. Sıralama: severity (high→medium→low), `file`, `line`, `code`. Aynı `(file, line, code)` tekilleştirilir.
 3. **Kodlar ve önemler:**
 
@@ -32,9 +32,11 @@ Hub içeriğindeki (skill'ler + script/dosyalar, agent prompt'ları, MCP tanıml
 | `security.data-exfil` | medium | `curl` … `-d`/`--data*`/`-F`/`--form`/`-T`/`--upload-file`; `Invoke-RestMethod`/`Invoke-WebRequest` … `-Method Post` |
 | `security.prompt-injection` | medium | `ignore/disregard/forget (all) previous/prior/above instructions/prompts`; `you are now`; `new system prompt`; `override (the) system prompt`; `do not/don't tell/inform/show the user`; `önceki talimatları yoksay/unut` (yalnız `skills/` + `agents/` dosyalarında) |
 | `security.hardcoded-secret` | medium | Metin: `ghp_…` / `github_pat_…` / `sk-…` (≥20) / `AKIA…` (16) / `-----BEGIN … PRIVATE KEY-----` / `Bearer <token ≥20>` (placeholder `${...}` hariç). Yapısal (MCP): env/header anahtarı `TOKEN/SECRET/PASSWORD/PASSWD/API_KEY/PRIVATE_KEY/AUTH` içeriyor ve değer `${...}` içermiyorsa; ya da değer token desenine uyuyorsa. Mesajda değer asla yazılmaz. |
-| `security.suspicious-url` | medium | Ham IPv4 host'lu `http(s)://…` veya kısa link servisleri (`bit.ly`, `tinyurl.com`, `t.co`, `goo.gl`, `is.gd`) |
-| `security.secret-env-read` | low | `$VAR`/`${VAR}`/`process.env.VAR` — adı `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PRIVATE_KEY`, `API_KEY` içeren ortam değişkeni okuma |
-| `security.plain-http-url` | low | `http://` (localhost/127.0.0.1 hariç) |
+| `security.suspicious-url` | medium | Ham IPv4 host'lu `http(s)://…` (loopback `127.0.0.0/8`, `0.0.0.0` hariç) veya kısa link servisleri (`bit.ly`, `tinyurl.com`, `t.co`, `goo.gl`, `is.gd`) |
+| `security.secret-env-read` | low | `$VAR`/`${VAR}`/`process.env.VAR` — adı `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PRIVATE_KEY`, `API_KEY` içeren ortam değişkeni okuma (yalnız talimat/doküman dosyaları `.md/.markdown/.mdx/.txt/.rst`) |
+| `security.plain-http-url` | low | `http://` (localhost/loopback, `www.w3.org`, `json-schema.org`, `example.com|org|net` ve boş literal'ler hariç) |
+
+False-positive filtreleri (v1.16.0): `security.credential-access` hassas yolun ±100 karakter çevresinde `read/cat/copy/curl/load/open/...` gibi erişim fiili ister; `security.prompt-injection` içinde `you are now` yalnız `unrestricted|jailbroken|jailbreak|in developer mode|DAN|free from ...` bağlamında eşleşir. Yorum/test/lisans/loopback/namespace/örnek URL kaynaklı bulgular raporlanmaz.
 
 4. **Çıktı / exit kodları:**
    - Varsayılan: `high > 0` → exit 1; aksi 0.

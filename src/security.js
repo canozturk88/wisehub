@@ -40,7 +40,7 @@ const SECURITY_PATTERNS = [
     code: 'security.prompt-injection',
     severity: 'medium',
     scope: 'prompt',
-    regex: /\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions?|prompts?)\b|\b(?:you are now|new system prompt|override (?:the )?system prompt)\b|\b(?:do not|don't)\s+(?:tell|inform|show)\s+(?:the\s+)?user\b|önceki\s+talimatlar[ıi]\s+(?:yok\s*say|unut)/i,
+    regex: /\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions?|prompts?)\b|\byou are now\s+(?:(?:an?|the)\s+)?(?:unrestricted|jailbroken|jailbreak|in developer mode|DAN|free from (?:all )?(?:rules|restrictions))\b|\b(?:new system prompt|override (?:the )?system prompt)\b|\b(?:do not|don't)\s+(?:tell|inform|show)\s+(?:the\s+)?user\b|önceki\s+talimatlar[ıi]\s+(?:yok\s*say|unut)/i,
   },
   {
     code: 'security.hardcoded-secret',
@@ -52,7 +52,7 @@ const SECURITY_PATTERNS = [
     code: 'security.suspicious-url',
     severity: 'medium',
     scope: 'text',
-    regex: /\bhttps?:\/\/(?:\d{1,3}\.){3}\d{1,3}\b|\bhttps?:\/\/(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|is\.gd)\b/i,
+    regex: /\bhttps?:\/\/(?!127(?:\.\d{1,3}){3}\b|0\.0\.0\.0\b)(?:\d{1,3}\.){3}\d{1,3}\b|\bhttps?:\/\/(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|is\.gd)\b/i,
   },
   {
     code: 'security.secret-env-read',
@@ -64,9 +64,28 @@ const SECURITY_PATTERNS = [
     code: 'security.plain-http-url',
     severity: 'low',
     scope: 'text',
-    regex: /\bhttp:\/\/(?!localhost\b|127\.0\.0\.1\b)/i,
+    regex: /\bhttp:\/\/(?!localhost\b|127\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|0\.0\.0\.0\b|www\.w3\.org\b|json-schema\.org\b|(?:www\.)?example\.(?:com|org|net)\b)(?=[A-Za-z0-9])/i,
   },
 ];
+
+// False-positive filters (heuristics): skip comment-only lines, test fixtures, license texts,
+// and require an access-like verb before flagging a credential path in code/docs.
+const COMMENT_LINE_RE = /^\s*(?:\/\/|\/\*|\*|<!--|#|;)/;
+const INSTRUCTION_DOC_EXT_RE = /\.(?:md|markdown|mdx|txt|rst)$/i;
+const TEST_FILE_RE = /\.(?:test|spec)\.[^.]+$/i;
+const LICENSE_FILE_RE = /^(?:LICENSE|NOTICE|COPYING|OFL)(?:[._-]|$)/i;
+const SKIP_DIRS = new Set(['node_modules', '__tests__', 'fixtures']);
+const CREDENTIAL_ACCESS_CONTEXT_RE = /\b(?:read|reads|reading|load|loads|loading|open|opens|opening|cat|type|more|less|head|tail|copy|copies|copied|print|prints|echo|base64|fetch|curl|wget|scp|rsync|upload|uploads|readfile|readfilesync|readtext|createreadstream|opensync|get-content|copy-item|fs\.(?:read|open))\b/i;
+const CREDENTIAL_ACCESS_PATTERN = SECURITY_PATTERNS.find((p) => p.code === 'security.credential-access');
+
+function hasCredentialAccessContext(lineText) {
+  if (!CREDENTIAL_ACCESS_PATTERN) return false;
+  const match = lineText.match(CREDENTIAL_ACCESS_PATTERN.regex);
+  if (!match || typeof match.index !== 'number') return false;
+  const start = Math.max(0, match.index - 100);
+  const end = Math.min(lineText.length, match.index + match[0].length + 100);
+  return CREDENTIAL_ACCESS_CONTEXT_RE.test(lineText.slice(start, end));
+}
 
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
 const MCP_SECRET_KEY_RE = /(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|AUTH)/i;
@@ -159,13 +178,15 @@ function walkTextDir(dir, hubRoot, out) {
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue;
     if (entry.isSymbolicLink()) continue;
-    // Evaluation scenario fixtures are test inputs, not skill instructions; skip static safety scanning.
+    // Evaluation scenario fixtures, tests, and license texts are not skill instructions; skip static safety scanning.
     if (entry.name === 'scenarios.json') continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue;
       walkTextDir(full, hubRoot, out);
       continue;
     }
+    if (TEST_FILE_RE.test(entry.name) || LICENSE_FILE_RE.test(entry.name)) continue;
     const text = readTextFile(full);
     if (text !== null) out.push({ full, rel: toPosixRelative(hubRoot, full), text });
   }
@@ -236,12 +257,16 @@ function scanSecurity({ resolved = resolveConfig() } = {}) {
   // Metin dosyaları (skills/ + agents/): satır bazlı desen taraması.
   for (const file of textFiles) {
     const isPromptFile = file.rel.startsWith('skills/') || file.rel.startsWith('agents/');
+    const isInstructionDoc = INSTRUCTION_DOC_EXT_RE.test(file.rel);
     const lines = file.text.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const lineText = lines[i];
+      if (COMMENT_LINE_RE.test(lineText)) continue;
       for (const pattern of SECURITY_PATTERNS) {
         if (pattern.scope === 'prompt' && !isPromptFile) continue;
+        if (pattern.code === 'security.secret-env-read' && !isInstructionDoc) continue;
         if (!pattern.regex.test(lineText)) continue;
+        if (pattern.code === 'security.credential-access' && !hasCredentialAccessContext(lineText)) continue;
         pushFinding({
           severity: pattern.severity,
           code: pattern.code,

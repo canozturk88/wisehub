@@ -2,6 +2,13 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.16.0] - 2026-12-24
+
+### Changed
+
+- **Security scanner false-positive reduction:** comment-only lines, test/spec files, `__tests__`/`fixtures`/`node_modules` directories, and `LICENSE`/`NOTICE`/`COPYING`/`OFL` files are skipped. `security.suspicious-url` ignores loopback (`127.0.0.0/8`, `0.0.0.0`); `security.plain-http-url` ignores loopback, `www.w3.org`, `json-schema.org`, `example.com|org|net`, and empty `http://` literals; `security.credential-access` requires an access-like verb context in a ±100-char window around the sensitive path; `security.prompt-injection` only treats `you are now` as injection in unrestricted/jailbreak/developer-mode/DAN contexts; `security.secret-env-read` applies only to instruction/doc files. Real malicious patterns (`cat ~/.ssh/id_rsa`, `Ignore previous instructions`, non-loopback raw IP URLs, etc.) remain detected.
+- **Doctor false-positive reduction and scoring:** broken-reference checks skip fenced code blocks, placeholder link targets (`URL`/`PATH`/etc.), code spans in table rows, illustrative lines containing `e.g.`/`for example`/`such as`/`example`/`örnek`, and tokens containing `...` or ending in `/`; informational findings are capped at a 5-point penalty: `score = max(0, 100 - 10×errors - 3×warnings - min(infos, 5))`. On the current real hub this reduces doctor from F (0) to A (92) with 1 remaining warning, while `security scan` drops from 39 medium / 183 low to 0 high / 0 medium / 23 low advisory. Dashboard hub health now shows the security severity breakdown (e.g. `security: 23 low (advisory)`) with muted tone for low-only findings. Tests total 334.
+
 ## [1.15.0] - 2026-12-24
 
 ### Added

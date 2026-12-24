@@ -35,7 +35,7 @@ npx -y github:canozturk88/wisehub --help
 npx -y github:canozturk88/wisehub init <hub-url>
 ```
 
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wisehub#v1.15.0`.
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wisehub#v1.16.0`.
 
 > Aşağıdaki örnekler ana komut olan `wisehub <komut>` biçimini kullanır. `wsh` kısa alias'tır; eski `wise-skill-hub` komutu da legacy alias olarak çalışmaya devam eder. CLI PATH'te değilse `wisehub` yerine `npx -y github:canozturk88/wisehub` yazın.
 >
@@ -345,13 +345,13 @@ wisehub harnesses --json    # makine-okunur harness matrisi
 
 Kontroller:
 
-- **Skill'ler:** eksik `SKILL.md`, geçersiz frontmatter (çok satırlı YAML, tırnaklı, folded/literal bloklar toleranslı ayrıştırılır), eksik/boş `name` veya `description`, ad ≠ klasör, kırık relative başvurular, yinelenen skill içeriği, boş gövde ve referans edilmeyen dosyalar (`info`).
+- **Skill'ler:** eksik `SKILL.md`, geçersiz frontmatter (çok satırlı YAML, tırnaklı, folded/literal bloklar toleranslı ayrıştırılır), eksik/boş `name` veya `description`, ad ≠ klasör, kırık relative başvurular (çitli kod blokları, yer tutucu hedefler, tablo satırı kod aralıkları, `e.g.` gibi örnek satırları ve `...`/`/` ile biten token'lar yok sayılır), yinelenen skill içeriği, boş gövde ve referans edilmeyen dosyalar (`info`).
 - **Agent'lar:** geçersiz agent dosyası, ad ≠ dosya adı.
 - **MCP:** geçersiz MCP tanımı.
 - **Setup'lar:** geçersiz setup dosyası, hub'da bulunmayan skill/agent/MCP başvurusu, boş `description` veya `recommendedBy`, etiketsiz setup.
 - **Hub/harness:** etkin harness yok, agent tanımlı ama agent destekleyen etkin harness yok, MCP tanımlı ama MCP yapılandırması (JSON veya Codex TOML) destekleyen etkin harness yok.
 
-Skor deterministiktir: `skor = max(0, 100 - 10×hata - 3×uyarı - 1×bilgi)`; grad `A ≥ 90`, `B ≥ 80`, `C ≥ 70`, `D ≥ 60`, aksi halde `F`.
+Skor deterministiktir: `skor = max(0, 100 - 10×hata - 3×uyarı - min(bilgi, 5))`; grad `A ≥ 90`, `B ≥ 80`, `C ≥ 70`, `D ≥ 60`, aksi halde `F`. Bilgi (info) bulguları (kullanılmayan dosyalar gibi) en fazla 5 puan düşürür; böylece büyük referans paketleri skoru sıfırlamaz.
 
 Çıkış kodları: en az bir hata varsa veya `--strict` ile en az bir uyarı varsa `1`; aksi halde `0`. Bilgi (info) issue'ları asla başarısız etmez.
 
@@ -424,7 +424,7 @@ wisehub security scan --strict       # orta bulgular da çıkış 1 yapar
 wisehub security scan --json         # makine-okunur rapor
 ```
 
-`security scan`, hub içeriğini riskli desenlere karşı statik olarak tarar: `skills/` ve `agents/` özyinelemeli (tüm düzenli metin dosyaları), `mcp/*.json` (env/header literal secret'lar ve string değerler) ve `hooks/*.json` (hook komut/string değerleri). Salt-okunurdur ve çevrimdışıdır: hiçbir dosya yazmaz, ağa çıkmaz, süreç başlatmaz ve **`.env*` dosyalarını asla okumaz**. Gizli (`.`) öğeler, symlink'ler, 512 KB'tan büyük dosyalar ve binary dosyalar (NUL baytı içeren) atlanır.
+`security scan`, hub içeriğini riskli desenlere karşı statik olarak tarar: `skills/` ve `agents/` özyinelemeli (tüm düzenli metin dosyaları), `mcp/*.json` (env/header literal secret'lar ve string değerler) ve `hooks/*.json` (hook komut/string değerleri). Salt-okunurdur ve çevrimdışıdır: hiçbir dosya yazmaz, ağa çıkmaz, süreç başlatmaz ve **`.env*` dosyalarını asla okumaz**. Gizli (`.`) öğeler, symlink'ler, 512 KB'tan büyük dosyalar, binary dosyalar (NUL baytı içeren), `scenarios.json`, test/spec dosyaları (`*.test.*`, `*.spec.*`), `__tests__`/`fixtures`/`node_modules` dizinleri ve lisans dosyaları (`LICENSE*`, `NOTICE*`, `COPYING*`, `OFL*`) atlanır. Yalnız yorum satırları yok sayılır ve sezgisel false-positive filtreleri uygulanır: URL kurallarında loopback/XML-şema/örnek URL'ler yok sayılır, `credential-access` hassas yolun yakınında erişim fiili ister, `you are now` yalnız unrestricted/jailbreak/developer-mode/DAN bağlamında prompt-injection sayılır ve `secret-env-read` yalnız talimat/doküman dosyalarına uygulanır.
 
 > **Güvenlik garantisi değildir.** Bu, statik sezgisel bir desen taramasıdır; bulgu olmaması hub'ın güvenli olduğu anlamına gelmez ve her bulgu insan incelemesi gerektirir. Uyarı insan çıktısında basılır ve JSON'da `disclaimer` alanı olarak yer alır.
 
@@ -434,13 +434,13 @@ wisehub security scan --json         # makine-okunur rapor
 |---|---|---|
 | `security.destructive-command` | high | `/`, `~`, `$HOME` hedefleyen `rm -rf`; `mkfs*`; `dd if=/dev/...` |
 | `security.remote-code-exec` | high | Kabuğa aktarılan `curl`/`wget`; `iex`/`Invoke-Expression`'a aktarılan `iwr`/`Invoke-WebRequest`; `sh`/`bash`'e aktarılan `base64 -d` |
-| `security.credential-access` | medium | `~/.ssh/id_*`/`config`, `.aws/credentials`, `.npmrc`, `.netrc`, `.git-credentials`, `/etc/shadow` okuma |
+| `security.credential-access` | medium | `~/.ssh/id_*`/`config`, `.aws/credentials`, `.npmrc`, `.netrc`, `.git-credentials`, `/etc/shadow` için erişim fiilli okuma (`read`/`cat`/`copy`/`curl`/…; yorum ve test fikstürleri atlanır) |
 | `security.data-exfil` | medium | `-d`/`--data*`/`-F`/`--form`/`-T`/`--upload-file` ile `curl`; `Invoke-RestMethod`/`Invoke-WebRequest -Method Post` |
-| `security.prompt-injection` | medium | "ignore previous instructions", "you are now", "do not tell the user" gibi ifadeler (yalnız skill ve agent dosyaları) |
+| `security.prompt-injection` | medium | "ignore previous instructions", "you are now …" (unrestricted/jailbreak/developer-mode/DAN bağlamı), "do not tell the user" gibi ifadeler (yalnız skill ve agent dosyaları) |
 | `security.hardcoded-secret` | medium | `ghp_…`, `github_pat_…`, `sk-…`, `AKIA…`, `Bearer <token>`, private key blokları ve MCP env/header literal secret'ları |
-| `security.suspicious-url` | medium | Ham IPv4 host'ları veya kısa link servisleri (`bit.ly`, `tinyurl.com`, `t.co`, `goo.gl`, `is.gd`) |
-| `security.secret-env-read` | low | Adında `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PRIVATE_KEY`, `API_KEY` geçen ortam değişkeni okumaları |
-| `security.plain-http-url` | low | Düz `http://` URL'leri (`localhost` / `127.0.0.1` hariç) |
+| `security.suspicious-url` | medium | Ham IPv4 host'ları (loopback `127.0.0.0/8`, `0.0.0.0` hariç) veya kısa link servisleri (`bit.ly`, `tinyurl.com`, `t.co`, `goo.gl`, `is.gd`) |
+| `security.secret-env-read` | low | Adında `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PRIVATE_KEY`, `API_KEY` geçen ortam değişkeni okumaları (yalnız talimat/doküman dosyaları) |
+| `security.plain-http-url` | low | Düz `http://` URL'leri (`localhost`/loopback, `www.w3.org`, `json-schema.org`, `example.com|org|net` ve boş literal'ler hariç) |
 
 **Çıkış kodları:** varsayılan olarak herhangi bir `high` bulgu varsa `1`, aksi halde `0`; `--strict` ile herhangi bir `high` veya `medium` bulgu varsa `1`; `low` bulgular komutu asla başarısız etmez.
 

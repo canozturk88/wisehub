@@ -5,7 +5,7 @@ const { spawn } = require('child_process');
 const { makeRedactor } = require('./redact.js');
 
 const PROTOCOL_VERSION = '2024-11-05';
-const CLIENT_INFO = { name: 'wisehub', version: '1.15.0' };
+const CLIENT_INFO = { name: 'wisehub', version: '1.16.0' };
 
 function extractTools(result) {
   if (!result || typeof result !== 'object' || !Array.isArray(result.tools)) return [];
