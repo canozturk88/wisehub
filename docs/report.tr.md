@@ -1,6 +1,6 @@
 # wisehub — Proje Raporu
 
-**Sürüm:** 1.19.0 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
+**Sürüm:** 1.19.1 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
 
 ## Yönetici özeti
 
@@ -269,14 +269,14 @@ wisehub/
 ## Dağıtım ve kullanım
 
 - Doğrudan GitHub üzerinden dağıtılır; npm yayını gerekmez: `npx -y github:canozturk88/wisehub <komut>`. Ana komut `wisehub`; `wsh` kısa alias, `wise-skill-hub` ise legacy alias olarak çalışır.
-- Sürüm sabitleme: `github:canozturk88/wisehub#v1.19.0`.
+- Sürüm sabitleme: `github:canozturk88/wisehub#v1.19.1`.
 - Proje sitesi: <https://canozturk88.github.io/wisehub/> (`site/` altındaki statik kaynak, `.github/workflows/pages.yml` ile dağıtılır; EN/TR, harici varlık yok).
 - Lisans: MIT. Paket metadata'sı (`repository`, `homepage`, `bugs`, `files`, `keywords`) ileride npm yayını istenirse hazırdır. Sürüm geçmişi için `CHANGELOG.md`'ye bakın.
 
 ## Kalite ve mevcut durum
 
 - **344 test geçiyor** (`node --test`, FS-guard güvenlik test paketi dahil): config çözümleme, harness tespiti (`hooks` yetenek metadata'sı dahil), senkron planlama, setup kurulumu (JSON + Codex TOML MCP merge, `--locked` simülasyonu/engelleme/geri getirme), MCP birleştirme, yönetilen hook'lar (şema doğrulama, önizleme/uygulama, yedekler, birebir kayıt güncelleme/kaldırma, durum takibi, symlink/bozuk config reddi), tarama, statik hub doctor kontrolleri, canlı stdio ve HTTP problu MCP doctor/list/test, statik güvenlik taraması (secret-güvenli bulgular, false-positive filtreleri ve CLI sözleşmesi), yerel hub snapshot'ları (manifest bütünlüğü, path traversal, diff/verify, önizleme + yedekli restore, symlink sertleştirmesi, `catalog.json`/`hub.signatures.json` kapsamı), bağımlılık bildirimleri, semver `skillRanges` kısıtları, sürüm uyumluluğu (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`/`outdated --upstream` GitHub+npm+koleksiyon kontrolleri, katalog GitHub release/tag vs yerel sürüm algılama (`check --json`, `/api/v1/updates`), proje profilleri (`profile list/show/match/create`) ve proje bazlı `.wise/profile.json` (`project detect/apply/report`, `apply --install/--locked`), statik skill değerlendirmesi (`eval` + isteğe bağlı model incelemesi/senaryolar/çoklu model karşılaştırması), ortam snapshot'ları (`env snapshot/compare`), registry index/API/dashboard + token'lı yayınlama (`registry`), katalog metadata doğrulama/güven rozetleri/arama filtreleri/gruplama/detay diyaloğu/dashboard kaçışı/yayın denetim günlüğü (`catalog.json`, `/api/v1/search`, `/api/v1/issues`, `/api/v1/updates`, `/api/v1/audit`, `registry audit`), gönderim doğrulama/güvenlik taraması/güvenli yazıcı + yerel onay kuyruğu önizleme/apply/yedek/audit (`registry submit`, `registry queue`), CI kapısı (`registry gate`), öğe geçmişi (`registry history`), Ed25519 keygen/sign/trust/verify + `hub pull --verify-signature` (`hub.signatures.json`), opt-in yerel istatistikler (`registry stats`), trusted-proxy SSO/roller/JWKS/hız sınırı + yetkilendirilmiş kuyruk HTTP API'si (`registry serve`), CLI alias/paket metadata'sı, site üretimi, HTTP sunumu ve CLI alt süreç davranışı.
-- **CI:** `.github/workflows/ci.yml` `npm test` komutunu Ubuntu, Windows ve `macos-15-intel` (x64; arm64 kapasite sıkışıklığını önler) üzerinde Node 22, 24 ve 26 ile çalıştırır (9 hücreli matris); aynı ref üzerindeki eski run'ları iptal eden concurrency ayarı vardır; `engines.node` `>=22` gerektirir (Node 18 ve 20 kullanım ömrünü tamamladı).
+- **CI:** `.github/workflows/ci.yml` her push/PR'da Ubuntu ve Windows üzerinde Node 22, 24 ve 26 ile `npm test` çalıştırır (6 hücreli matris; aynı ref üzerindeki eski run'ları iptal eden concurrency ayarı ve 15 dakikalık timeout). macOS Intel (`macos-15-intel`, Node 22) job'u `workflow_dispatch` ile manuel çalıştırılabilir; böylece GitHub'ın macOS hosted kapasite sıkışıklığı normal CI'ı engellemez. `engines.node` `>=22` gerektirir (Node 18 ve 20 kullanım ömrünü tamamladı).
 - **Tamamlanan milestone'lar:** M1 (config, çoklu harness, Git hub, onboarding), M2 (setup'lar, kaynaklar, agent/MCP kurulumu, scan), M2.5 (statik/yerel web kataloğu) ve tam kalite katmanı: statik `doctor` sağlık kontrolü, MCP sağlığı (`mcp list|doctor|test`), `harnesses --json` (`hooks` yetenek metadata'sı ile), statik güvenlik taraması (`security scan`), yerel hub snapshot'ları (`snapshot`), bağımlılık bildirimleri + sürüm kontrolü (`deps`, `version`), proje profilleri (`profile`), statik skill değerlendirmesi (`eval`) ve registry (`registry index|serve`) (dashboard + isteğe bağlı token'lı yayınlama).
 - **İleri seviye eklentiler:** skill frontmatter sürümleri + semver `skillRanges`, deterministik `hub.lock.json` + `outdated`, secret içermeyen ortam snapshot'ları (`env snapshot|compare`), proje bazlı `.wise/profile.json` (`project detect|apply|report`) ve isteğe bağlı OpenAI uyumlu model incelemesi (`eval --model`).
 - **Kurumsal katalog (faz 4.1):** isteğe bağlı `catalog.json` metadata'sı, öğe başına güven rozetleri (doctor/security/eval/deps/lock), `/api/v1/search` filtreleri, filtrelenebilir dashboard, yerel yayın denetim günlüğü + `registry audit`; `catalog.json` snapshot kapsamında.
@@ -297,7 +297,8 @@ wisehub/
 - **Atom feed güncellemeleri (1.18.0):** katalog upstream kontrolleri rate-limit'li REST API yerine public GitHub `releases.atom`/`tags.atom` feed'lerini kullanır.
 - **CI runner düzeltmesi (1.18.1):** `macos-latest` → `macos-15-intel`, aynı ref concurrency iptali, 15 dakikalık job timeout.
 - **Güvenli koleksiyon güncellemeleri (1.19.0):** yeni `wisehub collection update <ad> [--apply] [--json]` GitHub tag arşivlerinden önizleme/uygulama, yedekler, symlink/protected koruması, yerel-özel dosya koruma ve catalog `sourceVersion` güncellemesi.
-- **Sürüm:** `1.19.0` (`CHANGELOG.md`).
+- **CI güvenilirliği (1.19.1):** push/PR CI Ubuntu + Windows 6 hücreli matris; macOS Intel testi manuel `workflow_dispatch` job'una taşındı.
+- **Sürüm:** `1.19.1` (`CHANGELOG.md`).
 
 ## Bilinen sınırlar
 

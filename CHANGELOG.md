@@ -2,6 +2,12 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.19.1] - 2026-12-24
+
+### Fixed
+
+- **Reliable CI under GitHub-hosted macOS capacity constraints:** normal push/PR CI now runs the 6-cell Ubuntu + Windows matrix (Node 22/24/26) with same-ref concurrency cancellation and a 15-minute timeout; the macOS Intel test (`macos-15-intel`, Node 22) is available through manual `workflow_dispatch`. This prevents intermittent macOS runner acquisition failures from turning every push red.
+
 ## [1.19.0] - 2026-12-24
 
 ### Added
