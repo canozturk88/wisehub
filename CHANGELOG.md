@@ -2,6 +2,12 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.17.3] - 2026-12-24
+
+### Fixed
+
+- **Multiline YAML descriptions:** `parseSkillDescription` in `src/site.js` now parses YAML block scalars (`>`, `>-`, `|`, `|-`) and indented continuation lines, so SKILL.md files such as `orchestration` and `orca-cli` no longer display `>-` as their description in the catalog portal, dashboard cards, and search text. Exported helper + regression tests added; tests total 340.
+
 ## [1.17.2] - 2026-12-24
 
 ### Added

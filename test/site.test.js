@@ -94,6 +94,34 @@ test('renderSiteHtml: boş hub + tr etiketleri + html lang (Review Focus 4/5)', 
   assert.ok(!renderSiteHtml(data).includes('href="/dashboard"'), 'statik site varsayılan olarak dashboard linki içermez');
 });
 
+test('renderSiteHtml: çok satırlı YAML description blok skaleri düzgün gösterilir', () => {
+  const html = renderSiteHtml({
+    lang: 'tr',
+    hubName: 'hub',
+    generatedAt: '2026-12-24T00:00:00.000Z',
+    skills: [
+      { name: 'folded', description: 'Run work in separate agents. Use when the user asks for orchestration.' },
+      { name: 'literal', description: 'Line one\nLine two' },
+    ],
+    agents: [],
+    mcp: [],
+    setups: [],
+  });
+  assert.ok(html.includes('Run work in separate agents. Use when the user asks for orchestration.'));
+  assert.ok(!html.includes('&gt;-'));
+  assert.ok(!html.includes('>-</span>'));
+  assert.ok(html.includes('Line one\nLine two'));
+});
+
+test('parseSkillDescription: folded/literal blok skalerleri ve tek satır/tırnaklı değerler', () => {
+  const { parseSkillDescription } = require('../src/site.js');
+  assert.equal(parseSkillDescription('---\nname: x\ndescription: >-\n  first line\n  second line\n---\nBody\n'), 'first line second line');
+  assert.equal(parseSkillDescription('---\nname: x\ndescription: |\n  first line\n  second line\n---\nBody\n'), 'first line\nsecond line');
+  assert.equal(parseSkillDescription('---\nname: x\ndescription: "quoted value"\n---\nBody\n'), 'quoted value');
+  assert.equal(parseSkillDescription('---\nname: x\ndescription: plain value\n---\nBody\n'), 'plain value');
+  assert.equal(parseSkillDescription('no frontmatter\n'), '');
+});
+
 test('renderSiteHtml: çok kelimeli tag data-tags içinde encode edilir, istemci JS decode edip filtreler', () => {
   const data = {
     generatedAt: '2026-12-18T10:00:00.000Z', hubName: 'acme', lang: 'en',

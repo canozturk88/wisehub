@@ -26,7 +26,8 @@ function readDirEntries(dir) {
   }
 }
 
-// SKILL.md frontmatter'ından basit `description: ...` çıkar (YAML parser değil).
+// SKILL.md frontmatter'ından `description` çıkar; tek satır, tırnaklı ve
+// YAML blok skalerlerini (`>`, `>-`, `|`, `|-`) destekler.
 function parseSkillDescription(text) {
   if (typeof text !== 'string') return '';
   const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
@@ -42,12 +43,45 @@ function parseSkillDescription(text) {
   if (end === -1) return '';
   for (let i = 1; i < end; i++) {
     const line = lines[i];
-    if (line.trim() === '') continue;
+    if (line.trim() === '' || /^[ \t]/.test(line)) continue;
     const colon = line.indexOf(':');
     if (colon === -1) continue;
     const key = line.slice(0, colon).trim();
     if (key !== 'description') continue;
-    let value = line.slice(colon + 1).trim();
+    const raw = line.slice(colon + 1).trim();
+    const block = /^([>|])[-+]?$/.exec(raw);
+    if (block) {
+      const collected = [];
+      let baseIndent = null;
+      for (let j = i + 1; j < end; j++) {
+        const next = lines[j];
+        if (next.trim() === '') {
+          collected.push('');
+          continue;
+        }
+        const indentMatch = /^([ \t]*)/.exec(next);
+        const indent = indentMatch ? indentMatch[1].length : 0;
+        if (indent === 0) break;
+        if (baseIndent === null) baseIndent = indent;
+        collected.push(next.slice(Math.min(baseIndent, indent)));
+      }
+      while (collected.length > 0 && collected[collected.length - 1].trim() === '') collected.pop();
+      if (block[1] === '>') {
+        let out = '';
+        for (const part of collected) {
+          const piece = part.trim();
+          if (piece === '') {
+            out += '\n';
+            continue;
+          }
+          if (out && !out.endsWith('\n') && !out.endsWith(' ')) out += ' ';
+          out += piece;
+        }
+        return out.replace(/[ \t]+\n/g, '\n').replace(/\n{2,}/g, '\n').trim();
+      }
+      return collected.join('\n').trim();
+    }
+    let value = raw;
     if (value.length >= 2) {
       const first = value[0];
       const last = value[value.length - 1];
@@ -55,7 +89,15 @@ function parseSkillDescription(text) {
         value = value.slice(1, -1);
       }
     }
-    return value;
+    const continuation = [];
+    for (let j = i + 1; j < end; j++) {
+      const next = lines[j];
+      if (next.trim() === '') break;
+      if (!/^[ \t]/.test(next)) break;
+      continuation.push(next.trim());
+    }
+    if (continuation.length > 0) value = [value, ...continuation].filter(Boolean).join(' ');
+    return value.trim();
   }
   return '';
 }
@@ -506,6 +548,7 @@ function cmdSite({ out = null, resolved = resolveConfig(), log = console.log, er
 
 module.exports = {
   collectCatalogData,
+  parseSkillDescription,
   renderSiteHtml,
   escapeHtml,
   cmdSite,
