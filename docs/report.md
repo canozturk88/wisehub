@@ -1,6 +1,6 @@
 # wisehub — Project Report
 
-**Version:** 1.17.1 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
+**Version:** 1.17.2 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
 
 ## Executive summary
 
@@ -268,7 +268,7 @@ wisehub/
 ## Distribution and usage
 
 - Distributed directly from GitHub; no npm publication required. Run `npx -y github:canozturk88/wisehub <command>`. The primary command is `wisehub`; `wsh` is a short alias and `wise-skill-hub` remains a legacy alias.
-- Version pinning: `github:canozturk88/wisehub#v1.17.1`.
+- Version pinning: `github:canozturk88/wisehub#v1.17.2`.
 - Project site: <https://canozturk88.github.io/wisehub/> (static source in `site/`, deployed by `.github/workflows/pages.yml`; bilingual EN/TR, no external assets).
 - License: MIT. Package metadata (`repository`, `homepage`, `bugs`, `files`, `keywords`) is configured for a future npm release if desired. See `CHANGELOG.md` for release history.
 
@@ -289,7 +289,8 @@ wisehub/
 - **False-positive reduction (1.16.0):** security scanner skips comments/tests/fixtures/licenses, ignores loopback/namespace/example URLs, requires credential-access context, tightens prompt-injection roleplay matching, and limits secret-env reads to docs; doctor skips fenced/illustrative/table references and caps info penalties at 5 points; dashboard health shows security severity breakdown with low-only advisory tone.
 - **Collection upstream updates (1.17.0):** `catalog.json` adds optional `sourceVersion`; `check [--json]`, `outdated --upstream`, and `GET /api/v1/updates` compare GitHub collection releases/tags with local versions detected from metadata or skill files.
 - **Visible collection update badges (1.17.1):** `/dashboard` auto-calls `/api/v1/updates` on load (HTML itself stays offline), shows `Collection updates: N available` in the health row, and places `Check updates`/`Recheck` plus status badges directly on collection group headers (e.g. BMAD Method `update available: 7.2.1 -> v7.3.0`).
-- **Release:** `1.17.1` (see `CHANGELOG.md`).
+- **Portal navigation (1.17.2):** `GET /` portal header includes a `← Dashboard` link when served by `registry serve`; generated static sites remain unchanged.
+- **Release:** `1.17.2` (see `CHANGELOG.md`).
 
 ## Known limitations
 

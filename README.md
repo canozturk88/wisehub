@@ -36,7 +36,7 @@ npx -y github:canozturk88/wisehub --help
 npx -y github:canozturk88/wisehub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wisehub#v1.17.1`.
+Pin a version with a tag or commit, for example `github:canozturk88/wisehub#v1.17.2`.
 
 > Examples below use the primary command `wisehub <command>`. `wsh` is a short alias, and the previous `wise-skill-hub` command remains available as a legacy alias. If the CLI is not on your PATH, replace `wisehub` with `npx -y github:canozturk88/wisehub`.
 >

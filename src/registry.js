@@ -1923,7 +1923,7 @@ function createRegistryServer({
       }
 
       if (pathname === '/' || pathname === '/index.html') {
-        const html = renderSiteHtml(collectCatalogData({ resolved, now: currentDate() }));
+        const html = renderSiteHtml(collectCatalogData({ resolved, now: currentDate() }), { dashboardHref: '/dashboard' });
         send(res, method, 200, HTML_HEADERS, html);
         return;
       }

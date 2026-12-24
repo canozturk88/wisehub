@@ -150,6 +150,8 @@ test('createRegistryServer: portal + API uçları, canlı içerik, 404/405/HEAD,
     assert.match(page.headers['content-type'], /^text\/html; charset=utf-8/i);
     assert.ok(page.body.includes('<!doctype html>'));
     assert.ok(page.body.includes('alpha'));
+    assert.ok(page.body.includes('href="/dashboard"'), 'portal sayfasından dashboard\'a dönüş linki olmalı');
+    assert.ok(page.body.includes('Dashboard'));
 
     write(path.join(hub, 'skills', 'beta', 'SKILL.md'), '---\nname: beta\ndescription: Beta skill\n---\nBody\n');
     const live = await request(port, 'GET', '/api/v1/catalog');

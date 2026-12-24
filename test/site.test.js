@@ -89,6 +89,9 @@ test('renderSiteHtml: boş hub + tr etiketleri + html lang (Review Focus 4/5)', 
   const data = collectCatalogData({ resolved: r });
   assert.deepEqual([data.skills, data.agents, data.mcp, data.setups], [[], [], [], []]);
   assert.ok(renderSiteHtml(data).startsWith('<!doctype html>'));
+  const withDashboard = renderSiteHtml(data, { dashboardHref: '/dashboard' });
+  assert.ok(withDashboard.includes('href="/dashboard"'));
+  assert.ok(!renderSiteHtml(data).includes('href="/dashboard"'), 'statik site varsayılan olarak dashboard linki içermez');
 });
 
 test('renderSiteHtml: çok kelimeli tag data-tags içinde encode edilir, istemci JS decode edip filtreler', () => {

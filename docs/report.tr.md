@@ -1,6 +1,6 @@
 # wisehub — Proje Raporu
 
-**Sürüm:** 1.17.1 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
+**Sürüm:** 1.17.2 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
 
 ## Yönetici özeti
 
@@ -268,7 +268,7 @@ wisehub/
 ## Dağıtım ve kullanım
 
 - Doğrudan GitHub üzerinden dağıtılır; npm yayını gerekmez: `npx -y github:canozturk88/wisehub <komut>`. Ana komut `wisehub`; `wsh` kısa alias, `wise-skill-hub` ise legacy alias olarak çalışır.
-- Sürüm sabitleme: `github:canozturk88/wisehub#v1.17.1`.
+- Sürüm sabitleme: `github:canozturk88/wisehub#v1.17.2`.
 - Proje sitesi: <https://canozturk88.github.io/wisehub/> (`site/` altındaki statik kaynak, `.github/workflows/pages.yml` ile dağıtılır; EN/TR, harici varlık yok).
 - Lisans: MIT. Paket metadata'sı (`repository`, `homepage`, `bugs`, `files`, `keywords`) ileride npm yayını istenirse hazırdır. Sürüm geçmişi için `CHANGELOG.md`'ye bakın.
 
@@ -289,7 +289,8 @@ wisehub/
 - **False-positive azaltma (1.16.0):** güvenlik tarayıcısı yorum/test/fikstür/lisans dosyalarını atlar, loopback/namespace/örnek URL'leri yok sayar, credential-access için erişim bağlamı ister, prompt-injection rol yazımını sıkılaştırır ve secret-env okumalarını dokümanlarla sınırlar; doctor çitli/örnek/tablo referanslarını atlar ve bilgi cezasını 5 puanla sınırlar; dashboard sağlık rozeti güvenlik önem dağılımını ve yalnız-low için muted “advisory” tonunu gösterir.
 - **Koleksiyon upstream güncellemeleri (1.17.0):** `catalog.json` isteğe bağlı `sourceVersion` alanını kazanır; `check [--json]`, `outdated --upstream` ve `GET /api/v1/updates` GitHub koleksiyon release/tag'lerini metadata veya skill dosyalarından algılanan yerel sürümle karşılaştırır.
 - **Görünür koleksiyon güncelleme rozetleri (1.17.1):** `/dashboard` açılışta `/api/v1/updates` uç noktasını otomatik çağırır (HTML'in kendisi çevrimdışı kalır), sağlık satırında `Collection updates: N available` gösterir ve koleksiyon grup başlıklarına `Check updates`/`Recheck` + durum rozeti koyar (ör. BMAD Method `update available: 7.2.1 -> v7.3.0`).
-- **Sürüm:** `1.17.1` (`CHANGELOG.md`).
+- **Portal gezinmesi (1.17.2):** `registry serve` tarafından sunulan `GET /` portal başlığı `← Dashboard` linki içerir; üretilen statik siteler değişmez.
+- **Sürüm:** `1.17.2` (`CHANGELOG.md`).
 
 ## Bilinen sınırlar
 

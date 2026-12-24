@@ -247,6 +247,9 @@ const SITE_CSS = `:root { color-scheme: light dark; --bg: #f6f7f9; --fg: #1c2430
 body { margin: 0; padding: 24px; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
 header, main { max-width: 960px; margin: 0 auto; }
 header { margin-bottom: 24px; }
+.portal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.portal-link { display: inline-block; padding: 7px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--accent); text-decoration: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.portal-link:hover { border-color: var(--accent); }
 h1 { margin: 0 0 4px; font-size: 24px; }
 h2 { margin: 28px 0 12px; font-size: 19px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
 h3 { margin: 0 0 6px; font-size: 17px; }
@@ -355,8 +358,10 @@ const SITE_JS = `(function () {
   });
 })();`;
 
-function renderSiteHtml(data) {
+function renderSiteHtml(data, options = {}) {
   const d = data || {};
+  const opts = options && typeof options === 'object' ? options : {};
+  const dashboardHref = typeof opts.dashboardHref === 'string' && opts.dashboardHref ? opts.dashboardHref : null;
   const lang = asString(d.lang) || 'en';
   const hubName = asString(d.hubName);
   const generatedAt = asString(d.generatedAt);
@@ -378,8 +383,15 @@ function renderSiteHtml(data) {
 
   const headerLines = [];
   headerLines.push('<header>');
-  headerLines.push(`  <h1>${escapeHtml(title)}</h1>`);
-  headerLines.push(`  <p class="meta">${escapeHtml(t(lang, 'site.generated', { date: generatedAt }))}</p>`);
+  headerLines.push('  <div class="portal-head">');
+  headerLines.push('    <div>');
+  headerLines.push(`      <h1>${escapeHtml(title)}</h1>`);
+  headerLines.push(`      <p class="meta">${escapeHtml(t(lang, 'site.generated', { date: generatedAt }))}</p>`);
+  headerLines.push('    </div>');
+  if (dashboardHref) {
+    headerLines.push(`    <a class="portal-link" href="${escapeHtml(dashboardHref)}">&larr; Dashboard</a>`);
+  }
+  headerLines.push('  </div>');
   headerLines.push(`  <input id="search" type="search" autocomplete="off" placeholder="${escapeHtml(t(lang, 'site.searchPlaceholder'))}" aria-label="${escapeHtml(t(lang, 'site.searchPlaceholder'))}">`);
   headerLines.push('  <div class="tag-filter" role="group">');
   headerLines.push(`    <button type="button" class="tag active" data-tag="">${escapeHtml(t(lang, 'site.allTags'))}</button>`);

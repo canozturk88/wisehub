@@ -2,6 +2,12 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.17.2] - 2026-12-24
+
+### Added
+
+- **Portal → dashboard navigation:** the static catalog portal served at `GET /` by `registry serve` now renders a `← Dashboard` link in its header (`renderSiteHtml(data, { dashboardHref: '/dashboard' })`). Static `wisehub site` output stays without the link. Tests total 338.
+
 ## [1.17.1] - 2026-12-24
 
 ### Changed
