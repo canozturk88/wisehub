@@ -66,6 +66,13 @@ Hub deposunu şirket içi bir "AI geliştirme ortamı ansiklopedisi" olarak gezi
           "eval": { "status": "warn", "score": 72, "grade": "C" },
           "deps": { "status": "ok", "errors": 0, "warnings": 0 },
           "lock": { "state": "missing" }
+        },
+        "details": {
+          "doctor": [{ "severity": "info", "code": "skill.unused-file", "message": "File is not referenced in SKILL.md: extra.txt" }],
+          "security": [],
+          "deps": [],
+          "eval": { "score": 72, "grade": "C", "dimensions": { "metadata": 25, "structure": 20, "documentation": 12, "safety": 10, "clarity": 5 }, "failedChecks": [{ "id": "structure.code", "points": 0 }] },
+          "lock": { "state": "missing" }
         }
       }
     }
@@ -75,7 +82,8 @@ Hub deposunu şirket içi bir "AI geliştirme ortamı ansiklopedisi" olarak gezi
 
 - `items` alanları özgün secret-güvenli şekillerini korur; `catalog` eklemelidir.
 - Rozetler `src/catalog.js` içinde `runDoctor`, `scanSecurity`, `evaluateSkills`, `checkDeps`, `readHubLock`, `computeOutdated` ile bir kez hesaplanır; herhangi biri hata verirse ilgili rozet/health alanı `null` olur, registry çalışmaya devam eder.
-- Rozetlerde yalnız sayı/puan/durum vardır; bulgu mesajı, env/header değeri veya secret yoktur.
+- Rozetlerde yalnız sayı/puan/durum vardır; ayrıntılar `details` alanındadır (doctor/security/deps sorun listeleri `severity/code/message` ve güvenli göreli `file`/`line`; eval `dimensions` + `failedChecks`; lock `state`). Detay mesajları kontrol karakterlerinden arındırılır, 600 karakterle sınırlanır ve `security.hardcoded-secret` desenleri `[redacted]` ile değiştirilir; env/header değerleri asla yer almaz.
+- Yeni `GET /api/v1/issues` salt-okunur uç noktası `{ generatedAt, health, items: { "<tür>/<ad>": { type, name, doctor, security, deps, eval, lock } } }` döner; `/api/v1/items/<tür>/<ad>` yanıtına `details` eklenir.
 - Doctor eşlemesi `scope` → tür (`skill|agent|mcp|setup`); security eşlemesi `skills/<ad>/...`, `agents/<ad>.md`, `mcp/<ad>.json`; deps `issue.skill`; lock skill bazında `missing|invalid|unlocked|changed|locked`.
 
 ## Arama API'si
@@ -94,6 +102,7 @@ Hub deposunu şirket içi bir "AI geliştirme ortamı ansiklopedisi" olarak gezi
 - Gruplama: her tür bölümünde öğeler `collection` ile (yoksa `source` ile) gruplanır; grup başlığında ad + varsa `http(s)` kaynak linki + öğe sayısı bulunur. Hiçbir öğede collection/source yoksa eski düz grid korunur; varsa gruplanmamış öğeler `Ungrouped` altında en sonda gösterilir. `javascript:` gibi URL olmayan kaynaklar link olarak değil kaçışlanmış metin olarak yazılır.
 - Kart: metadata durum rozeti + güven rozetleri (doctor/security/eval/deps/lock), etiket/owner/team/collection/source/öneren/transport chip'leri, `reviewedBy`/`updatedAt`, replacement, notes, changelog.
 - Düzen (v1.14.0): tam ekran kontrol paneli; solda yapışkan koyu gezinme kenar çubuğu (Overview, This machine, tür bölümleri + canlı sayılar, Catalog portal/JSON/Search API bağlantıları, yazma durumu), üstte arama içeren yapışkan üst bar, tam genişlikte istatistik/filtre/grup/kart ızgaraları; kaydırmada etkin bölüm kenar çubuğunda vurgulanır; mobilde kenar çubuğu yatay kaydırılabilir üst şeride dönüşür ve yatay taşma olmaz.
+- Açıklanabilir detaylar (v1.15.0): kart güven rozetleri ve üst sağlık rozetleri tıklanabilir butonlardır; `/api/v1/issues` üzerinden yüklenen erişilebilir `<dialog>` içinde düz İngilizce/Türkçe açıklama, önem derecesine göre gruplu sorun listeleri (doctor `infos` katlanabilir `<details>`), eval boyutları/başarısız kontroller ve lock rehberi gösterilir; kartlarda `Details` linki bulunur. Tüm veri DOM'a `textContent` ile yazılır; kaynak chip'lerinde yalnız link metni gösterilir.
 - Tüm metadata `escapeHtml` ile kaçışlanır; istemci JS `textContent`/`dataset` kullanır, `innerHTML` yoktur, harici kaynak yüklenmez.
 
 ## Denetim günlüğü

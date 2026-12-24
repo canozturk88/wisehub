@@ -251,7 +251,7 @@ function trustBadgeItems(badges) {
     if (errors) bits.push(`${errors} error${errors === 1 ? '' : 's'}`);
     if (warnings) bits.push(`${warnings} warning${warnings === 1 ? '' : 's'}`);
     if (!bits.length && infos) bits.push(`${infos} info`);
-    out.push({ text: `doctor: ${bits.length ? bits.join(', ') : 'ok'}`, tone: toneForStatus(d.status) });
+    out.push({ text: `doctor: ${bits.length ? bits.join(', ') : 'ok'}`, tone: toneForStatus(d.status), topic: 'doctor' });
   }
   if (badges.security && typeof badges.security === 'object') {
     const s = badges.security;
@@ -262,12 +262,13 @@ function trustBadgeItems(badges) {
     if (high) bits.push(`${high} high`);
     if (medium) bits.push(`${medium} medium`);
     if (low) bits.push(`${low} low`);
-    out.push({ text: `security: ${bits.length ? bits.join(', ') : 'ok'}`, tone: toneForStatus(s.status) });
+    out.push({ text: `security: ${bits.length ? bits.join(', ') : 'ok'}`, tone: toneForStatus(s.status), topic: 'security' });
   }
   if (badges.eval && typeof badges.eval === 'object') {
     out.push({
       text: `eval: ${badges.eval.grade || '?'} (${Number(badges.eval.score) || 0})`,
       tone: toneForStatus(badges.eval.status),
+      topic: 'eval',
     });
   }
   if (badges.deps && typeof badges.deps === 'object') {
@@ -277,7 +278,7 @@ function trustBadgeItems(badges) {
     const warnings = Number(d.warnings) || 0;
     if (errors) bits.push(`${errors} error${errors === 1 ? '' : 's'}`);
     if (warnings) bits.push(`${warnings} warning${warnings === 1 ? '' : 's'}`);
-    out.push({ text: `deps: ${bits.length ? bits.join(', ') : 'ok'}`, tone: toneForStatus(d.status) });
+    out.push({ text: `deps: ${bits.length ? bits.join(', ') : 'ok'}`, tone: toneForStatus(d.status), topic: 'deps' });
   }
   if (badges.lock && typeof badges.lock === 'object') {
     const state = typeof badges.lock.state === 'string' ? badges.lock.state : 'missing';
@@ -285,7 +286,7 @@ function trustBadgeItems(badges) {
       : state === 'invalid' ? 'error'
         : state === 'missing' ? 'muted'
           : 'warn';
-    out.push({ text: `lock: ${state}`, tone });
+    out.push({ text: `lock: ${state}`, tone, topic: 'lock' });
   }
   return out;
 }
@@ -333,11 +334,11 @@ function dashCard(section, item, catalogEntry) {
   if (metadata.team) chips.push(`<span class="chip team">team: ${escapeHtml(metadata.team)}</span>`);
   if (metadata.collection) chips.push(`<span class="chip collection">collection: ${escapeHtml(metadata.collection)}</span>`);
   if (metadata.source) {
-    const sourceLabel = `source: ${displaySource(metadata.source)}`;
+    const sourceLabel = displaySource(metadata.source);
     if (isHttpUrl(metadata.source)) {
-      chips.push(`<a class="chip source" href="${escapeHtml(metadata.source)}" target="_blank" rel="noreferrer" title="${escapeHtml(metadata.source)}">${escapeHtml(sourceLabel)}</a>`);
+      chips.push(`<a class="chip source" href="${escapeHtml(metadata.source)}" target="_blank" rel="noreferrer" title="Source: ${escapeHtml(metadata.source)}">${escapeHtml(sourceLabel)}</a>`);
     } else {
-      chips.push(`<span class="chip source" title="${escapeHtml(metadata.source)}">${escapeHtml(sourceLabel)}</span>`);
+      chips.push(`<span class="chip source" title="Source: ${escapeHtml(metadata.source)}">${escapeHtml(sourceLabel)}</span>`);
     }
   }
   if (section.key === 'mcp' && item.transport) chips.push(`<span class="chip mono">${escapeHtml(item.transport)}</span>`);
@@ -360,9 +361,10 @@ function dashCard(section, item, catalogEntry) {
     ? `<p class="card-notes"><strong>Changelog:</strong> ${escapeHtml(metadata.changelog)}</p>`
     : '';
 
+  const detailKey = `${section.key}/${item.name}`;
   const statusBadge = `<span class="badge status status-${status}">${escapeHtml(status)}</span>`;
   const trust = trustBadgeItems(badges)
-    .map((b) => `<span class="badge ${b.tone}">${escapeHtml(b.text)}</span>`)
+    .map((b) => `<button type="button" class="badge ${b.tone} badge-btn" data-detail-key="${escapeHtml(detailKey)}" data-detail-topic="${escapeHtml(b.topic || '')}" title="View details">${escapeHtml(b.text)}</button>`)
     .join('');
   const badgesHtml = `<div class="badges trust">${statusBadge}${trust}</div>`;
 
@@ -391,7 +393,7 @@ function dashCard(section, item, catalogEntry) {
   const teamAttr = typeof metadata.team === 'string' ? metadata.team : '';
   const collectionAttr = typeof metadata.collection === 'string' ? metadata.collection : '';
   const sourceAttr = typeof metadata.source === 'string' ? metadata.source : '';
-  return `<article class="card catalog-card searchable" data-type="${escapeHtml(section.key)}" data-status="${escapeHtml(status)}" data-owner="${escapeHtml(ownerAttr)}" data-team="${escapeHtml(teamAttr)}" data-collection="${escapeHtml(collectionAttr)}" data-source="${escapeHtml(sourceAttr)}" data-tags="${escapeHtml(tagsAttr)}" data-search="${escapeHtml(search)}"><div class="card-top"><span class="card-kicker">${escapeHtml(section.singular)}</span><h3>${name}</h3></div>${desc}${badgesHtml}${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}${meta}${replacement}${notes}${changelog}</article>`;
+  return `<article class="card catalog-card searchable" data-type="${escapeHtml(section.key)}" data-status="${escapeHtml(status)}" data-owner="${escapeHtml(ownerAttr)}" data-team="${escapeHtml(teamAttr)}" data-collection="${escapeHtml(collectionAttr)}" data-source="${escapeHtml(sourceAttr)}" data-tags="${escapeHtml(tagsAttr)}" data-search="${escapeHtml(search)}"><div class="card-top"><div class="card-top-row"><span class="card-kicker">${escapeHtml(section.singular)}</span><button type="button" class="detail-link" data-detail-key="${escapeHtml(detailKey)}" title="View details">Details</button></div><h3>${name}</h3></div>${desc}${badgesHtml}${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}${meta}${replacement}${notes}${changelog}</article>`;
 }
 
 function harnessCard(h, machineNow) {
@@ -434,26 +436,26 @@ function healthBadges(health) {
   const items = [];
   if (health.doctor) {
     const tone = health.doctor.errors > 0 ? 'error' : health.doctor.warnings > 0 ? 'warn' : 'ok';
-    items.push(`<span class="badge ${tone}">doctor ${escapeHtml(health.doctor.grade)} (${Number(health.doctor.score) || 0})</span>`);
+    items.push(`<button type="button" class="badge ${tone} badge-btn" data-health-topic="doctor" title="View details">doctor ${escapeHtml(health.doctor.grade)} (${Number(health.doctor.score) || 0})</button>`);
   }
   if (health.security) {
     const tone = health.security.high > 0 ? 'error' : (health.security.medium > 0 || health.security.low > 0) ? 'warn' : 'ok';
     const total = (Number(health.security.high) || 0) + (Number(health.security.medium) || 0) + (Number(health.security.low) || 0);
-    items.push(`<span class="badge ${tone}">security ${total} finding${total === 1 ? '' : 's'}</span>`);
+    items.push(`<button type="button" class="badge ${tone} badge-btn" data-health-topic="security" title="View details">security ${total} finding${total === 1 ? '' : 's'}</button>`);
   }
   if (health.eval) {
     const avg = Number(health.eval.average) || 0;
     const tone = avg >= 80 ? 'ok' : avg >= 60 ? 'warn' : 'error';
-    items.push(`<span class="badge ${tone}">eval avg ${escapeHtml(String(health.eval.average))}</span>`);
+    items.push(`<button type="button" class="badge ${tone} badge-btn" data-health-topic="eval" title="View details">eval avg ${escapeHtml(String(health.eval.average))}</button>`);
   }
   if (health.deps) {
     const tone = health.deps.errors > 0 ? 'error' : health.deps.warnings > 0 ? 'warn' : 'ok';
-    items.push(`<span class="badge ${tone}">deps ${health.deps.ok ? 'ok' : 'issues'}</span>`);
+    items.push(`<button type="button" class="badge ${tone} badge-btn" data-health-topic="deps" title="View details">deps ${health.deps.ok ? 'ok' : 'issues'}</button>`);
   }
   if (health.lock) {
     const lockState = !health.lock.present ? 'missing' : !health.lock.valid ? 'invalid' : health.lock.outdated ? 'outdated' : 'locked';
     const tone = lockState === 'locked' ? 'ok' : lockState === 'invalid' ? 'error' : lockState === 'missing' ? 'muted' : 'warn';
-    items.push(`<span class="badge ${tone}">lock ${escapeHtml(lockState)}</span>`);
+    items.push(`<button type="button" class="badge ${tone} badge-btn" data-health-topic="lock" title="View details">lock ${escapeHtml(lockState)}</button>`);
   }
   return items.length ? `<div class="health-row" aria-label="Trust summary">${items.join('')}</div>` : '';
 }
@@ -816,6 +818,43 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
   .card,.group,.section{min-width:0}
   .group-head{align-items:flex-start}
 }
+.badge-btn{font-family:inherit;line-height:inherit;cursor:pointer;transition:border-color .12s ease,transform .12s ease}
+.badge-btn:hover{border-color:var(--accent);transform:translateY(-1px)}
+.card-top-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.detail-link{border:0;background:transparent;padding:0;color:var(--muted);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.detail-link:hover{color:var(--accent)}
+.detail-dialog{width:min(920px,calc(100vw - 28px));max-height:86vh;margin:auto;padding:0;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:0 24px 70px -18px rgba(15,23,42,.45);overflow:hidden}
+.detail-dialog[open]{display:flex;flex-direction:column}
+.detail-dialog::backdrop{background:rgba(15,23,42,.58);backdrop-filter:blur(2px)}
+.detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border);flex:0 0 auto}
+.detail-head h2{margin:0;font-size:17px;line-height:1.25;letter-spacing:-.015em;overflow-wrap:anywhere}
+.detail-sub{margin-top:3px;color:var(--muted);font-size:12px}
+.detail-close{flex:0 0 auto;width:32px;height:32px;border-radius:9px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font-size:18px;line-height:1;cursor:pointer}
+.detail-close:hover{border-color:var(--accent)}
+.detail-body{padding:16px 20px 22px;overflow:auto;display:flex;flex-direction:column;gap:16px}
+.detail-help{display:flex;flex-direction:column;gap:4px;padding:11px 13px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);color:var(--muted);font-size:12.5px;line-height:1.5}
+.detail-help p{margin:0}
+.detail-summary{display:flex;flex-wrap:wrap;gap:6px}
+.detail-section{display:flex;flex-direction:column;gap:8px}
+.detail-section h3{margin:0;font-size:13.5px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.detail-section h3 .count{font-weight:600}
+.detail-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.detail-list li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);font-size:12.5px;line-height:1.45}
+.detail-list .sev{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:2px 7px;border-radius:999px;border:1px solid var(--border);white-space:nowrap}
+.sev.high,.sev.error{color:var(--err);background:var(--err-bg);border-color:var(--err-border)}
+.sev.medium,.sev.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border)}
+.sev.low,.sev.info{color:var(--muted);background:var(--muted-bg)}
+.sev.ok{color:var(--ok);background:var(--ok-bg);border-color:var(--ok-border)}
+.detail-msg{min-width:0;overflow-wrap:anywhere}
+.detail-location{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10.5px;color:var(--muted);margin-bottom:2px}
+.detail-code{display:inline-block;margin-top:3px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10.5px;color:var(--muted);overflow-wrap:anywhere}
+.detail-empty{margin:0;padding:10px 12px;border:1px dashed var(--border);border-radius:10px;color:var(--muted);font-size:12.5px;background:var(--surface-2)}
+.detail-more summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--accent);padding:4px 0}
+.detail-more .detail-list{margin-top:6px}
+.detail-kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:12.5px}
+.detail-kv dt{color:var(--muted)}
+.detail-kv dd{margin:0;overflow-wrap:anywhere}
+@media (max-width:640px){.detail-head{padding:14px 15px}.detail-body{padding:14px 15px 18px}.detail-dialog{width:calc(100vw - 18px);max-height:90vh}.detail-list li{grid-template-columns:1fr;gap:4px}}
 </style>
 </head>
 <body>
@@ -884,6 +923,7 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
           <a class="api-card" href="/api/v1/catalog"><strong>Catalog</strong><span>Registry document (live)</span><code>GET /api/v1/catalog</code></a>
           <a class="api-card" href="/api/v1/search"><strong>Search</strong><span>Filter by q, type, tag, owner, team, collection, source, status</span><code>GET /api/v1/search?...</code></a>
           <a class="api-card" href="/api/v1/audit"><strong>Audit log</strong><span>Local publish audit trail</span><code>GET /api/v1/audit</code></a>
+          <a class="api-card" href="/api/v1/issues"><strong>Issue details</strong><span>Per-item doctor/security/deps/eval/lock details</span><code>GET /api/v1/issues</code></a>
           <a class="api-card" href="/"><strong>Catalog portal</strong><span>Static searchable catalog</span><code>GET /</code></a>
           <div class="api-card"><strong>Item lookup</strong><span>One skill, agent, MCP, setup or profile</span><code>GET /api/v1/items/&lt;type&gt;/&lt;name&gt;</code></div>
         </div>
@@ -899,6 +939,16 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
     </div>
   </div>
 </div>
+<dialog id="detail-dialog" class="detail-dialog" aria-labelledby="detail-title">
+  <div class="detail-head">
+    <div>
+      <h2 id="detail-title">Details</h2>
+      <div id="detail-sub" class="detail-sub"></div>
+    </div>
+    <button type="button" id="detail-close" class="detail-close" aria-label="Close details">×</button>
+  </div>
+  <div id="detail-body" class="detail-body"></div>
+</dialog>
 <script>
 (function () {
   var input = document.getElementById('q');
@@ -972,6 +1022,437 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
     }
     if (none) none.classList.toggle('hidden', !(active && visibleCatalog === 0 && harnessVisibleTotal === 0));
   }
+  var detailDialog = document.getElementById('detail-dialog');
+  var detailTitle = document.getElementById('detail-title');
+  var detailSub = document.getElementById('detail-sub');
+  var detailBody = document.getElementById('detail-body');
+  var detailClose = document.getElementById('detail-close');
+  var issueCache = null;
+  var issueLoading = null;
+  var SEV_LABELS = { error: 'error', high: 'high', warn: 'warning', medium: 'medium', info: 'info', low: 'low' };
+  var SEV_RANK = { error: 0, high: 0, warn: 1, medium: 1, info: 2, low: 2 };
+  var DETAIL_HELP = {
+    doctor: {
+      en: 'Static hub health check: missing metadata, broken file references, duplicate content, unused files, and setup/agent/MCP definition problems. Warnings and infos are advisory; errors fail doctor --strict.',
+      tr: 'Statik hub sağlık denetimi: eksik metadata, kırık dosya referansları, kopya içerik, kullanılmayan dosyalar ve setup/agent/MCP tanım sorunları. Uyarı ve bilgiler tavsiyedir; hatalar doctor --strict çalıştırmasını başarısız yapar.'
+    },
+    security: {
+      en: 'Static heuristic scan for risky patterns: destructive commands, prompt injection, credential access, hardcoded secrets, and suspicious URLs. Secret values are redacted; findings are advisory, not a security guarantee.',
+      tr: "Riskli desenler için statik sezgisel tarama: yıkıcı komutlar, prompt injection, kimlik bilgisi erişimi, sabit kodlanmış secret'lar ve şüpheli URL'ler. Secret değerleri maskelenir; bulgular tavsiyedir, güvenlik garantisi değildir."
+    },
+    deps: {
+      en: 'Dependency declarations from skills/<name>/deps.json: missing hub references, cycles, PATH commands, and required env variable names. Env values are never shown.',
+      tr: 'skills/<ad>/deps.json bağımlılık bildirimleri: eksik hub başvuruları, döngüler, PATH komutları ve gerekli env değişkeni adları. Env değerleri asla gösterilmez.'
+    },
+    eval: {
+      en: 'Offline static quality rubric (0-100, A-F): metadata, structure, documentation, safety, and clarity. It is a heuristic score, not a quality guarantee.',
+      tr: 'Çevrimdışı statik kalite rubriği (0-100, A-F): metadata, yapı, dokümantasyon, güvenlik ve netlik. Sezgisel bir puandır, kalite garantisi değildir.'
+    },
+    lock: {
+      en: 'Compares skill versions and content hashes with hub.lock.json. missing = no lockfile; changed = content differs from lock; unlocked = skill has no lock entry.',
+      tr: "Skill sürümleri ve içerik hash'lerini hub.lock.json ile karşılaştırır. missing = lock dosyası yok; changed = içerik lock'tan farklı; unlocked = skill'in lock kaydı yok."
+    }
+  };
+  var HEALTH_TITLES = {
+    doctor: 'Doctor details',
+    security: 'Security findings',
+    eval: 'Eval summary',
+    deps: 'Dependency details',
+    lock: 'Lock status'
+  };
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+  function appendHelp(parent, topic) {
+    var help = DETAIL_HELP[topic];
+    if (!help) return;
+    var box = el('div', 'detail-help');
+    box.appendChild(el('p', '', 'EN: ' + help.en));
+    var tr = el('p', '', 'TR: ' + help.tr);
+    tr.setAttribute('lang', 'tr');
+    box.appendChild(tr);
+    parent.appendChild(box);
+  }
+  function appendAllHelp(parent) {
+    var wrap = el('details', 'detail-more');
+    wrap.appendChild(el('summary', '', 'What do the badges mean?'));
+    ['doctor', 'security', 'deps', 'eval', 'lock'].forEach(function (topic) {
+      appendHelp(wrap, topic);
+    });
+    wrap.style.display = 'flex';
+    wrap.style.flexDirection = 'column';
+    wrap.style.gap = '8px';
+    parent.appendChild(wrap);
+  }
+  function severityPill(severity) {
+    return el('span', 'sev ' + String(severity || ''), SEV_LABELS[severity] || severity || 'issue');
+  }
+  function issueList(issues, opts) {
+    opts = opts || {};
+    var list = el('ul', 'detail-list');
+    (Array.isArray(issues) ? issues : []).forEach(function (issue) {
+      if (!issue) return;
+      var li = el('li');
+      li.appendChild(severityPill(issue.severity));
+      var body = el('div', 'detail-msg');
+      if (opts.itemLabel && issue._item) body.appendChild(el('div', 'detail-location', issue._item));
+      body.appendChild(el('div', '', issue.message || '(no message)'));
+      var bits = [];
+      if (issue.file) bits.push(issue.file + (issue.line ? ':' + issue.line : ''));
+      if (issue.code) bits.push(issue.code);
+      if (bits.length) body.appendChild(el('code', 'detail-code', bits.join(' · ')));
+      li.appendChild(body);
+      list.appendChild(li);
+    });
+    return list;
+  }
+  function renderItemModal(key, item, topic) {
+    detailTitle.textContent = key;
+    detailSub.textContent = 'Details for ' + item.type + '/' + item.name;
+    detailBody.textContent = '';
+    if (topic && DETAIL_HELP[topic]) appendHelp(detailBody, topic);
+    else appendAllHelp(detailBody);
+    var sections = {};
+
+    var doctorIssues = Array.isArray(item.doctor) ? item.doctor : [];
+    var secDoctor = el('section', 'detail-section');
+    secDoctor.id = 'detail-sec-doctor';
+    sections.doctor = secDoctor;
+    var doctorHead = el('h3');
+    doctorHead.appendChild(document.createTextNode('Doctor'));
+    doctorHead.appendChild(el('span', 'count', String(doctorIssues.length)));
+    secDoctor.appendChild(doctorHead);
+    if (doctorIssues.length) secDoctor.appendChild(issueList(doctorIssues));
+    else secDoctor.appendChild(el('p', 'detail-empty', 'No doctor issues.'));
+    detailBody.appendChild(secDoctor);
+
+    var securityIssues = Array.isArray(item.security) ? item.security : [];
+    var secSecurity = el('section', 'detail-section');
+    secSecurity.id = 'detail-sec-security';
+    sections.security = secSecurity;
+    var securityHead = el('h3');
+    securityHead.appendChild(document.createTextNode('Security'));
+    securityHead.appendChild(el('span', 'count', String(securityIssues.length)));
+    secSecurity.appendChild(securityHead);
+    if (securityIssues.length) secSecurity.appendChild(issueList(securityIssues));
+    else secSecurity.appendChild(el('p', 'detail-empty', 'No security findings.'));
+    detailBody.appendChild(secSecurity);
+
+    var depsIssues = Array.isArray(item.deps) ? item.deps : [];
+    var secDeps = el('section', 'detail-section');
+    secDeps.id = 'detail-sec-deps';
+    sections.deps = secDeps;
+    var depsHead = el('h3');
+    depsHead.appendChild(document.createTextNode('Dependencies'));
+    depsHead.appendChild(el('span', 'count', String(depsIssues.length)));
+    secDeps.appendChild(depsHead);
+    if (depsIssues.length) secDeps.appendChild(issueList(depsIssues));
+    else secDeps.appendChild(el('p', 'detail-empty', 'No dependency issues.'));
+    detailBody.appendChild(secDeps);
+
+    var evalDetails = item.eval && typeof item.eval === 'object' ? item.eval : null;
+    var secEval = el('section', 'detail-section');
+    secEval.id = 'detail-sec-eval';
+    sections.eval = secEval;
+    var evalHead = el('h3');
+    evalHead.appendChild(document.createTextNode('Eval'));
+    if (evalDetails) evalHead.appendChild(el('span', 'count', String(evalDetails.grade || '?') + ' (' + String(evalDetails.score) + ')'));
+    secEval.appendChild(evalHead);
+    if (evalDetails) {
+      var dims = evalDetails.dimensions && typeof evalDetails.dimensions === 'object' ? evalDetails.dimensions : {};
+      var evalMax = { metadata: 25, structure: 25, documentation: 20, safety: 20, clarity: 10 };
+      var dl = el('dl', 'detail-kv');
+      Object.keys(dims).forEach(function (dim) {
+        dl.appendChild(el('dt', '', dim));
+        dl.appendChild(el('dd', '', String(dims[dim]) + (evalMax[dim] ? ' / ' + evalMax[dim] : '')));
+      });
+      if (dl.childNodes.length) secEval.appendChild(dl);
+      var failed = Array.isArray(evalDetails.failedChecks) ? evalDetails.failedChecks : [];
+      if (failed.length) {
+        var failList = el('ul', 'detail-list');
+        failed.forEach(function (check) {
+          var li = el('li');
+          li.appendChild(el('span', 'sev warn', 'failed'));
+          var body = el('div', 'detail-msg');
+          body.appendChild(el('div', '', String(check.id || 'check')));
+          li.appendChild(body);
+          failList.appendChild(li);
+        });
+        secEval.appendChild(failList);
+      } else {
+        secEval.appendChild(el('p', 'detail-empty', 'All rubric checks passed.'));
+      }
+    } else {
+      secEval.appendChild(el('p', 'detail-empty', 'Eval applies to skills only.'));
+    }
+    detailBody.appendChild(secEval);
+
+    var lockState = item.lock && typeof item.lock === 'object' ? String(item.lock.state || 'missing') : 'missing';
+    var secLock = el('section', 'detail-section');
+    secLock.id = 'detail-sec-lock';
+    sections.lock = secLock;
+    var lockHead = el('h3');
+    lockHead.appendChild(document.createTextNode('Lock'));
+    lockHead.appendChild(el('span', 'count', lockState));
+    secLock.appendChild(lockHead);
+    secLock.appendChild(el('p', 'detail-empty', 'Lock state: ' + lockState));
+    detailBody.appendChild(secLock);
+
+    if (topic && sections[topic]) {
+      window.setTimeout(function () {
+        try { sections[topic].scrollIntoView({ block: 'start' }); } catch (e) { /* ignore */ }
+      }, 30);
+    }
+  }
+  function allIssues(data, field) {
+    var out = [];
+    var items = data && data.items ? data.items : {};
+    Object.keys(items).forEach(function (key) {
+      var list = items[key] && Array.isArray(items[key][field]) ? items[key][field] : [];
+      list.forEach(function (issue) {
+        var copy = {};
+        Object.keys(issue || {}).forEach(function (k) { copy[k] = issue[k]; });
+        copy._item = key;
+        out.push(copy);
+      });
+    });
+    out.sort(function (a, b) {
+      var ra = SEV_RANK[a.severity] === undefined ? 9 : SEV_RANK[a.severity];
+      var rb = SEV_RANK[b.severity] === undefined ? 9 : SEV_RANK[b.severity];
+      if (ra !== rb) return ra - rb;
+      return String(a._item || '').localeCompare(String(b._item || '')) || String(a.code || '').localeCompare(String(b.code || ''));
+    });
+    return out;
+  }
+  function renderHealthModal(topic, data) {
+    detailBody.textContent = '';
+    appendHelp(detailBody, topic);
+    var health = data && data.health ? data.health : {};
+    if (topic === 'doctor') {
+      var issues = allIssues(data, 'doctor');
+      var important = issues.filter(function (x) { return x.severity !== 'info'; });
+      var infos = issues.filter(function (x) { return x.severity === 'info'; });
+      var errors = important.filter(function (x) { return x.severity === 'error'; }).length;
+      var warnings = important.filter(function (x) { return x.severity === 'warn'; }).length;
+      var summary = el('div', 'detail-summary');
+      summary.appendChild(el('span', 'badge error', errors + ' error' + (errors === 1 ? '' : 's')));
+      summary.appendChild(el('span', 'badge warn', warnings + ' warning' + (warnings === 1 ? '' : 's')));
+      summary.appendChild(el('span', 'badge muted', infos.length + ' info' + (infos.length === 1 ? '' : 's')));
+      detailBody.appendChild(summary);
+      var sec = el('section', 'detail-section');
+      var head = el('h3');
+      head.appendChild(document.createTextNode('Warnings and errors'));
+      head.appendChild(el('span', 'count', String(important.length)));
+      sec.appendChild(head);
+      if (important.length) sec.appendChild(issueList(important, { itemLabel: true }));
+      else sec.appendChild(el('p', 'detail-empty', 'No warnings or errors.'));
+      if (infos.length) {
+        var more = el('details', 'detail-more');
+        more.appendChild(el('summary', '', 'Show infos (' + infos.length + ')'));
+        more.appendChild(issueList(infos, { itemLabel: true }));
+        sec.appendChild(more);
+      }
+      detailBody.appendChild(sec);
+      return;
+    }
+    if (topic === 'security') {
+      var findings = allIssues(data, 'security');
+      var sh = health.security || {};
+      var summaryS = el('div', 'detail-summary');
+      summaryS.appendChild(el('span', 'badge error', (Number(sh.high) || 0) + ' high'));
+      summaryS.appendChild(el('span', 'badge warn', (Number(sh.medium) || 0) + ' medium'));
+      summaryS.appendChild(el('span', 'badge muted', (Number(sh.low) || 0) + ' low'));
+      detailBody.appendChild(summaryS);
+      var secS = el('section', 'detail-section');
+      var hs = el('h3');
+      hs.appendChild(document.createTextNode('Findings'));
+      hs.appendChild(el('span', 'count', String(findings.length)));
+      secS.appendChild(hs);
+      if (findings.length) secS.appendChild(issueList(findings, { itemLabel: true }));
+      else secS.appendChild(el('p', 'detail-empty', 'No security findings.'));
+      detailBody.appendChild(secS);
+      return;
+    }
+    if (topic === 'deps') {
+      var depsIssues = allIssues(data, 'deps');
+      var secD = el('section', 'detail-section');
+      var hd = el('h3');
+      hd.appendChild(document.createTextNode('Dependency issues'));
+      hd.appendChild(el('span', 'count', String(depsIssues.length)));
+      secD.appendChild(hd);
+      if (depsIssues.length) secD.appendChild(issueList(depsIssues, { itemLabel: true }));
+      else secD.appendChild(el('p', 'detail-empty', 'No dependency issues.'));
+      detailBody.appendChild(secD);
+      return;
+    }
+    if (topic === 'eval') {
+      var eh = health.eval || {};
+      var summaryE = el('div', 'detail-summary');
+      summaryE.appendChild(el('span', 'badge', 'average ' + (eh.average != null ? eh.average : '-')));
+      summaryE.appendChild(el('span', 'badge', 'skills ' + (Number(eh.count) || 0)));
+      if (eh.grades && typeof eh.grades === 'object') {
+        Object.keys(eh.grades).forEach(function (g) {
+          summaryE.appendChild(el('span', 'badge muted', g + ': ' + eh.grades[g]));
+        });
+      }
+      detailBody.appendChild(summaryE);
+      var skills = [];
+      var itemsE = data && data.items ? data.items : {};
+      Object.keys(itemsE).forEach(function (key) {
+        var it = itemsE[key];
+        if (it && it.eval && typeof it.eval === 'object') {
+          skills.push({ key: key, score: Number(it.eval.score) || 0, grade: it.eval.grade || '?' });
+        }
+      });
+      skills.sort(function (a, b) { return a.score - b.score || a.key.localeCompare(b.key); });
+      var secE = el('section', 'detail-section');
+      var he = el('h3');
+      he.appendChild(document.createTextNode('Skills by score (lowest first)'));
+      he.appendChild(el('span', 'count', String(skills.length)));
+      secE.appendChild(he);
+      if (skills.length) {
+        var skillList = el('ul', 'detail-list');
+        skills.forEach(function (s) {
+          var li = el('li');
+          var tone = s.score >= 80 ? 'ok' : (s.score >= 60 ? 'warn' : 'error');
+          li.appendChild(el('span', 'sev ' + tone, s.grade + ' (' + s.score + ')'));
+          var body = el('div', 'detail-msg');
+          body.appendChild(el('div', '', s.key));
+          li.appendChild(body);
+          skillList.appendChild(li);
+        });
+        secE.appendChild(skillList);
+      } else {
+        secE.appendChild(el('p', 'detail-empty', 'No skill scores available.'));
+      }
+      detailBody.appendChild(secE);
+      return;
+    }
+    if (topic === 'lock') {
+      var lh = health.lock || {};
+      var lockState = !lh.present ? 'missing' : !lh.valid ? 'invalid' : lh.outdated ? 'outdated' : 'locked';
+      var summaryL = el('div', 'detail-summary');
+      var lockTone = lockState === 'locked' ? 'ok' : lockState === 'invalid' ? 'error' : lockState === 'missing' ? 'muted' : 'warn';
+      summaryL.appendChild(el('span', 'badge ' + lockTone, 'lock ' + lockState));
+      summaryL.appendChild(el('span', 'badge muted', 'added ' + (Number(lh.added) || 0)));
+      summaryL.appendChild(el('span', 'badge muted', 'removed ' + (Number(lh.removed) || 0)));
+      summaryL.appendChild(el('span', 'badge muted', 'changed ' + (Number(lh.changed) || 0)));
+      detailBody.appendChild(summaryL);
+      var counts = {};
+      var itemsL = data && data.items ? data.items : {};
+      Object.keys(itemsL).forEach(function (key) {
+        if (!itemsL[key] || !itemsL[key].lock) return;
+        var state = String(itemsL[key].lock.state || 'missing');
+        counts[state] = (counts[state] || 0) + 1;
+      });
+      var secL = el('section', 'detail-section');
+      var hl = el('h3');
+      hl.appendChild(document.createTextNode('Skill states'));
+      secL.appendChild(hl);
+      var states = Object.keys(counts).sort();
+      if (states.length) {
+        var stateList = el('ul', 'detail-list');
+        states.forEach(function (state) {
+          var li = el('li');
+          var tone = state === 'locked' ? 'ok' : state === 'missing' ? 'info' : 'warn';
+          li.appendChild(el('span', 'sev ' + tone, state));
+          var body = el('div', 'detail-msg');
+          body.appendChild(el('div', '', String(counts[state]) + ' skill(s)'));
+          li.appendChild(body);
+          stateList.appendChild(li);
+        });
+        secL.appendChild(stateList);
+      } else {
+        secL.appendChild(el('p', 'detail-empty', 'No skill lock states available.'));
+      }
+      if (lockState === 'missing') {
+        secL.appendChild(el('p', 'detail-empty', 'Create hub.lock.json with "wisehub lock --apply" and commit it to enable locked badges.'));
+      }
+      detailBody.appendChild(secL);
+    }
+  }
+  function closeIssueDialog() {
+    if (!detailDialog) return;
+    if (typeof detailDialog.close === 'function') detailDialog.close();
+    else detailDialog.removeAttribute('open');
+  }
+  function openIssueDialog(title, subtitle) {
+    if (!detailDialog) return;
+    detailTitle.textContent = title;
+    detailSub.textContent = subtitle || '';
+    detailBody.textContent = '';
+    if (typeof detailDialog.showModal === 'function') {
+      if (!detailDialog.open) detailDialog.showModal();
+    } else {
+      detailDialog.setAttribute('open', '');
+    }
+  }
+  function loadIssueDetails() {
+    if (issueCache) return Promise.resolve(issueCache);
+    if (issueLoading) return issueLoading;
+    issueLoading = fetch('/api/v1/issues', { cache: 'no-store' }).then(function (res) {
+      if (!res.ok) throw new Error('http-' + res.status);
+      return res.json();
+    }).then(function (data) {
+      issueCache = data;
+      issueLoading = null;
+      return data;
+    }).catch(function (err) {
+      issueLoading = null;
+      throw err;
+    });
+    return issueLoading;
+  }
+  function openItemDetails(key, topic) {
+    openIssueDialog(key, 'Loading details…');
+    detailBody.appendChild(el('p', 'detail-empty', 'Loading details…'));
+    loadIssueDetails().then(function (data) {
+      var item = data && data.items && data.items[key] ? data.items[key] : null;
+      if (!item) {
+        detailTitle.textContent = key;
+        detailSub.textContent = '';
+        detailBody.textContent = '';
+        detailBody.appendChild(el('p', 'detail-empty', 'No details found for this item.'));
+        return;
+      }
+      renderItemModal(key, item, topic);
+    }).catch(function () {
+      detailBody.textContent = '';
+      detailBody.appendChild(el('p', 'detail-empty', 'Could not load details from /api/v1/issues.'));
+    });
+  }
+  function openHealthDetails(topic) {
+    var title = HEALTH_TITLES[topic] || 'Details';
+    openIssueDialog(title, 'Hub-wide summary');
+    detailBody.appendChild(el('p', 'detail-empty', 'Loading details…'));
+    loadIssueDetails().then(function (data) {
+      detailTitle.textContent = title;
+      renderHealthModal(topic, data);
+    }).catch(function () {
+      detailBody.textContent = '';
+      detailBody.appendChild(el('p', 'detail-empty', 'Could not load details from /api/v1/issues.'));
+    });
+  }
+  if (detailClose) detailClose.addEventListener('click', closeIssueDialog);
+  if (detailDialog) {
+    detailDialog.addEventListener('click', function (ev) {
+      if (ev.target === detailDialog) closeIssueDialog();
+    });
+    detailDialog.addEventListener('close', function () { detailBody.textContent = ''; });
+  }
+  document.addEventListener('click', function (ev) {
+    var target = ev.target && ev.target.closest ? ev.target.closest('[data-detail-key],[data-health-topic]') : null;
+    if (!target) return;
+    if (target.hasAttribute('data-health-topic')) {
+      openHealthDetails(target.getAttribute('data-health-topic'));
+    } else {
+      openItemDetails(target.getAttribute('data-detail-key'), target.getAttribute('data-detail-topic') || '');
+    }
+  });
+
   var sideLinks = Array.prototype.slice.call(document.querySelectorAll('.side-link[data-nav]'));
   function updateActiveNav() {
     if (!sideLinks.length) return;
@@ -1373,6 +1854,26 @@ function createRegistryServer({
         return;
       }
 
+      if (pathname === '/api/v1/issues') {
+        const registry = buildRegistry({ resolved, now: currentDate() });
+        const catalogItems = registry.catalog && registry.catalog.items ? registry.catalog.items : {};
+        const items = {};
+        for (const [key, entry] of Object.entries(catalogItems)) {
+          const slash = key.indexOf('/');
+          items[key] = {
+            type: key.slice(0, slash),
+            name: key.slice(slash + 1),
+            ...(entry && entry.details ? entry.details : {}),
+          };
+        }
+        sendJson(res, method, 200, {
+          generatedAt: registry.generatedAt,
+          health: registry.catalog ? registry.catalog.health : null,
+          items,
+        });
+        return;
+      }
+
       if (pathname === '/api/v1/audit') {
         if (trustedProxy && !hasCapability(identity.role, 'audit:read')) {
           sendJson(res, method, 403, { error: 'forbidden', role: identity.role });
@@ -1494,6 +1995,7 @@ function createRegistryServer({
               item,
               metadata: entry && entry.metadata ? entry.metadata : { status: DEFAULT_STATUS },
               badges: entry && entry.badges ? entry.badges : {},
+              details: entry && entry.details ? entry.details : {},
             });
             return;
           }

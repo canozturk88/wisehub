@@ -217,6 +217,17 @@ test('buildRegistry katalog metadata + güven rozetleri + durum + arama/filtre',
   assert.ok(beta.deps.errors >= 1);
   assert.equal(beta.lock.state, 'missing');
 
+  const betaDetails = registry.catalog.items['skills/beta'].details;
+  assert.ok(betaDetails.doctor.some((i) => i.code === 'skill.unused-file' && i.severity === 'info'));
+  assert.ok(betaDetails.security.some((i) => i.code === 'security.remote-code-exec' && i.severity === 'high'));
+  assert.ok(betaDetails.security.every((i) => typeof i.file === 'string' && typeof i.message === 'string'));
+  assert.ok(betaDetails.deps.some((i) => i.code === 'deps.missing-skill' && i.severity === 'error'));
+  assert.equal(betaDetails.lock.state, 'missing');
+  assert.equal(typeof alphaEntry.details.eval.score, 'number');
+  assert.ok(Array.isArray(alphaEntry.details.eval.failedChecks));
+  assert.ok(alphaEntry.details.eval.failedChecks.every((c) => typeof c.id === 'string'));
+  assert.ok(!JSON.stringify(registry.catalog.items['skills/beta'].details).includes('1.2.3.4'));
+
   const reviewer = registry.catalog.items['agents/reviewer'].badges;
   assert.equal(reviewer.doctor.status, 'ok');
   assert.equal(reviewer.security.status, 'ok');
@@ -233,6 +244,7 @@ test('buildRegistry katalog metadata + güven rozetleri + durum + arama/filtre',
   assert.equal(cmdLock({ resolved, apply: true, json: true, log: (...a) => logs.push(a.join(' ')), now }), 0);
   const locked = buildRegistry({ resolved, now });
   assert.equal(locked.catalog.items['skills/alpha'].badges.lock.state, 'locked');
+  assert.equal(locked.catalog.items['skills/alpha'].details.lock.state, 'locked');
   assert.equal(locked.catalog.health.lock.present, true);
   assert.equal(locked.catalog.health.lock.valid, true);
   assert.equal(locked.catalog.health.lock.outdated, false);
@@ -240,6 +252,7 @@ test('buildRegistry katalog metadata + güven rozetleri + durum + arama/filtre',
   fs.appendFileSync(path.join(hub, 'skills', 'alpha', 'SKILL.md'), '\nChanged after lock.\n');
   const drifted = buildRegistry({ resolved, now });
   assert.equal(drifted.catalog.items['skills/alpha'].badges.lock.state, 'changed');
+  assert.equal(drifted.catalog.items['skills/alpha'].details.lock.state, 'changed');
   assert.equal(drifted.catalog.health.lock.outdated, true);
 
   const s1 = searchCatalog(registry, new URLSearchParams({ q: 'docs alpha' }));

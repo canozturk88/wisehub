@@ -343,6 +343,23 @@ test('registry catalog metadata + search API + dashboard filtre/rozet/escaping',
     const itemJson = JSON.parse(item.body);
     assert.equal(itemJson.metadata.owner, 'Platform & Ops');
     assert.equal(itemJson.badges.doctor.status, 'ok');
+    assert.ok(itemJson.details && Array.isArray(itemJson.details.doctor));
+    assert.ok(itemJson.details.eval && typeof itemJson.details.eval.score === 'number');
+
+    const issues = await request(port, 'GET', '/api/v1/issues');
+    assert.equal(issues.status, 200);
+    const issuesJson = JSON.parse(issues.body);
+    assert.equal(issuesJson.health.doctor.grade.length, 1);
+    assert.equal(issuesJson.items['skills/alpha'].type, 'skills');
+    assert.equal(issuesJson.items['skills/alpha'].name, 'alpha');
+    assert.ok(Array.isArray(issuesJson.items['skills/alpha'].doctor));
+    assert.ok(Array.isArray(issuesJson.items['skills/alpha'].security));
+    assert.ok(Array.isArray(issuesJson.items['skills/alpha'].deps));
+    assert.equal(issuesJson.items['skills/alpha'].lock.state, 'missing');
+    assert.ok(!issues.body.includes('registry-secret-value'));
+    const headIssues = await request(port, 'HEAD', '/api/v1/issues');
+    assert.equal(headIssues.status, 200);
+    assert.equal(headIssues.body, '');
     const plainItem = await request(port, 'GET', '/api/v1/items/agents/reviewer');
     assert.equal(plainItem.status, 200);
     const plainJson = JSON.parse(plainItem.body);
@@ -404,6 +421,11 @@ test('registry catalog metadata + search API + dashboard filtre/rozet/escaping',
     assert.ok(dash.body.includes('class="sidebar"'));
     assert.ok(dash.body.includes('class="sidebar-nav"'));
     assert.ok(dash.body.includes('class="topbar"'));
+    assert.ok(dash.body.includes('id="detail-dialog"'));
+    assert.ok(dash.body.includes('data-health-topic="doctor"'));
+    assert.ok(dash.body.includes('data-detail-key="skills/alpha"'));
+    assert.ok(dash.body.includes('data-detail-topic="eval"'));
+    assert.ok(dash.body.includes('class="detail-link"'));
     assert.ok(dash.body.includes('id="filter-status"'));
     assert.ok(dash.body.includes('id="filter-type"'));
     assert.ok(dash.body.includes('id="filter-tag"'));
@@ -417,7 +439,8 @@ test('registry catalog metadata + search API + dashboard filtre/rozet/escaping',
     assert.ok(dash.body.includes('data-collection="Platform Core"'));
     assert.ok(dash.body.includes('data-source="https://github.com/acme/ai-hub"'));
     assert.ok(dash.body.includes('collection: Platform Core'));
-    assert.ok(dash.body.includes('source: github.com/acme/ai-hub'));
+    assert.ok(dash.body.includes('>github.com/acme/ai-hub</a>'));
+    assert.ok(!dash.body.includes('source: github.com/acme/ai-hub'));
     assert.ok(dash.body.includes('class="group-head"'));
     assert.ok(dash.body.includes('<h3>Platform Core</h3>'));
     assert.ok(dash.body.includes('href="https://github.com/acme/ai-hub"'));

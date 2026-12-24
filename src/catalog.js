@@ -8,7 +8,7 @@ const {
   DEFAULT_STATUS,
 } = require('./catalog-meta.js');
 const { runDoctor } = require('./doctor.js');
-const { scanSecurity } = require('./security.js');
+const { scanSecurity, SECURITY_PATTERNS } = require('./security.js');
 const { evaluateSkills } = require('./eval.js');
 const { checkDeps } = require('./deps.js');
 const { readHubLock, computeOutdated } = require('./versioning.js');
@@ -77,6 +77,24 @@ function sanitizeLockError(err) {
   return 'invalid-json';
 }
 
+const HARDCODED_SECRET_RE = (() => {
+  const pattern = SECURITY_PATTERNS.find((p) => p.code === 'security.hardcoded-secret');
+  if (!pattern || !pattern.regex) return null;
+  try {
+    const flags = pattern.regex.flags.includes('g') ? pattern.regex.flags : `${pattern.regex.flags}g`;
+    return new RegExp(pattern.regex.source, flags);
+  } catch {
+    return null;
+  }
+})();
+
+function sanitizeDetailMessage(value, max = 600) {
+  let out = value === null || value === undefined ? '' : String(value);
+  out = out.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (HARDCODED_SECRET_RE) out = out.replace(HARDCODED_SECRET_RE, '[redacted]');
+  return out.length > max ? `${out.slice(0, max - 3)}...` : out;
+}
+
 function buildCatalog({ resolved, items, metadataResult } = {}) {
   const safeItems = items && typeof items === 'object' ? items : {};
   const metaItems = metadataResult && metadataResult.items && typeof metadataResult.items === 'object'
@@ -114,6 +132,7 @@ function buildCatalog({ resolved, items, metadataResult } = {}) {
     entries.set(entry.key, {
       metadata: { ...meta, status },
       badges: {},
+      details: { doctor: [], security: [], deps: [] },
     });
   }
 
@@ -135,11 +154,20 @@ function buildCatalog({ resolved, items, metadataResult } = {}) {
       if (!issue) continue;
       const type = SCOPE_TO_TYPE[issue.scope];
       if (!type || typeof issue.name !== 'string') continue;
-      const c = counts.get(itemKey(type, issue.name));
+      const key = itemKey(type, issue.name);
+      const c = counts.get(key);
       if (!c) continue;
       if (issue.severity === 'error') c.errors += 1;
       else if (issue.severity === 'warn') c.warnings += 1;
       else if (issue.severity === 'info') c.infos += 1;
+      const detailEntry = entries.get(key);
+      if (detailEntry && detailEntry.details) {
+        detailEntry.details.doctor.push({
+          severity: issue.severity,
+          code: issue.code,
+          message: sanitizeDetailMessage(issue.message),
+        });
+      }
     }
     for (const [key, c] of counts) {
       const badge = { status: classifyDoctor(c.errors, c.warnings), ...c };
@@ -171,11 +199,22 @@ function buildCatalog({ resolved, items, metadataResult } = {}) {
         name = m[1];
       }
       if (!type) continue;
-      const c = counts.get(itemKey(type, name));
+      const key = itemKey(type, name);
+      const c = counts.get(key);
       if (!c) continue;
       if (finding.severity === 'high') c.high += 1;
       else if (finding.severity === 'medium') c.medium += 1;
       else if (finding.severity === 'low') c.low += 1;
+      const detailEntry = entries.get(key);
+      if (detailEntry && detailEntry.details) {
+        detailEntry.details.security.push({
+          severity: finding.severity,
+          code: finding.code,
+          file: finding.file,
+          line: finding.line,
+          message: sanitizeDetailMessage(finding.message),
+        });
+      }
     }
     for (const [key, c] of counts) {
       entries.get(key).badges.security = {
@@ -196,6 +235,14 @@ function buildCatalog({ resolved, items, metadataResult } = {}) {
         score: skill.score,
         grade: skill.grade,
       };
+      entry.details.eval = {
+        score: skill.score,
+        grade: skill.grade,
+        dimensions: skill.dimensions && typeof skill.dimensions === 'object' ? { ...skill.dimensions } : {},
+        failedChecks: Array.isArray(skill.checks)
+          ? skill.checks.filter((c) => c && !c.passed).map((c) => ({ id: c.id, points: c.points }))
+          : [],
+      };
     }
   }
 
@@ -207,10 +254,19 @@ function buildCatalog({ resolved, items, metadataResult } = {}) {
     }
     for (const issue of Array.isArray(depsRes.issues) ? depsRes.issues : []) {
       if (!issue || typeof issue.skill !== 'string') continue;
-      const c = counts.get(itemKey('skills', issue.skill));
+      const key = itemKey('skills', issue.skill);
+      const c = counts.get(key);
       if (!c) continue;
       if (issue.severity === 'error') c.errors += 1;
       else if (issue.severity === 'warn') c.warnings += 1;
+      const detailEntry = entries.get(key);
+      if (detailEntry && detailEntry.details) {
+        detailEntry.details.deps.push({
+          severity: issue.severity,
+          code: issue.code,
+          message: sanitizeDetailMessage(issue.message),
+        });
+      }
     }
     for (const [key, c] of counts) {
       const entry = entries.get(key);
@@ -244,6 +300,7 @@ function buildCatalog({ resolved, items, metadataResult } = {}) {
       else state = 'locked';
     }
     entries.get(entry.key).badges.lock = { state };
+    entries.get(entry.key).details.lock = { state };
   }
 
   const statusCounts = {};

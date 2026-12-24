@@ -2,6 +2,15 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.15.0] - 2026-12-24
+
+### Added
+
+- **Explainable trust badges and issue details:** every catalog item now carries a secret-safe `details` object (`doctor`, `security`, `deps` issue lists with `severity`/`code`/`message` and relative file/line locations, `eval` dimensions + failed checks, and `lock` state). Issue messages are control-character stripped, length-capped, and hardcoded-secret patterns are replaced with `[redacted]`; env/header values are never included.
+- **Dashboard detail modal:** trust badges on cards and hub-wide health badges (`doctor`, `security`, `eval`, `deps`, `lock`) are now buttons. Clicking opens an accessible dialog with plain-language EN/TR explanations of what each metric means, item-level or hub-wide issue lists grouped by severity (`infos` collapsed for doctor), eval dimension scores/failed checks, and lock guidance. Cards also expose a `Details` link; closing via ×, Escape, or backdrop is supported.
+- **API details:** new read-only `GET /api/v1/issues` returns `{ generatedAt, health, items: { "<type>/<name>": { type, name, doctor, security, deps, eval, lock } } }`; `GET /api/v1/items/<type>/<name>` now includes `details`; `/api/v1/catalog` item entries are additive with `details`.
+- **Dashboard polish:** card source chips now show only the clickable repository link text (no `source:` prefix; hover title retains the source URL). Tests and docs updated; tests total 333.
+
 ## [1.14.0] - 2026-12-24
 
 ### Changed
