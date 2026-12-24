@@ -400,6 +400,10 @@ test('registry catalog metadata + search API + dashboard filtre/rozet/escaping',
 
     const dash = await request(port, 'GET', '/dashboard');
     assert.equal(dash.status, 200);
+    assert.ok(dash.body.includes('class="app"'));
+    assert.ok(dash.body.includes('class="sidebar"'));
+    assert.ok(dash.body.includes('class="sidebar-nav"'));
+    assert.ok(dash.body.includes('class="topbar"'));
     assert.ok(dash.body.includes('id="filter-status"'));
     assert.ok(dash.body.includes('id="filter-type"'));
     assert.ok(dash.body.includes('id="filter-tag"'));

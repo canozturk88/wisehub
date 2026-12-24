@@ -2,6 +2,12 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.14.0] - 2026-12-24
+
+### Changed
+
+- **Full-page dashboard panel layout:** `/dashboard` now fills the viewport as a control panel instead of a centered 1120px column. Adds a sticky dark navigation sidebar (Overview, This machine, item types with live counts, Catalog portal/JSON/Search links, write status), a sticky top bar with catalog search, full-width stats/filter/group/card grids, panel-style collection group headers with clickable source links, active-section sidebar highlighting on scroll, and a responsive mobile layout (horizontal scrollable nav, two-column stats, no horizontal overflow). Dashboard markup assertions added; tests total 333.
+
 ## [1.13.0] - 2026-12-24
 
 ### Added

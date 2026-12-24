@@ -463,6 +463,7 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
   const catalog = registry.catalog && typeof registry.catalog === 'object' ? registry.catalog : {};
   const catalogItems = catalog.items && typeof catalog.items === 'object' ? catalog.items : {};
   const metadata = catalog.metadata && typeof catalog.metadata === 'object' ? catalog.metadata : null;
+  const harnesses = machine && Array.isArray(machine.harnesses) ? machine.harnesses : [];
 
   const statCards = DASHBOARD_SECTIONS.map((s) => {
     const n = Number(counts[s.key]) || 0;
@@ -543,7 +544,6 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
     <span id="filter-summary" class="filter-summary" aria-live="polite"></span>
   </section>`;
 
-  const harnesses = machine && Array.isArray(machine.harnesses) ? machine.harnesses : [];
   const machineHtml = harnesses.length
     ? `<section class="section" id="sec-machine">
         <div class="section-head">
@@ -620,6 +620,13 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
       ${bodyHtml}
     </section>`;
   }).join('');
+
+  const navItems = [
+    { id: 'top', label: 'Overview', count: null },
+    ...(harnesses.length ? [{ id: 'sec-machine', label: 'This machine', count: harnesses.length }] : []),
+    ...DASHBOARD_SECTIONS.map((s) => ({ id: `sec-${s.key}`, label: s.label, count: Number(counts[s.key]) || 0 })),
+  ];
+  const sidebarNavHtml = navItems.map((item) => `<a class="side-link${item.id === 'top' ? ' active' : ''}" href="#${item.id}" data-nav="${item.id}"><span>${escapeHtml(item.label)}</span>${item.count === null ? '' : `<span class="side-count">${item.count}</span>`}</a>`).join('\n      ');
 
   const writesLabel = writesEnabled ? 'enabled' : 'disabled';
   const hubLabel = hubName ? hubName : 'hub';
@@ -736,11 +743,84 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
 .api-note{margin:12px 0 0;color:var(--muted);font-size:12px}
 .footer{margin-top:28px;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
 @media (max-width:640px){.shell{padding:20px 14px 40px}.grid{grid-template-columns:1fr}.hero{align-items:stretch}.search-wrap{max-width:none}.filter-summary{margin-left:0}}
+/* Full-page control panel layout */
+.app{display:grid;grid-template-columns:252px minmax(0,1fr);min-height:100vh}
+.sidebar{position:sticky;top:0;height:100vh;overflow:auto;background:#0f172a;color:#e2e8f0;border-right:1px solid #1e293b;padding:22px 14px 18px;display:flex;flex-direction:column;gap:22px}
+.sidebar .brand{align-items:center;gap:11px}
+.sidebar .brand-title{color:#f8fafc;font-size:16px}
+.sidebar .brand-sub{color:#94a3b8;line-height:1.4}
+.sidebar .brand-mark{width:38px;height:38px;flex:0 0 38px;border-radius:11px;box-shadow:0 8px 20px -10px rgba(96,165,250,.7)}
+.sidebar-nav{display:flex;flex-direction:column;gap:3px;margin-top:4px}
+.side-nav-label{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#64748b;padding:0 10px 5px}
+.side-link{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:9px;color:#cbd5e1;font-size:13px;font-weight:550;border:1px solid transparent;transition:background-color .12s ease,color .12s ease,border-color .12s ease}
+.side-link:hover{color:#f8fafc;background:rgba(148,163,184,.12)}
+.side-link.active{color:#f8fafc;background:rgba(96,165,250,.16);border-color:rgba(96,165,250,.28)}
+.side-link:focus-visible{outline:2px solid #93c5fd;outline-offset:2px;border-radius:8px}
+.side-count{font-size:11px;font-weight:650;color:#cbd5e1;background:rgba(148,163,184,.14);padding:1px 7px;border-radius:999px;font-variant-numeric:tabular-nums}
+.side-link.active .side-count{color:#dbeafe;background:rgba(96,165,250,.24)}
+.sidebar-footer{margin-top:auto;padding-top:16px;border-top:1px solid rgba(148,163,184,.18);display:flex;flex-direction:column;gap:6px}
+.sidebar-footer .side-link{font-size:12.5px;padding:6px 10px}
+.sidebar-footer .status-pill{background:rgba(148,163,184,.1);border-color:rgba(148,163,184,.22);color:#cbd5e1;margin-top:6px;justify-content:center}
+.sidebar-footer .status-pill.on{color:#6ee7b7;background:rgba(16,185,129,.14);border-color:rgba(52,211,153,.32)}
+.sidebar-footer .status-pill .dot{background:#94a3b8}
+.sidebar-footer .status-pill.on .dot{background:#34d399;box-shadow:0 0 0 3px rgba(16,185,129,.16)}
+.side-version{font-size:11px;color:#64748b;padding:4px 10px 0}
+.main{min-width:0;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:30;margin-bottom:0;padding:14px 28px;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+.topbar-title{display:flex;align-items:baseline;gap:8px;min-width:0}
+.topbar-crumb{font-size:14px;font-weight:700;letter-spacing:-.01em}
+.topbar-hub{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.topbar-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;flex:1 1 300px}
+.topbar .search-wrap{flex:1 1 240px;max-width:420px;min-width:180px}
+.content{flex:1;width:100%;padding:24px 28px 52px}
+.content .hero{margin-bottom:18px}
+.content .hero h1{font-size:clamp(24px,2.6vw,32px)}
+.hero{scroll-margin-top:78px}
+.section{scroll-margin-top:78px}
+#top{scroll-margin-top:78px}
+.stats{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:14px}
+.stat-card{padding:17px 18px 15px}
+.stat-value{font-size:34px}
+.hub-note{margin:8px 0 12px}
+.filters{padding:14px 16px;border-radius:14px}
+.filter-field{min-width:120px;flex:1 1 132px}
+.grid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;min-width:0}
+.card{padding:16px 16px;min-width:0}
+.group{margin:0 0 28px}
+.group-head{background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin:0 0 12px}
+.group-title h3{font-size:14px}
+.api-panel{margin-top:36px}
+@media (max-width:960px){
+  .app{display:block}
+  .sidebar{position:static;height:auto;overflow:visible;padding:12px 16px;flex-direction:row;align-items:center;flex-wrap:wrap;gap:10px 14px;border-right:0;border-bottom:1px solid #1e293b}
+  .sidebar .brand-sub{display:none}
+  .sidebar-nav{flex-direction:row;align-items:center;gap:4px;margin:0;order:3;flex:1 1 100%;max-width:100%;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+  .sidebar-nav::-webkit-scrollbar{display:none}
+  .side-nav-label{display:none}
+  .side-link{padding:7px 10px;white-space:nowrap;font-size:12.5px}
+  .sidebar-footer{display:none}
+  .topbar{position:static;padding:14px 18px}
+  .content{padding:18px 18px 42px}
+  .hero,.section,#top{scroll-margin-top:24px}
+}
+@media (max-width:640px){
+  .topbar-actions{flex:1 1 100%}
+  .topbar .search-wrap{max-width:none}
+  .content{padding:16px 14px 36px;overflow-x:clip}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stat-card:last-child{grid-column:span 2}
+  .filters{align-items:stretch}
+  .filter-field{min-width:0;flex:1 1 calc(50% - 10px)}
+  #filter-summary{flex-basis:100%;margin-left:0}
+  .grid{grid-template-columns:minmax(0,1fr)}
+  .card,.group,.section{min-width:0}
+  .group-head{align-items:flex-start}
+}
 </style>
 </head>
 <body>
-<div class="shell">
-  <header class="topbar">
+<div class="app">
+  <aside class="sidebar" aria-label="Dashboard navigation">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M12 7.2 6.4 16M12 7.2 17.6 16M7.2 18h9.6"/></svg>
@@ -750,54 +830,74 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
         <div class="brand-sub">Registry dashboard · hub: ${escapeHtml(hubLabel)}</div>
       </div>
     </div>
-    <nav class="topnav" aria-label="Quick links">
-      <a class="pill-link" href="/">Catalog portal</a>
-      <a class="pill-link" href="/api/v1/catalog">JSON API</a>
-      <span class="status-pill ${writesEnabled ? 'on' : ''}"><span class="dot"></span>Writes: ${writesLabel}</span>
+    <nav class="sidebar-nav" aria-label="Catalog sections">
+      <span class="side-nav-label">Catalog</span>
+      ${sidebarNavHtml}
     </nav>
-  </header>
-
-  <section class="hero">
-    <div>
-      <h1>Your AI development environment, at a glance.</h1>
-      <p class="hero-sub">Generated <strong>${escapeHtml(registry.generatedAt)}</strong> by <strong>${escapeHtml(registry.generator.name)} ${escapeHtml(registry.generator.version)}</strong> · schema v${Number(registry.schemaVersion) || 1}</p>
+    <div class="sidebar-footer">
+      <span class="side-nav-label">Registry</span>
+      <a class="side-link" href="/"><span>Catalog portal</span></a>
+      <a class="side-link" href="/api/v1/catalog"><span>JSON API</span></a>
+      <a class="side-link" href="/api/v1/search"><span>Search API</span></a>
+      <span class="status-pill ${writesEnabled ? 'on' : ''}"><span class="dot"></span>Writes: ${writesLabel}</span>
+      <span class="side-version">wisehub ${escapeHtml(registry.generator.version)} · localhost</span>
     </div>
-    <div class="search-wrap">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="q" class="search-input" type="search" placeholder="Search catalog…" aria-label="Search catalog" autocomplete="off">
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-title">
+        <span class="topbar-crumb">Registry dashboard</span>
+        <span class="topbar-hub">hub: ${escapeHtml(hubLabel)}</span>
+      </div>
+      <div class="topbar-actions">
+        <div class="search-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="q" class="search-input" type="search" placeholder="Search catalog…" aria-label="Search catalog" autocomplete="off">
+        </div>
+      </div>
+    </header>
+
+    <div class="content">
+      <section class="hero" id="top">
+        <div>
+          <h1>Your AI development environment, at a glance.</h1>
+          <p class="hero-sub">Generated <strong>${escapeHtml(registry.generatedAt)}</strong> by <strong>${escapeHtml(registry.generator.name)} ${escapeHtml(registry.generator.version)}</strong> · schema v${Number(registry.schemaVersion) || 1}</p>
+        </div>
+      </section>
+
+      <section class="stats" aria-label="Hub catalog counts">${statCards}</section>
+      <p class="hub-note">Hub catalog counts reflect definitions stored in this hub. Harness-configured MCP servers on this computer appear under <a href="#sec-machine" style="text-decoration:underline">This machine</a>.</p>
+      ${healthBadges(catalog.health)}
+      ${metadataNotice}
+      ${filtersHtml}
+
+      ${machineHtml}
+
+      <main id="catalog">${sectionsHtml}</main>
+      <p id="no-results" class="empty hidden">No matching items. Try a different search or filter.</p>
+
+      <section class="api-panel" aria-label="API endpoints">
+        <h2>API &amp; quick links</h2>
+        <div class="api-grid">
+          <a class="api-card" href="/api/v1/health"><strong>Health</strong><span>Server status &amp; version</span><code>GET /api/v1/health</code></a>
+          <a class="api-card" href="/api/v1/catalog"><strong>Catalog</strong><span>Registry document (live)</span><code>GET /api/v1/catalog</code></a>
+          <a class="api-card" href="/api/v1/search"><strong>Search</strong><span>Filter by q, type, tag, owner, team, collection, source, status</span><code>GET /api/v1/search?...</code></a>
+          <a class="api-card" href="/api/v1/audit"><strong>Audit log</strong><span>Local publish audit trail</span><code>GET /api/v1/audit</code></a>
+          <a class="api-card" href="/"><strong>Catalog portal</strong><span>Static searchable catalog</span><code>GET /</code></a>
+          <div class="api-card"><strong>Item lookup</strong><span>One skill, agent, MCP, setup or profile</span><code>GET /api/v1/items/&lt;type&gt;/&lt;name&gt;</code></div>
+        </div>
+        <p class="api-note">${writesEnabled
+          ? 'Write API is enabled for token-authenticated setup/profile publishing on localhost.'
+          : 'Read-only server on 127.0.0.1. Publishing stays Git/GitHub PR based; writes are disabled.'}</p>
+      </section>
+
+      <footer class="footer">
+        <span>wisehub ${escapeHtml(registry.generator.version)} · localhost only</span>
+        <span>No secrets are shown on this page — names and counts only.</span>
+      </footer>
     </div>
-  </section>
-
-  <section class="stats" aria-label="Hub catalog counts">${statCards}</section>
-  <p class="hub-note">Hub catalog counts reflect definitions stored in this hub. Harness-configured MCP servers on this computer appear under <a href="#sec-machine" style="text-decoration:underline">This machine</a>.</p>
-  ${healthBadges(catalog.health)}
-  ${metadataNotice}
-  ${filtersHtml}
-
-  ${machineHtml}
-
-  <main id="catalog">${sectionsHtml}</main>
-  <p id="no-results" class="empty hidden">No matching items. Try a different search or filter.</p>
-
-  <section class="api-panel" aria-label="API endpoints">
-    <h2>API &amp; quick links</h2>
-    <div class="api-grid">
-      <a class="api-card" href="/api/v1/health"><strong>Health</strong><span>Server status &amp; version</span><code>GET /api/v1/health</code></a>
-      <a class="api-card" href="/api/v1/catalog"><strong>Catalog</strong><span>Registry document (live)</span><code>GET /api/v1/catalog</code></a>
-      <a class="api-card" href="/api/v1/search"><strong>Search</strong><span>Filter by q, type, tag, owner, team, collection, source, status</span><code>GET /api/v1/search?...</code></a>
-      <a class="api-card" href="/api/v1/audit"><strong>Audit log</strong><span>Local publish audit trail</span><code>GET /api/v1/audit</code></a>
-      <a class="api-card" href="/"><strong>Catalog portal</strong><span>Static searchable catalog</span><code>GET /</code></a>
-      <div class="api-card"><strong>Item lookup</strong><span>One skill, agent, MCP, setup or profile</span><code>GET /api/v1/items/&lt;type&gt;/&lt;name&gt;</code></div>
-    </div>
-    <p class="api-note">${writesEnabled
-      ? 'Write API is enabled for token-authenticated setup/profile publishing on localhost.'
-      : 'Read-only server on 127.0.0.1. Publishing stays Git/GitHub PR based; writes are disabled.'}</p>
-  </section>
-
-  <footer class="footer">
-    <span>wisehub ${escapeHtml(registry.generator.version)} · localhost only</span>
-    <span>No secrets are shown on this page — names and counts only.</span>
-  </footer>
+  </div>
 </div>
 <script>
 (function () {
@@ -872,6 +972,18 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
     }
     if (none) none.classList.toggle('hidden', !(active && visibleCatalog === 0 && harnessVisibleTotal === 0));
   }
+  var sideLinks = Array.prototype.slice.call(document.querySelectorAll('.side-link[data-nav]'));
+  function updateActiveNav() {
+    if (!sideLinks.length) return;
+    var activeLink = sideLinks[0];
+    sideLinks.forEach(function (link) {
+      var id = link.getAttribute('data-nav');
+      var target = id ? document.getElementById(id) : null;
+      if (!target || target.classList.contains('hidden')) return;
+      if (target.getBoundingClientRect().top <= 140) activeLink = link;
+    });
+    sideLinks.forEach(function (link) { link.classList.toggle('active', link === activeLink); });
+  }
   if (input) input.addEventListener('input', apply);
   [statusSel, typeSel, tagSel, ownerSel, teamSel, collectionSel, sourceSel].forEach(function (sel) {
     if (sel) sel.addEventListener('change', apply);
@@ -881,7 +993,10 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
     [statusSel, typeSel, tagSel, ownerSel, teamSel, collectionSel, sourceSel].forEach(function (sel) { if (sel) sel.value = ''; });
     apply();
   });
+  window.addEventListener('scroll', updateActiveNav, { passive: true });
+  window.addEventListener('resize', updateActiveNav);
   apply();
+  updateActiveNav();
 })();
 </script>
 </body>

@@ -93,6 +93,7 @@ Hub deposunu şirket içi bir "AI geliştirme ortamı ansiklopedisi" olarak gezi
 - Filtre çubuğu: tür, durum, etiket, owner, team, collection, source seçimleri + temizle + görünür sayım; hero'daki arama `q` terimleriyle AND'lenir. Harness kartları yalnız aramadan etkilenir.
 - Gruplama: her tür bölümünde öğeler `collection` ile (yoksa `source` ile) gruplanır; grup başlığında ad + varsa `http(s)` kaynak linki + öğe sayısı bulunur. Hiçbir öğede collection/source yoksa eski düz grid korunur; varsa gruplanmamış öğeler `Ungrouped` altında en sonda gösterilir. `javascript:` gibi URL olmayan kaynaklar link olarak değil kaçışlanmış metin olarak yazılır.
 - Kart: metadata durum rozeti + güven rozetleri (doctor/security/eval/deps/lock), etiket/owner/team/collection/source/öneren/transport chip'leri, `reviewedBy`/`updatedAt`, replacement, notes, changelog.
+- Düzen (v1.14.0): tam ekran kontrol paneli; solda yapışkan koyu gezinme kenar çubuğu (Overview, This machine, tür bölümleri + canlı sayılar, Catalog portal/JSON/Search API bağlantıları, yazma durumu), üstte arama içeren yapışkan üst bar, tam genişlikte istatistik/filtre/grup/kart ızgaraları; kaydırmada etkin bölüm kenar çubuğunda vurgulanır; mobilde kenar çubuğu yatay kaydırılabilir üst şeride dönüşür ve yatay taşma olmaz.
 - Tüm metadata `escapeHtml` ile kaçışlanır; istemci JS `textContent`/`dataset` kullanır, `innerHTML` yoktur, harici kaynak yüklenmez.
 
 ## Denetim günlüğü
