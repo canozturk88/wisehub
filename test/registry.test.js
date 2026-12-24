@@ -583,3 +583,57 @@ test('registry publish API güvenlik kapısı: riskli setup 422 security-blocked
     await new Promise((r) => server.close(r));
   }
 });
+
+test('registry updates: GET /api/v1/updates GitHub release karşılaştırması + dashboard paneli', async () => {
+  const { resolved, hub } = mkHub({
+    'catalog.json': {
+      version: 1,
+      items: {
+        'skills/alpha': { collection: 'BMAD Method', source: 'https://github.com/bmad-code-org/BMAD-METHOD' },
+      },
+    },
+  });
+  write(path.join(hub, 'skills', 'alpha', 'bmod.toml'), '[bmod]\nversion = "7.2.1"\n');
+  let called = 0;
+  const server = createRegistryServer({
+    resolved,
+    token: null,
+    now: () => new Date('2026-12-24T10:00:00.000Z'),
+    fetchImpl: async (url) => {
+      called += 1;
+      assert.ok(url.includes('/repos/bmad-code-org/BMAD-METHOD/releases/latest'));
+      return {
+        ok: true, status: 200,
+        json: async () => ({ tag_name: 'v7.3.0', name: 'BMad Method v7.3.0', published_at: '2026-12-23T04:08:16Z' }),
+      };
+    },
+  });
+  const port = await listen(server);
+  try {
+    const dash = await request(port, 'GET', '/dashboard');
+    assert.equal(dash.status, 200);
+    assert.ok(dash.body.includes('id="updates-check"'));
+    assert.ok(dash.body.includes('id="updates-result"'));
+    assert.ok(dash.body.includes('href="/api/v1/updates"'));
+    assert.equal(called, 0, 'dashboard HTML tek başına ağa çıkmaz');
+
+    const updates = await request(port, 'GET', '/api/v1/updates');
+    assert.equal(updates.status, 200);
+    assert.equal(updates.headers['cache-control'], 'no-store');
+    const json = JSON.parse(updates.body);
+    assert.equal(json.sources.length, 1);
+    assert.equal(json.sources[0].name, 'BMAD Method');
+    assert.equal(json.sources[0].localVersion, '7.2.1');
+    assert.equal(json.sources[0].latestTag, 'v7.3.0');
+    assert.equal(json.sources[0].status, 'outdated');
+    assert.equal(json.outdated, true);
+    assert.equal(called, 1);
+
+    const head = await request(port, 'HEAD', '/api/v1/updates');
+    assert.equal(head.status, 200);
+    assert.equal(head.body, '');
+    assert.equal(called, 2);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});

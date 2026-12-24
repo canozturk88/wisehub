@@ -235,8 +235,10 @@ test('outdated --upstream: GitHub skill + npm tool kontrolü, offlinede ağa ç�
   assert.equal(res.upstream.tools.length, 1);
   assert.equal(res.upstream.tools[0].id, 'toolx');
   assert.equal(res.upstream.tools[0].outdated, true);
+  assert.deepEqual(res.upstream.collections, []);
   assert.equal(res.upstream.summary.skillsChecked, 1);
   assert.equal(res.upstream.summary.toolsChecked, 1);
+  assert.equal(res.upstream.summary.collectionsChecked, 0);
   assert.equal(res.upstream.summary.errors, 0);
   assert.equal(urls.length, 1);
   assert.ok(urls[0].includes('/repos/o/r/commits'));
@@ -285,7 +287,44 @@ test('CLI outdated --upstream: upstream bloğu JSON çıktısına eklenir (ağs�
   assert.equal(parsed.upstream.outdated, false);
   assert.deepEqual(parsed.upstream.skills, []);
   assert.deepEqual(parsed.upstream.tools, []);
+  assert.deepEqual(parsed.upstream.collections, []);
   assert.deepEqual(parsed.upstream.summary, {
-    skillsChecked: 0, skillsOutdated: 0, skillErrors: 0, toolsChecked: 0, toolsOutdated: 0, toolErrors: 0, errors: 0,
+    skillsChecked: 0, skillsOutdated: 0, skillErrors: 0,
+    toolsChecked: 0, toolsOutdated: 0, toolErrors: 0,
+    collectionsChecked: 0, collectionsOutdated: 0, collectionErrors: 0,
+    errors: 0,
   });
+});
+
+test('outdated --upstream: katalog koleksiyon güncellemesi exit 1 + JSON collections', async () => {
+  const { resolved } = mkHub({
+    'skills/alpha/SKILL.md': SKILL('alpha', '1.0.0'),
+    'skills/alpha/bmod.toml': '[bmod]\nversion = "7.2.1"\n',
+    'catalog.json': {
+      version: 1,
+      items: { 'skills/alpha': { collection: 'BMAD Method', source: 'https://github.com/bmad-code-org/BMAD-METHOD' } },
+    },
+  });
+  assert.equal(cmdLock({ resolved, apply: true, now: NOW, log: () => {} }), 0);
+  const logs = [];
+  const code = await cmdOutdated({
+    resolved, upstream: true, json: true, now: NOW,
+    fetchImpl: async (url) => {
+      if (url.includes('bmad-code-org/BMAD-METHOD/releases/latest')) {
+        return { ok: true, status: 200, json: async () => ({ tag_name: 'v7.3.0', name: 'BMad 7.3.0', published_at: '2026-12-23T04:08:16Z' }) };
+      }
+      throw new Error(`unexpected url ${url}`);
+    },
+    log: (...a) => logs.push(a.join(' ')),
+  });
+  assert.equal(code, 1);
+  const parsed = JSON.parse(logs.join('\n'));
+  assert.equal(parsed.upstream.collections.length, 1);
+  assert.equal(parsed.upstream.collections[0].status, 'outdated');
+  assert.equal(parsed.upstream.collections[0].localVersion, '7.2.1');
+  assert.equal(parsed.upstream.collections[0].latestTag, 'v7.3.0');
+  assert.equal(parsed.upstream.summary.collectionsChecked, 1);
+  assert.equal(parsed.upstream.summary.collectionsOutdated, 1);
+  assert.equal(parsed.upstream.summary.errors, 0);
+  assert.equal(parsed.upstream.outdated, true);
 });

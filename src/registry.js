@@ -16,6 +16,7 @@ const {
 } = require('./submissions.js');
 const { parsePort } = require('./serve.js');
 const { collectEnvSnapshot } = require('./env.js');
+const { checkCatalogUpstream } = require('./updates.js');
 const { t } = require('./messages.js');
 const {
   ITEM_TYPES,
@@ -490,6 +491,7 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
   const teamSet = new Set();
   const collectionSet = new Set();
   const sourceSet = new Set();
+  let hasGitHubSource = false;
   for (const s of DASHBOARD_SECTIONS) {
     const items = Array.isArray(registry.items[s.key]) ? registry.items[s.key] : [];
     for (const item of items) {
@@ -506,7 +508,10 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
     if (typeof entry.metadata.owner === 'string' && entry.metadata.owner.trim()) ownerSet.add(entry.metadata.owner.trim());
     if (typeof entry.metadata.team === 'string' && entry.metadata.team.trim()) teamSet.add(entry.metadata.team.trim());
     if (typeof entry.metadata.collection === 'string' && entry.metadata.collection.trim()) collectionSet.add(entry.metadata.collection.trim());
-    if (typeof entry.metadata.source === 'string' && entry.metadata.source.trim()) sourceSet.add(entry.metadata.source.trim());
+    if (typeof entry.metadata.source === 'string' && entry.metadata.source.trim()) {
+      sourceSet.add(entry.metadata.source.trim());
+      if (/github\.com[/:]/i.test(entry.metadata.source.trim())) hasGitHubSource = true;
+    }
   }
   const allTags = Array.from(tagSet).sort();
   const allOwners = Array.from(ownerSet).sort();
@@ -542,6 +547,19 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
   } else if (metadata && Array.isArray(metadata.orphans) && metadata.orphans.length > 0) {
     metadataNotice = `<div class="notice" role="status">${metadata.orphans.length} catalog.json entr${metadata.orphans.length === 1 ? 'y does' : 'ies do'} not match a hub item and ${metadata.orphans.length === 1 ? 'was' : 'were'} ignored.</div>`;
   }
+
+  const updatesHtml = hasGitHubSource
+    ? `<section class="updates-panel" id="updates" aria-label="Collection updates">
+        <div class="updates-head">
+          <div>
+            <h2>Collection updates</h2>
+            <p class="updates-sub">Check the latest GitHub release or tag for catalog collection sources against local versions. Network is used only when you click.</p>
+          </div>
+          <button type="button" id="updates-check" class="updates-btn">Check updates</button>
+        </div>
+        <div id="updates-result" class="updates-result" aria-live="polite"></div>
+      </section>`
+    : '';
 
   const filtersHtml = `<section class="filters" aria-label="Catalog filters">
     <div class="filter-field"><label for="filter-type">Type</label><select id="filter-type" class="select">${typeOptions}</select></div>
@@ -686,6 +704,22 @@ a{color:inherit;text-decoration:none}
 .stat-foot{font-size:12.5px;color:var(--muted)}
 .hub-note{margin:10px 0 14px;font-size:12.5px;color:var(--muted)}
 .health-row{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}
+.updates-panel{margin:0 0 16px;padding:14px 16px;border-radius:14px;border:1px solid var(--border);background:var(--surface);box-shadow:0 1px 2px rgba(15,23,42,.03)}
+.updates-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.updates-head h2{margin:0;font-size:14px;letter-spacing:-.01em}
+.updates-sub{margin:3px 0 0;color:var(--muted);font-size:12px}
+.updates-btn{cursor:pointer;padding:8px 13px;border-radius:9px;border:1px solid var(--border);background:var(--muted-bg);color:var(--text);font:inherit;font-size:12.5px;font-weight:650}
+.updates-btn:hover{border-color:var(--accent)}
+.updates-btn:disabled{opacity:.6;cursor:default}
+.updates-result{margin-top:10px;display:grid;gap:8px}
+.updates-result:empty{display:none}
+.update-item{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);font-size:12.5px}
+.update-main{min-width:0;display:flex;flex-direction:column;gap:2px}
+.update-name{font-weight:650}
+.update-detail{color:var(--muted);overflow-wrap:anywhere}
+.update-side{display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+.update-link{color:var(--accent);text-decoration:underline;text-underline-offset:2px;font-size:12px}
+.update-empty{margin:0;color:var(--muted);font-size:12.5px}
 .notice{margin:0 0 14px;padding:10px 13px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:12.5px}
 .notice.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border)}
 .filters{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px;margin:16px 0 8px;padding:12px 14px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 1px 2px rgba(15,23,42,.03)}
@@ -917,6 +951,7 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
       <section class="stats" aria-label="Hub catalog counts">${statCards}</section>
       <p class="hub-note">Hub catalog counts reflect definitions stored in this hub. Harness-configured MCP servers on this computer appear under <a href="#sec-machine" style="text-decoration:underline">This machine</a>.</p>
       ${healthBadges(catalog.health)}
+      ${updatesHtml}
       ${metadataNotice}
       ${filtersHtml}
 
@@ -933,6 +968,7 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
           <a class="api-card" href="/api/v1/search"><strong>Search</strong><span>Filter by q, type, tag, owner, team, collection, source, status</span><code>GET /api/v1/search?...</code></a>
           <a class="api-card" href="/api/v1/audit"><strong>Audit log</strong><span>Local publish audit trail</span><code>GET /api/v1/audit</code></a>
           <a class="api-card" href="/api/v1/issues"><strong>Issue details</strong><span>Per-item doctor/security/deps/eval/lock details</span><code>GET /api/v1/issues</code></a>
+          <a class="api-card" href="/api/v1/updates"><strong>Collection updates</strong><span>Latest GitHub release/tag vs local version (network)</span><code>GET /api/v1/updates</code></a>
           <a class="api-card" href="/"><strong>Catalog portal</strong><span>Static searchable catalog</span><code>GET /</code></a>
           <div class="api-card"><strong>Item lookup</strong><span>One skill, agent, MCP, setup or profile</span><code>GET /api/v1/items/&lt;type&gt;/&lt;name&gt;</code></div>
         </div>
@@ -1074,6 +1110,78 @@ a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
     if (className) node.className = className;
     if (text !== undefined && text !== null) node.textContent = String(text);
     return node;
+  }
+  var updatesBtn = document.getElementById('updates-check');
+  var updatesResult = document.getElementById('updates-result');
+  function renderUpdates(data) {
+    if (!updatesResult) return;
+    updatesResult.textContent = '';
+    var sources = data && Array.isArray(data.sources) ? data.sources : [];
+    var summary = data && data.summary && typeof data.summary === 'object' ? data.summary : {};
+    if (!sources.length) {
+      updatesResult.appendChild(el('p', 'update-empty', 'No GitHub catalog sources were found.'));
+      return;
+    }
+    var summaryText = (Number(summary.sourcesChecked) || 0) + ' source(s) checked - '
+      + (Number(summary.sourcesOutdated) || 0) + ' update(s) available';
+    if (Number(summary.sourceErrors) > 0) summaryText += ' - ' + Number(summary.sourceErrors) + ' error(s)';
+    updatesResult.appendChild(el('p', 'update-empty', summaryText));
+    sources.forEach(function (src) {
+      if (!src || typeof src !== 'object') return;
+      var item = el('div', 'update-item');
+      var main = el('div', 'update-main');
+      main.appendChild(el('div', 'update-name', src.name || src.repo || 'source'));
+      var status = String(src.status || 'unknown');
+      var detail = '';
+      if (status === 'outdated') {
+        detail = 'update available - local ' + (src.localVersion || '?') + ' -> ' + (src.latestTag || src.latestVersion || '?');
+        if (src.publishedAt) detail += ' (' + String(src.publishedAt).slice(0, 10) + ')';
+        if (src.releaseName) detail += ' - ' + String(src.releaseName);
+      } else if (status === 'current') {
+        detail = 'up to date - local ' + (src.localVersion || '?') + ' - latest ' + (src.latestTag || src.latestVersion || '?');
+      } else if (status === 'unknown') {
+        detail = 'latest ' + (src.latestTag || src.latestVersion || '?') + ' - local version not detected';
+      } else if (status === 'no-release') {
+        detail = 'no releases or tags found';
+      } else if (status === 'error') {
+        detail = 'could not check: ' + (src.error || 'error');
+      } else {
+        detail = status;
+      }
+      main.appendChild(el('div', 'update-detail', detail));
+      item.appendChild(main);
+      var side = el('div', 'update-side');
+      var tone = status === 'outdated' ? 'warn' : status === 'error' ? 'error' : status === 'current' ? 'ok' : 'muted';
+      var label = status === 'outdated' ? 'update available' : status === 'current' ? 'up to date' : status;
+      side.appendChild(el('span', 'badge ' + tone, label));
+      if (typeof src.source === 'string' && /^https:\\/\\/github\\.com\\//i.test(src.source)) {
+        var link = el('a', 'update-link', 'GitHub');
+        link.href = src.source;
+        link.target = '_blank';
+        link.rel = 'noreferrer';
+        side.appendChild(link);
+      }
+      item.appendChild(side);
+      updatesResult.appendChild(item);
+    });
+  }
+  if (updatesBtn && updatesResult) {
+    updatesBtn.addEventListener('click', function () {
+      updatesBtn.disabled = true;
+      updatesResult.textContent = '';
+      updatesResult.appendChild(el('p', 'update-empty', 'Checking GitHub releases...'));
+      fetch('/api/v1/updates', { cache: 'no-store' }).then(function (res) {
+        if (!res.ok) throw new Error('http-' + res.status);
+        return res.json();
+      }).then(function (data) {
+        renderUpdates(data);
+        updatesBtn.disabled = false;
+      }).catch(function () {
+        updatesResult.textContent = '';
+        updatesResult.appendChild(el('p', 'update-empty', 'Could not check collection updates.'));
+        updatesBtn.disabled = false;
+      });
+    });
   }
   function appendHelp(parent, topic) {
     var help = DETAIL_HELP[topic];
@@ -1599,6 +1707,7 @@ function createRegistryServer({
   jwtIssuer = null,
   jwtAudience = null,
   rateLimit = 0,
+  fetchImpl = fetch,
 } = {}) {
   const writeToken = trustedProxy ? null : (token !== undefined ? token : (process.env.WISE_SKILL_HUB_REGISTRY_TOKEN || null));
   const proxyResult = parseTrustedProxies(trustedProxies);
@@ -1860,6 +1969,15 @@ function createRegistryServer({
         }
         const { ok, ...payload } = result;
         sendJson(res, method, 200, payload);
+        return;
+      }
+
+      if (pathname === '/api/v1/updates') {
+        const result = await checkCatalogUpstream({ resolved, fetchImpl });
+        sendJson(res, method, 200, {
+          generatedAt: currentDate().toISOString(),
+          ...result,
+        });
         return;
       }
 

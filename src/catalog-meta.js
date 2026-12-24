@@ -22,6 +22,7 @@ const SINGLE_LINE_LIMITS = {
   team: 80,
   collection: 120,
   source: 300,
+  sourceVersion: 60,
   reviewedBy: 80,
   replacement: 120,
 };
@@ -30,7 +31,7 @@ const MULTILINE_LIMITS = {
   changelog: 4000,
 };
 const ALLOWED_FIELDS = [
-  'owner', 'team', 'collection', 'source', 'status', 'tags', 'notes', 'changelog', 'replacement', 'reviewedBy', 'updatedAt',
+  'owner', 'team', 'collection', 'source', 'sourceVersion', 'status', 'tags', 'notes', 'changelog', 'replacement', 'reviewedBy', 'updatedAt',
 ];
 
 const CONTROL_SINGLE_RE = /[\x00-\x1f\x7f]/;

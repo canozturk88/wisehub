@@ -121,7 +121,7 @@ Usage:
   wisehub snapshot diff [<id>] [--json]  Diff a snapshot (default: latest) against the current hub
   wisehub snapshot verify <id> [--json]  Verify snapshot content against its manifest
   wisehub snapshot restore <id> [--apply] [--json]  Restore hub from snapshot (preview; --apply backs up + writes)
-  wisehub check                   Upstream update report (read-only, GitHub API + npm)
+  wisehub check [--json]          Upstream update report (read-only; GitHub skills/releases + npm)
   wisehub apply [--update <id>] [name...] Apply approved updates + sync
   wisehub sync [--dry-run]        Hub→agent sync (missing links, copy→link, moves into hub)
   wisehub export-hub [file]       Export hub + lock as tar.gz (default: ~/wisehub-export-<date>.tar.gz)
@@ -191,7 +191,7 @@ Kullanım:
   wisehub snapshot diff [<id>] [--json]  Bir snapshot'ı güncel hub ile karşılaştırır (varsayılan: en yeni)
   wisehub snapshot verify <id> [--json]  Snapshot içeriğini manifestine göre doğrular
   wisehub snapshot restore <id> [--apply] [--json]  Hub'ı snapshot'tan geri yükler (önizleme; --apply yedekleyip yazar)
-  wisehub check                   Upstream güncelleme raporu (salt-rapor, GitHub API + npm)
+  wisehub check [--json]          Upstream güncelleme raporu (salt-rapor; GitHub skill/release + npm)
   wisehub apply [--update <id>] [isim...] Onaylanan güncellemeleri uygula + senkronla
   wisehub sync [--dry-run]        Hub→ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
   wisehub export-hub [dosya]      Hub + lock'u tar.gz olarak dışa aktar (default: ~/wisehub-export-<tarih>.tar.gz)
@@ -300,7 +300,7 @@ async function runCli(argv = []) {
       case 'sync':
         return await sync.cmdSync({ dryRun: !!flags['dry-run'], resolved });
       case 'check':
-        return await updates.cmdCheck({ resolved });
+        return await updates.cmdCheck({ resolved, json: !!flags.json });
       case 'apply':
         return await updates.cmdApply(rest, flags, { resolved });
       case 'export-hub':
@@ -781,6 +781,7 @@ module.exports = {
   collectState: sync.collectState, cmdReport: sync.cmdReport, cmdSync: sync.cmdSync,
   // Updates modülü
   repoFromUrl: updates.repoFromUrl, checkUpstream: updates.checkUpstream,
+  checkCatalogUpstream: updates.checkCatalogUpstream, compareReleaseVersions: updates.compareReleaseVersions,
   parseVersionMarker: updates.parseVersionMarker,
   shellSplit: updates.shellSplit,
   checkUpdate: updates.checkUpdate, cmdCheck: updates.cmdCheck, cmdApply: updates.cmdApply,

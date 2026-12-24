@@ -2,6 +2,18 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.17.0] - 2026-12-24
+
+### Added
+
+- **Catalog collection upstream updates (`check [--json]`, `outdated --upstream`, `GET /api/v1/updates`):** `catalog.json` entries with a GitHub `source` are grouped per repository and checked against GitHub's latest release (`/releases/latest`), falling back to the highest semver tag on 404. Local versions are detected from the new optional `sourceVersion` metadata field (≤60 chars) or regular skill-root files (`bmod.toml`, `plugin.json`, `package.json`, `manifest.json`, `skill.json`, `SKILL.md` frontmatter; symlinks skipped, ≤256 KB). On the current real hub this reports `BMAD Method local 7.2.1 → v7.3.0 (2026-12-23)` and `GEO SEO` as `no-release`. Results use safe statuses (`outdated`/`current`/`unknown`/`no-release`/`error`) and sanitized error codes; repos with no releases/tags are not errors and unknown local versions never claim an update.
+- **Opt-in dashboard updates panel:** `/dashboard` shows a **Check updates** panel only when catalog GitHub sources exist; network is used only after clicking, calling the new read-only `GET /api/v1/updates` endpoint (`{ generatedAt, sources, summary, outdated }`). The dashboard HTML remains fully offline. Source results render with `textContent` and GitHub links only.
+- **`check --json`:** read-only update report now returns structured JSON (`{ lock: { skills, summary }, tools, collections, collectionSummary, noSource, summary }`) and includes catalog collection sources in human output; `outdated --upstream` adds `upstream.collections` and collection counters to `upstream.summary` (exit 1 on confirmed collection updates or errors).
+
+### Changed
+
+- Version bumped to 1.17.0 (package, MCP client info, site footer, CI template pin, README/report docs). Tests total 338.
+
 ## [1.16.0] - 2026-12-24
 
 ### Changed

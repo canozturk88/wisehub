@@ -6,9 +6,12 @@ const path = require('path');
 const os = require('os');
 const { resolveConfig, isLegacyHubRoot, expandHome } = require('./config.js');
 const { scanDir, planSync, executePlan, readLock, defaultBackupDir, collectState } = require('./sync.js');
+const { loadCatalogMetadata } = require('./catalog-meta.js');
+const { parseSemver, compareSemver } = require('./version.js');
+const { t } = require('./messages.js');
 
 function repoFromUrl(url) {
-  const m = /github\.com[/:]([^/]+)\/([^/.#]+)/.exec(url || '');
+  const m = /github\.com[/:]([^/]+)\/([^/#?]+?)(?:\.git)?(?:[/?#]|$)/.exec(url || '');
   return m ? { owner: m[1], repo: m[2] } : null;
 }
 
@@ -42,6 +45,299 @@ async function checkUpstream(lockSkills, fetchImpl = fetch) {
     }
   }
   return out;
+}
+
+const CATALOG_VERSION_FILE_MAX_BYTES = 256 * 1024;
+const CATALOG_VERSION_RE = /^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+const CATALOG_VERSION_SOURCE_FILES = ['bmod.toml', 'plugin.json', 'package.json', 'manifest.json', 'skill.json'];
+
+function normalizeVersionValue(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 80 || /[\x00-\x1f\x7f]/.test(trimmed)) return null;
+  return trimmed;
+}
+
+function versionCompareValue(value) {
+  const normalized = normalizeVersionValue(value);
+  if (!normalized) return null;
+  return normalized.replace(/^[vV](?=\d)/, '');
+}
+
+function compareReleaseVersions(local, latest) {
+  const a = versionCompareValue(local);
+  const b = versionCompareValue(latest);
+  if (!a || !b) return null;
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (pa && pb) return compareSemver(a, b);
+  if (a.toLowerCase() === b.toLowerCase()) return 0;
+  return null;
+}
+
+function readRegularFileLimited(file, maxBytes = CATALOG_VERSION_FILE_MAX_BYTES) {
+  try {
+    const st = fs.lstatSync(file);
+    if (st.isSymbolicLink() || !st.isFile() || st.size > maxBytes) return null;
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+function extractFrontmatterVersion(text) {
+  if (typeof text !== 'string') return null;
+  const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  if (!normalized.startsWith('---\n')) return null;
+  const end = normalized.indexOf('\n---', 4);
+  if (end === -1) return null;
+  const block = normalized.slice(4, end);
+  const match = /^[ \t]*version[ \t]*:[ \t]*["']?([^"'\s#]+)["']?/m.exec(block);
+  return match ? match[1] : null;
+}
+
+function detectSkillVersion(skillDir, relativePrefix) {
+  try {
+    const st = fs.lstatSync(skillDir);
+    if (st.isSymbolicLink() || !st.isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  for (const fileName of CATALOG_VERSION_SOURCE_FILES) {
+    const text = readRegularFileLimited(path.join(skillDir, fileName));
+    if (text === null) continue;
+    let version = null;
+    if (fileName === 'bmod.toml') {
+      const match = /^[ \t]*version[ \t]*=[ \t]*["']([^"'\r\n]+)["']/m.exec(text);
+      version = match ? match[1].trim() : null;
+    } else if (fileName.endsWith('.json')) {
+      try {
+        const parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.version === 'string') {
+          version = parsed.version.trim();
+        }
+      } catch {
+        version = null;
+      }
+    }
+    if (!version || !CATALOG_VERSION_RE.test(version)) continue;
+    return { version, file: `${relativePrefix}/${fileName}` };
+  }
+  const skillMd = readRegularFileLimited(path.join(skillDir, 'SKILL.md'));
+  if (skillMd !== null) {
+    const fmVersion = extractFrontmatterVersion(skillMd);
+    if (fmVersion && CATALOG_VERSION_RE.test(fmVersion.trim())) {
+      return { version: fmVersion.trim(), file: `${relativePrefix}/SKILL.md` };
+    }
+  }
+  return null;
+}
+
+function collectGitHubCatalogSources(metadataItems) {
+  const groups = new Map();
+  if (!metadataItems || typeof metadataItems !== 'object' || Array.isArray(metadataItems)) return [];
+  for (const key of Object.keys(metadataItems).sort()) {
+    const meta = metadataItems[key];
+    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) continue;
+    const source = typeof meta.source === 'string' ? meta.source.trim() : '';
+    const rp = repoFromUrl(source);
+    if (!rp) continue;
+    const id = `${rp.owner}/${rp.repo}`.toLowerCase();
+    let group = groups.get(id);
+    if (!group) {
+      group = {
+        id,
+        owner: rp.owner,
+        repo: rp.repo,
+        source,
+        collection: null,
+        items: [],
+        skills: [],
+        sourceVersions: [],
+      };
+      groups.set(id, group);
+    }
+    if (!group.collection && typeof meta.collection === 'string' && meta.collection.trim()) {
+      group.collection = meta.collection.trim();
+    }
+    group.items.push(key);
+    if (key.startsWith('skills/')) group.skills.push(key.slice('skills/'.length));
+    if (typeof meta.sourceVersion === 'string' && meta.sourceVersion.trim()) {
+      group.sourceVersions.push(meta.sourceVersion.trim());
+    }
+  }
+  return Array.from(groups.values()).map((group) => ({
+    ...group,
+    name: group.collection || `${group.owner}/${group.repo}`,
+  }));
+}
+
+function detectCatalogLocalVersion({ resolved, group }) {
+  const explicit = (group.sourceVersions || [])
+    .map(normalizeVersionValue)
+    .filter(Boolean);
+  if (explicit.length) {
+    let best = explicit[0];
+    for (const candidate of explicit.slice(1)) {
+      if (compareReleaseVersions(best, candidate) < 0) best = candidate;
+    }
+    return { version: versionCompareValue(best) || best, file: 'catalog.json' };
+  }
+  const skillsDir = resolved && resolved.paths && typeof resolved.paths.skillsDir === 'string'
+    ? resolved.paths.skillsDir
+    : null;
+  if (!skillsDir) return null;
+  let best = null;
+  for (const skillName of group.skills || []) {
+    const found = detectSkillVersion(path.join(skillsDir, skillName), `skills/${skillName}`);
+    if (!found) continue;
+    if (!best || compareReleaseVersions(best.version, found.version) < 0) best = found;
+  }
+  if (!best) return null;
+  return { version: versionCompareValue(best.version) || best.version, file: best.file };
+}
+
+async function fetchLatestGitHubRelease(group, fetchImpl, timeoutMs = 8000) {
+  const base = `https://api.github.com/repos/${encodeURIComponent(group.owner)}/${encodeURIComponent(group.repo)}`;
+  let signal;
+  try {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      signal = AbortSignal.timeout(timeoutMs);
+    }
+  } catch {
+    signal = undefined;
+  }
+  const get = (url) => {
+    const opts = { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'wisehub' } };
+    if (signal) opts.signal = signal;
+    return fetchImpl(url, opts);
+  };
+  try {
+    const releaseRes = await get(`${base}/releases/latest`);
+    if (releaseRes && (releaseRes.status === 403 || releaseRes.status === 429)) {
+      return { ok: false, error: `GitHub API limit (${releaseRes.status})` };
+    }
+    if (releaseRes && releaseRes.ok) {
+      let data;
+      try {
+        data = await releaseRes.json();
+      } catch {
+        return { ok: false, error: 'invalid-response' };
+      }
+      const tag = data && typeof data.tag_name === 'string' ? normalizeVersionValue(data.tag_name) : null;
+      if (!tag) return { ok: false, error: 'invalid-response' };
+      const releaseName = data && typeof data.name === 'string'
+        ? data.name.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 160) || null
+        : null;
+      const publishedAt = data && typeof data.published_at === 'string' && !Number.isNaN(Date.parse(data.published_at))
+        ? data.published_at
+        : null;
+      return { ok: true, tag, releaseName, publishedAt, kind: 'release' };
+    }
+    if (releaseRes && releaseRes.status === 404) {
+      const tagsRes = await get(`${base}/tags?per_page=30`);
+      if (tagsRes && (tagsRes.status === 403 || tagsRes.status === 429)) {
+        return { ok: false, error: `GitHub API limit (${tagsRes.status})` };
+      }
+      if (tagsRes && tagsRes.status === 404) return { ok: false, error: 'HTTP 404' };
+      if (!tagsRes || !tagsRes.ok) return { ok: false, error: `HTTP ${tagsRes ? tagsRes.status : '?'}` };
+      let tags;
+      try {
+        tags = await tagsRes.json();
+      } catch {
+        return { ok: false, error: 'invalid-response' };
+      }
+      if (!Array.isArray(tags) || tags.length === 0) return { ok: true, noRelease: true };
+      let best = null;
+      for (const entry of tags) {
+        const name = entry && typeof entry.name === 'string' ? normalizeVersionValue(entry.name) : null;
+        if (!name) continue;
+        if (!best) {
+          best = name;
+          continue;
+        }
+        const bestSemver = parseSemver(versionCompareValue(best) || '');
+        const nameSemver = parseSemver(versionCompareValue(name) || '');
+        if (nameSemver && (!bestSemver || compareSemver(versionCompareValue(best), versionCompareValue(name)) < 0)) {
+          best = name;
+        }
+      }
+      if (!best) return { ok: true, noRelease: true };
+      return { ok: true, tag: best, releaseName: null, publishedAt: null, kind: 'tag' };
+    }
+    return { ok: false, error: `HTTP ${releaseRes ? releaseRes.status : '?'}` };
+  } catch {
+    return { ok: false, error: 'network-error' };
+  }
+}
+
+async function checkCatalogUpstream({ resolved, fetchImpl = fetch, metadataResult } = {}) {
+  const summary = {
+    sourcesChecked: 0,
+    sourcesOutdated: 0,
+    sourceErrors: 0,
+    localVersionUnknown: 0,
+    noRelease: 0,
+  };
+  const metadata = metadataResult || loadCatalogMetadata({ resolved: resolved || {} });
+  if (!metadata || metadata.status !== 'ok' || !metadata.items) {
+    return { sources: [], summary, outdated: false };
+  }
+  const groups = collectGitHubCatalogSources(metadata.items);
+  const sources = [];
+  for (const group of groups) {
+    const local = detectCatalogLocalVersion({ resolved, group });
+    const latest = await fetchLatestGitHubRelease(group, fetchImpl);
+    const entry = {
+      name: group.name,
+      collection: group.collection,
+      source: group.source,
+      repo: `${group.owner}/${group.repo}`,
+      itemCount: group.items.length,
+      localVersion: local ? local.version : null,
+      localVersionSource: local ? local.file : null,
+      latestTag: null,
+      latestVersion: null,
+      releaseName: null,
+      publishedAt: null,
+      releaseKind: null,
+      status: 'error',
+      outdated: false,
+      error: null,
+    };
+    if (latest.ok && latest.noRelease) {
+      entry.status = 'no-release';
+    } else if (!latest.ok) {
+      entry.status = 'error';
+      entry.error = latest.error || 'error';
+    } else {
+      entry.latestTag = latest.tag;
+      entry.latestVersion = versionCompareValue(latest.tag) || latest.tag;
+      entry.releaseName = latest.releaseName || null;
+      entry.publishedAt = latest.publishedAt || null;
+      entry.releaseKind = latest.kind || null;
+      if (!local) {
+        entry.status = 'unknown';
+      } else {
+        const cmp = compareReleaseVersions(local.version, latest.tag);
+        if (cmp === null) {
+          entry.status = 'unknown';
+        } else if (cmp < 0) {
+          entry.status = 'outdated';
+          entry.outdated = true;
+        } else {
+          entry.status = 'current';
+        }
+      }
+    }
+    summary.sourcesChecked += 1;
+    if (entry.status === 'outdated') summary.sourcesOutdated += 1;
+    else if (entry.status === 'error') summary.sourceErrors += 1;
+    else if (entry.status === 'unknown') summary.localVersionUnknown += 1;
+    else if (entry.status === 'no-release') summary.noRelease += 1;
+    sources.push(entry);
+  }
+  return { sources, summary, outdated: summary.sourcesOutdated > 0 };
 }
 
 // Generic version marker parser: finds a `version` key in TOML (`version = "1.2.3"`)
@@ -96,10 +392,12 @@ function checkUpdate(id, def, { homeDir = os.homedir(), runImpl } = {}) {
   };
 }
 
-async function cmdCheck({ resolved = resolveConfig(), fetchImpl = fetch, runImpl, log = console.log } = {}) {
+async function cmdCheck({
+  resolved = resolveConfig(), fetchImpl = fetch, runImpl, log = console.log, json = false,
+} = {}) {
+  const lang = (resolved && resolved.config && resolved.config.lang) === 'tr' ? 'tr' : 'en';
   const lock = readLock(resolved.paths.lockFile);
   const hubScan = scanDir(resolved.paths.skillsDir);
-  log('=== wisehub check (salt-rapor) ===\n');
   const lockSkills = lock && lock.skills && typeof lock.skills === 'object' && !Array.isArray(lock.skills) ? lock.skills : {};
   const updatable = Object.fromEntries(
     Object.entries(lockSkills).filter(([, e]) => e && typeof e === 'object' && !Array.isArray(e) && e.sourceType !== 'setup')
@@ -107,18 +405,71 @@ async function cmdCheck({ resolved = resolveConfig(), fetchImpl = fetch, runImpl
   const results = await checkUpstream(updatable, fetchImpl);
   const outdated = results.filter(r => r.outdated);
   const errored = results.filter(r => r.error);
-  log(`Lock'lu skill'ler: ${results.length} · güncel değil: ${outdated.length} · check edilemedi: ${errored.length}`);
-  for (const r of outdated) log(`  ⬆ ${r.name} (${r.source}) — yerel: ${r.localUpdatedAt} · upstream: ${r.upstreamDate}`);
-  for (const r of errored) log(`  ⚠ ${r.name}: ${r.error}`);
-  const lockNames = new Set(Object.keys(lockSkills));
-  const protectedSet = new Set(resolved.config.protected || []);
-  const noSource = [...hubScan.keys()].filter(n => !lockNames.has(n) && !protectedSet.has(n));
-  if (noSource.length) log(`\nKaynak kaydı yok (manuel güncelleme): ${noSource.join(', ')}`);
+  const catalogResult = await checkCatalogUpstream({ resolved, fetchImpl });
   const updates = resolved.config.updates || {};
   const updateResults = [];
   for (const [id, def] of Object.entries(updates)) {
-    const u = checkUpdate(id, def, { homeDir: resolved.paths.home, runImpl });
-    updateResults.push(u);
+    updateResults.push(checkUpdate(id, def, { homeDir: resolved.paths.home, runImpl }));
+  }
+  const lockNames = new Set(Object.keys(lockSkills));
+  const protectedSet = new Set(resolved.config.protected || []);
+  const noSource = [...hubScan.keys()].filter(n => !lockNames.has(n) && !protectedSet.has(n));
+  const toolsOutdated = updateResults.filter(u => u.outdated).length;
+  const toolErrors = updateResults.filter(u => u.npmError).length;
+  const summary = {
+    skillsChecked: results.length,
+    skillsOutdated: outdated.length,
+    skillErrors: errored.length,
+    toolsChecked: updateResults.length,
+    toolsOutdated,
+    toolErrors,
+    collectionsChecked: catalogResult.summary.sourcesChecked,
+    collectionsOutdated: catalogResult.summary.sourcesOutdated,
+    collectionErrors: catalogResult.summary.sourceErrors,
+    errors: errored.length + toolErrors + catalogResult.summary.sourceErrors,
+  };
+  if (json) {
+    log(JSON.stringify({
+      lock: {
+        skills: results,
+        summary: { checked: results.length, outdated: outdated.length, errors: errored.length },
+      },
+      tools: updateResults,
+      collections: catalogResult.sources,
+      collectionSummary: catalogResult.summary,
+      noSource,
+      summary,
+    }, null, 2));
+    return 0;
+  }
+  log('=== wisehub check (salt-rapor) ===\n');
+  log(`Lock'lu skill'ler: ${results.length} · güncel değil: ${outdated.length} · check edilemedi: ${errored.length}`);
+  for (const r of outdated) log(`  ⬆ ${r.name} (${r.source}) — yerel: ${r.localUpdatedAt} · upstream: ${r.upstreamDate}`);
+  for (const r of errored) log(`  ⚠ ${r.name}: ${r.error}`);
+  if (catalogResult.summary.sourcesChecked > 0) {
+    log(`\n${t(lang, 'check.catalogHeader', {
+      checked: catalogResult.summary.sourcesChecked,
+      outdated: catalogResult.summary.sourcesOutdated,
+      errors: catalogResult.summary.sourceErrors,
+    })}`);
+    for (const entry of catalogResult.sources) {
+      if (entry.status === 'outdated') {
+        const released = entry.publishedAt ? ` (${String(entry.publishedAt).slice(0, 10)})` : '';
+        log(t(lang, 'check.catalogOutdated', {
+          name: entry.name, source: entry.source, local: entry.localVersion || '?',
+          upstream: entry.latestTag || entry.latestVersion || '?', released,
+        }));
+      } else if (entry.status === 'unknown' && entry.latestTag) {
+        log(t(lang, 'check.catalogUnknown', {
+          name: entry.name, upstream: entry.latestTag, source: entry.source,
+        }));
+      } else if (entry.status === 'error') {
+        log(t(lang, 'check.catalogError', { name: entry.name, error: entry.error || 'error' }));
+      }
+    }
+  }
+  if (noSource.length) log(`\nKaynak kaydı yok (manuel güncelleme): ${noSource.join(', ')}`);
+  for (const u of updateResults) {
     log(`\n${u.id}: yerel ${u.local || 'bilinmiyor'}${u.lastUpdated ? ` (${u.lastUpdated.slice(0, 10)})` : ''} · npm latest ${u.latest || (u.npmError ? `? (${u.npmError})` : '?')}${u.outdated ? ' ⬆ GÜNCELLEME VAR' : ''}`);
   }
   if (outdated.length) log(`\nUygulamak için: wisehub apply ${outdated.map(r => r.name).join(' ')}`);
@@ -215,6 +566,6 @@ async function cmdApply(names, flags, deps = {}) {
 }
 
 module.exports = {
-  repoFromUrl, checkUpstream, parseVersionMarker,
-  checkUpdate, shellSplit, cmdCheck, cmdApply,
+  repoFromUrl, checkUpstream, checkCatalogUpstream, compareReleaseVersions,
+  parseVersionMarker, checkUpdate, shellSplit, cmdCheck, cmdApply,
 };

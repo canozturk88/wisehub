@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const { resolveConfig, loadJsonFile } = require('./config.js');
 const { parseSemver, compareSemver, getVersionInfo } = require('./version.js');
 const { parseSkillFrontmatter } = require('./doctor.js');
-const { checkUpstream, checkUpdate } = require('./updates.js');
+const { checkUpstream, checkUpdate, checkCatalogUpstream } = require('./updates.js');
 const { t } = require('./messages.js');
 
 const HUB_LOCK_VERSION = 1;
@@ -287,13 +287,17 @@ async function collectUpstreamOutdated({ resolved, lock, fetchImpl = fetch, runI
   for (const [id, def] of Object.entries(updates)) {
     tools.push(checkUpdate(id, def, { homeDir: resolved.paths.home, runImpl }));
   }
+  const catalogResult = await checkCatalogUpstream({ resolved, fetchImpl });
   const skillsOutdated = skills.filter((r) => r.outdated === true).length;
   const skillErrors = skills.filter((r) => r.error).length;
   const toolsOutdated = tools.filter((r) => r.outdated === true).length;
   const toolErrors = tools.filter((r) => r.npmError).length;
+  const collectionsOutdated = catalogResult.summary.sourcesOutdated;
+  const collectionErrors = catalogResult.summary.sourceErrors;
   return {
     skills,
     tools,
+    collections: catalogResult.sources,
     summary: {
       skillsChecked: skills.length,
       skillsOutdated,
@@ -301,9 +305,12 @@ async function collectUpstreamOutdated({ resolved, lock, fetchImpl = fetch, runI
       toolsChecked: tools.length,
       toolsOutdated,
       toolErrors,
-      errors: skillErrors + toolErrors,
+      collectionsChecked: catalogResult.summary.sourcesChecked,
+      collectionsOutdated,
+      collectionErrors,
+      errors: skillErrors + toolErrors + collectionErrors,
     },
-    outdated: skillsOutdated + toolsOutdated > 0,
+    outdated: skillsOutdated + toolsOutdated + collectionsOutdated > 0,
   };
 }
 
@@ -376,6 +383,24 @@ async function cmdOutdatedWithUpstream({
         }));
       } else if (tool.npmError) {
         log(t(lang, 'outdated.upstreamToolError', { id: tool.id, error: tool.npmError }));
+      }
+    }
+    for (const entry of res.upstream.collections || []) {
+      if (entry.status === 'outdated') {
+        const released = entry.publishedAt ? ` (${String(entry.publishedAt).slice(0, 10)})` : '';
+        log(t(lang, 'outdated.upstreamCollectionOutdated', {
+          name: entry.name,
+          source: entry.source || '-',
+          local: entry.localVersion || '?',
+          upstream: entry.latestTag || entry.latestVersion || '?',
+          released,
+        }));
+      } else if (entry.status === 'unknown' && entry.latestTag) {
+        log(t(lang, 'outdated.upstreamCollectionUnknown', {
+          name: entry.name, upstream: entry.latestTag, source: entry.source || '-',
+        }));
+      } else if (entry.status === 'error') {
+        log(t(lang, 'outdated.upstreamCollectionError', { name: entry.name, error: entry.error || 'error' }));
       }
     }
     log(t(lang, 'outdated.upstreamSummary', res.upstream.summary));
