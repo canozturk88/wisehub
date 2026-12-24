@@ -310,8 +310,8 @@ test('outdated --upstream: katalog koleksiyon güncellemesi exit 1 + JSON collec
   const code = await cmdOutdated({
     resolved, upstream: true, json: true, now: NOW,
     fetchImpl: async (url) => {
-      if (url.includes('bmad-code-org/BMAD-METHOD/releases/latest')) {
-        return { ok: true, status: 200, json: async () => ({ tag_name: 'v7.3.0', name: 'BMad 7.3.0', published_at: '2026-12-23T04:08:16Z' }) };
+      if (url.includes('bmad-code-org/BMAD-METHOD/releases.atom')) {
+        return { ok: true, status: 200, text: async () => '<feed><entry><title>v7.3.0</title><updated>2026-12-23T04:08:16Z</updated></entry></feed>' };
       }
       throw new Error(`unexpected url ${url}`);
     },

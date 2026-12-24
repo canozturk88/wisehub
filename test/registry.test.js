@@ -607,10 +607,10 @@ test('registry updates: GET /api/v1/updates GitHub release karşılaştırması 
     now: () => new Date('2026-12-24T10:00:00.000Z'),
     fetchImpl: async (url) => {
       called += 1;
-      assert.ok(url.includes('/repos/bmad-code-org/BMAD-METHOD/releases/latest'));
+      assert.ok(url.includes('/bmad-code-org/BMAD-METHOD/releases.atom'));
       return {
         ok: true, status: 200,
-        json: async () => ({ tag_name: 'v7.3.0', name: 'BMad Method v7.3.0', published_at: '2026-12-23T04:08:16Z' }),
+        text: async () => '<feed><entry><title>v7.3.0</title><updated>2026-12-23T04:08:16Z</updated></entry></feed>',
       };
     },
   });

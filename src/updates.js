@@ -197,8 +197,58 @@ function detectCatalogLocalVersion({ resolved, group }) {
   return { version: versionCompareValue(best.version) || best.version, file: best.file };
 }
 
+function decodeXmlText(value) {
+  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+  return String(value || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&(#x?[0-9a-f]+|amp|lt|gt|quot|apos|nbsp);/gi, (match, entity) => {
+      if (entity[0] === '#') {
+        const hex = entity[1] && entity[1].toLowerCase() === 'x';
+        const code = parseInt(hex ? entity.slice(2) : entity.slice(1), hex ? 16 : 10);
+        try { return Number.isFinite(code) ? String.fromCodePoint(code) : match; } catch { return match; }
+      }
+      return named[entity.toLowerCase()] || match;
+    });
+}
+
+function extractAtomTag(link, title) {
+  const href = typeof link === 'string' ? link : '';
+  const match = /\/releases\/tag\/([^/?#]+)/i.exec(href) || /\/tags?\/([^/?#]+)/i.exec(href);
+  if (match) {
+    let tag = match[1];
+    try { tag = decodeURIComponent(tag); } catch {}
+    const normalized = normalizeVersionValue(tag);
+    if (normalized) return normalized;
+  }
+  const leading = /^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?/.exec(typeof title === 'string' ? title.trim() : '');
+  return leading ? normalizeVersionValue(leading[0]) : null;
+}
+
+function parseAtomEntries(xml) {
+  if (typeof xml !== 'string') return [];
+  const entries = xml.match(/<entry\b[\s\S]*?<\/entry>/gi) || [];
+  const out = [];
+  for (const entry of entries) {
+    const titleRaw = (/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(entry) || [])[1] || '';
+    const updatedRaw = (/<updated\b[^>]*>([\s\S]*?)<\/updated>/i.exec(entry) || [])[1] || '';
+    const linkRaw = (/<link\b[^>]*href=["']([^"']+)["']/i.exec(entry) || [])[1] || '';
+    const title = decodeXmlText(titleRaw).replace(/[\x00-\x1f\x7f]/g, ' ').trim();
+    const updated = updatedRaw.trim();
+    if (!title) continue;
+    const link = decodeXmlText(linkRaw).trim() || null;
+    out.push({
+      title,
+      tag: extractAtomTag(link, title),
+      updated: updated && !Number.isNaN(Date.parse(updated)) ? updated : null,
+      link,
+    });
+  }
+  return out;
+}
+
 async function fetchLatestGitHubRelease(group, fetchImpl, timeoutMs = 8000) {
-  const base = `https://api.github.com/repos/${encodeURIComponent(group.owner)}/${encodeURIComponent(group.repo)}`;
+  const owner = encodeURIComponent(group.owner);
+  const repo = encodeURIComponent(group.repo);
   let signal;
   try {
     if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
@@ -208,64 +258,60 @@ async function fetchLatestGitHubRelease(group, fetchImpl, timeoutMs = 8000) {
     signal = undefined;
   }
   const get = (url) => {
-    const opts = { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'wisehub' } };
+    const opts = { headers: { Accept: 'application/atom+xml, application/xml;q=0.9, */*;q=0.8', 'User-Agent': 'wisehub' } };
     if (signal) opts.signal = signal;
     return fetchImpl(url, opts);
   };
+  const readFeed = async (url) => {
+    const res = await get(url);
+    if (res && (res.status === 403 || res.status === 429)) {
+      return { ok: false, error: `GitHub rate limit (${res.status})` };
+    }
+    if (res && res.status === 404) return { ok: false, error: 'HTTP 404' };
+    if (!res || !res.ok) return { ok: false, error: `HTTP ${res ? res.status : '?'}` };
+    let text;
+    try {
+      if (typeof res.text === 'function') text = await res.text();
+      else if (typeof res.json === 'function') text = JSON.stringify(await res.json());
+      else return { ok: false, error: 'invalid-response' };
+    } catch {
+      return { ok: false, error: 'invalid-response' };
+    }
+    return { ok: true, entries: parseAtomEntries(String(text || '')) };
+  };
   try {
-    const releaseRes = await get(`${base}/releases/latest`);
-    if (releaseRes && (releaseRes.status === 403 || releaseRes.status === 429)) {
-      return { ok: false, error: `GitHub API limit (${releaseRes.status})` };
-    }
-    if (releaseRes && releaseRes.ok) {
-      let data;
-      try {
-        data = await releaseRes.json();
-      } catch {
-        return { ok: false, error: 'invalid-response' };
-      }
-      const tag = data && typeof data.tag_name === 'string' ? normalizeVersionValue(data.tag_name) : null;
+    const releasesUrl = `https://github.com/${owner}/${repo}/releases.atom`;
+    const releases = await readFeed(releasesUrl);
+    if (!releases.ok) return releases;
+    if (releases.entries.length > 0) {
+      const first = releases.entries[0];
+      const tag = first.tag || normalizeVersionValue(first.title);
       if (!tag) return { ok: false, error: 'invalid-response' };
-      const releaseName = data && typeof data.name === 'string'
-        ? data.name.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 160) || null
+      const releaseName = first.title && first.title !== tag
+        ? first.title.slice(0, 160)
         : null;
-      const publishedAt = data && typeof data.published_at === 'string' && !Number.isNaN(Date.parse(data.published_at))
-        ? data.published_at
-        : null;
-      return { ok: true, tag, releaseName, publishedAt, kind: 'release' };
+      return { ok: true, tag, releaseName, publishedAt: first.updated || null, kind: 'release' };
     }
-    if (releaseRes && releaseRes.status === 404) {
-      const tagsRes = await get(`${base}/tags?per_page=30`);
-      if (tagsRes && (tagsRes.status === 403 || tagsRes.status === 429)) {
-        return { ok: false, error: `GitHub API limit (${tagsRes.status})` };
+    const tagsUrl = `https://github.com/${owner}/${repo}/tags.atom`;
+    const tags = await readFeed(tagsUrl);
+    if (!tags.ok) return tags;
+    if (tags.entries.length === 0) return { ok: true, noRelease: true };
+    let best = null;
+    for (const entry of tags.entries) {
+      const name = entry.tag || normalizeVersionValue(entry.title);
+      if (!name) continue;
+      if (!best) {
+        best = { name, updated: entry.updated || null };
+        continue;
       }
-      if (tagsRes && tagsRes.status === 404) return { ok: false, error: 'HTTP 404' };
-      if (!tagsRes || !tagsRes.ok) return { ok: false, error: `HTTP ${tagsRes ? tagsRes.status : '?'}` };
-      let tags;
-      try {
-        tags = await tagsRes.json();
-      } catch {
-        return { ok: false, error: 'invalid-response' };
+      const bestSemver = parseSemver(versionCompareValue(best.name) || '');
+      const nameSemver = parseSemver(versionCompareValue(name) || '');
+      if (nameSemver && (!bestSemver || compareSemver(versionCompareValue(best.name), versionCompareValue(name)) < 0)) {
+        best = { name, updated: entry.updated || null };
       }
-      if (!Array.isArray(tags) || tags.length === 0) return { ok: true, noRelease: true };
-      let best = null;
-      for (const entry of tags) {
-        const name = entry && typeof entry.name === 'string' ? normalizeVersionValue(entry.name) : null;
-        if (!name) continue;
-        if (!best) {
-          best = name;
-          continue;
-        }
-        const bestSemver = parseSemver(versionCompareValue(best) || '');
-        const nameSemver = parseSemver(versionCompareValue(name) || '');
-        if (nameSemver && (!bestSemver || compareSemver(versionCompareValue(best), versionCompareValue(name)) < 0)) {
-          best = name;
-        }
-      }
-      if (!best) return { ok: true, noRelease: true };
-      return { ok: true, tag: best, releaseName: null, publishedAt: null, kind: 'tag' };
     }
-    return { ok: false, error: `HTTP ${releaseRes ? releaseRes.status : '?'}` };
+    if (!best) return { ok: true, noRelease: true };
+    return { ok: true, tag: best.name, releaseName: null, publishedAt: best.updated, kind: 'tag' };
   } catch {
     return { ok: false, error: 'network-error' };
   }

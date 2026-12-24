@@ -2,6 +2,12 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.18.0] - 2026-12-24
+
+### Changed
+
+- **Catalog upstream checks use GitHub Atom feeds:** `checkCatalogUpstream` now reads public `releases.atom` (fallback `tags.atom`) instead of the GitHub REST API, avoiding the unauthenticated 60-request/hour API limit when many collection sources are configured. Tags are extracted from `/releases/tag/<tag>` links with title fallback; release names/timestamps are preserved where available; failures use safe codes (`HTTP <status>`, `GitHub rate limit (<status>)`, `network-error`, `invalid-response`). Docs updated; tests total 340.
+
 ## [1.17.5] - 2026-12-24
 
 ### Changed

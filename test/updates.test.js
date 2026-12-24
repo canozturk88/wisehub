@@ -8,6 +8,10 @@ function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-upd-')); }
 function mkSkill(dir, name, content) { const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
+function atomXml(entries) {
+  return `<feed>${entries.map(([tag, when]) => `<entry><title>${tag}</title><updated>${when}</updated></entry>`).join('')}</feed>`;
+}
+function feed(text) { return { ok: true, status: 200, text: async () => text }; }
 function ctx(root) {
   const hub = path.join(root, 'hub'); fs.mkdirSync(hub, { recursive: true });
   const agents = ['claude', 'opencode', 'pi'].map(n => { const dir = path.join(root, 'agents', n); fs.mkdirSync(dir, { recursive: true }); return { name: n, dir, scan: scanDir(dir) }; });
@@ -198,19 +202,19 @@ test('checkCatalogUpstream: catalog.json GitHub release/tag kontrolü, yerel sü
   const urls = [];
   const fetchImpl = async (url) => {
     urls.push(url);
-    if (url.includes('bmad-code-org/BMAD-METHOD/releases/latest')) {
-      return { ok: true, status: 200, json: async () => ({ tag_name: 'v7.3.0', name: 'BMad Method v7.3.0', published_at: '2026-12-23T04:08:16Z' }) };
+    if (url.includes('bmad-code-org/BMAD-METHOD/releases.atom')) {
+      return feed(atomXml([['v7.3.0', '2026-12-23T04:08:16Z']]));
     }
-    if (url.includes('geo-seo-claude/releases/latest')) return { ok: false, status: 404, json: async () => ({}) };
-    if (url.includes('geo-seo-claude/tags')) return { ok: true, status: 200, json: async () => [] };
-    if (url.includes('acme/current/releases/latest')) return { ok: false, status: 404, json: async () => ({}) };
-    if (url.includes('acme/current/tags')) {
-      return { ok: true, status: 200, json: async () => [{ name: 'v1.0.0' }, { name: 'v1.2.3' }, { name: 'v1.1.0' }] };
+    if (url.includes('geo-seo-claude/releases.atom')) return feed(atomXml([]));
+    if (url.includes('geo-seo-claude/tags.atom')) return feed(atomXml([]));
+    if (url.includes('acme/current/releases.atom')) return feed(atomXml([]));
+    if (url.includes('acme/current/tags.atom')) {
+      return feed(atomXml([['v1.0.0', '2026-01-01T00:00:00Z'], ['v1.2.3', '2026-02-01T00:00:00Z'], ['v1.1.0', '2026-01-15T00:00:00Z']]));
     }
-    if (url.includes('acme/unknown/releases/latest')) {
-      return { ok: true, status: 200, json: async () => ({ tag_name: 'v1.0.0', name: 'Unknown 1.0.0', published_at: '2026-12-01T00:00:00Z' }) };
+    if (url.includes('acme/unknown/releases.atom')) {
+      return feed(atomXml([['v1.0.0', '2026-12-01T00:00:00Z']]));
     }
-    if (url.includes('acme/missing/releases/latest')) return { ok: false, status: 403, json: async () => ({}) };
+    if (url.includes('acme/missing/releases.atom')) return { ok: false, status: 403, text: async () => '' };
     throw new Error(`unexpected url ${url}`);
   };
   const res = await checkCatalogUpstream({ resolved, fetchImpl });
@@ -227,7 +231,7 @@ test('checkCatalogUpstream: catalog.json GitHub release/tag kontrolü, yerel sü
   assert.equal(bmad.localVersionSource, 'skills/bmad-core/bmod.toml');
   assert.equal(bmad.latestTag, 'v7.3.0');
   assert.equal(bmad.latestVersion, '7.3.0');
-  assert.equal(bmad.releaseName, 'BMad Method v7.3.0');
+  assert.equal(bmad.releaseName, null);
   assert.equal(bmad.publishedAt, '2026-12-23T04:08:16Z');
   assert.equal(bmad.status, 'outdated');
   assert.equal(bmad.outdated, true);
@@ -246,7 +250,7 @@ test('checkCatalogUpstream: catalog.json GitHub release/tag kontrolü, yerel sü
   assert.equal(unknown.outdated, false);
   const broken = res.sources.find((s) => s.repo === 'acme/missing');
   assert.equal(broken.status, 'error');
-  assert.equal(broken.error, 'GitHub API limit (403)');
+  assert.equal(broken.error, 'GitHub rate limit (403)');
   assert.equal(urls.filter((u) => u.includes('bmad-code-org')).length, 1, 'grup tek kez sorgulanır');
 
   const emptyHome = tmpdir();
@@ -270,9 +274,7 @@ test('cmdCheck --json: koleksiyon güncellemesi JSON ve insan çıktısında gö
   write(path.join(hub, 'skills', 'bmad', 'SKILL.md'), '---\nname: bmad\ndescription: BMad\nversion: 7.2.1\n---\nBody\n');
   const resolved = resolveConfig({ homeDir: home });
   const fetchImpl = async (url) => {
-    if (url.includes('/releases/latest')) {
-      return { ok: true, status: 200, json: async () => ({ tag_name: 'v7.3.0', name: 'BMad 7.3.0', published_at: '2026-12-23T04:08:16Z' }) };
-    }
+    if (url.includes('/releases.atom')) return feed(atomXml([['v7.3.0', '2026-12-23T04:08:16Z']]));
     throw new Error(`unexpected url ${url}`);
   };
   const jsonLogs = [];
