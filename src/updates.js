@@ -613,5 +613,7 @@ async function cmdApply(names, flags, deps = {}) {
 
 module.exports = {
   repoFromUrl, checkUpstream, checkCatalogUpstream, compareReleaseVersions,
+  collectGitHubCatalogSources, detectCatalogLocalVersion, fetchLatestGitHubRelease,
+  normalizeVersionValue, versionCompareValue,
   parseVersionMarker, checkUpdate, shellSplit, cmdCheck, cmdApply,
 };

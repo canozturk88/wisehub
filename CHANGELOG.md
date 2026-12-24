@@ -2,6 +2,12 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.19.0] - 2026-12-24
+
+### Added
+
+- **Safe collection update apply (`wisehub collection update <name> [--apply] [--json]`):** resolves catalog collections by name or `owner/repo`, reads the latest Atom tag, downloads the GitHub tag archive (streaming 25 MB compressed / 120 MB uncompressed / 10 MB per-file limits), matches archive `**/skills/<name>/SKILL.md` folders to local skills, and previews added/changed/unchanged/local-only files without writing. `--apply` backs up changed skill folders under `~/wise-skill-hub-backup-<date>/collections/<owner-repo>/<skill>/`, writes changed/added files with symlink-parent/target guards, keeps local-only files (no deletions), skips protected skills, and updates `catalog.json` `sourceVersion` only for changed skills. Not-found skills are left untouched; no changed files reports `no-file-changes` and leaves `sourceVersion` unchanged (e.g. CLI stub Agent Browser needs its own CLI update). Dashboard update tooltip/info mentions the CLI command. New `src/collection-update.js`, tests total 344.
+
 ## [1.18.1] - 2026-12-24
 
 ### Fixed

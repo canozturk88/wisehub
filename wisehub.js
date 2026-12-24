@@ -9,6 +9,7 @@ const config = require('./src/config.js');
 const harnesses = require('./src/harnesses.js');
 const sync = require('./src/sync.js');
 const updates = require('./src/updates.js');
+const collectionUpdate = require('./src/collection-update.js');
 const git = require('./src/git.js');
 const initMod = require('./src/init.js');
 const setups = require('./src/setups.js');
@@ -122,6 +123,7 @@ Usage:
   wisehub snapshot verify <id> [--json]  Verify snapshot content against its manifest
   wisehub snapshot restore <id> [--apply] [--json]  Restore hub from snapshot (preview; --apply backs up + writes)
   wisehub check [--json]          Upstream update report (read-only; GitHub skills/releases + npm)
+  wisehub collection update <name> [--apply] [--json]  Preview/apply a catalog collection update from its GitHub tag archive (preview by default; --apply backs up + writes)
   wisehub apply [--update <id>] [name...] Apply approved updates + sync
   wisehub sync [--dry-run]        Hub→agent sync (missing links, copy→link, moves into hub)
   wisehub export-hub [file]       Export hub + lock as tar.gz (default: ~/wisehub-export-<date>.tar.gz)
@@ -192,6 +194,7 @@ Kullanım:
   wisehub snapshot verify <id> [--json]  Snapshot içeriğini manifestine göre doğrular
   wisehub snapshot restore <id> [--apply] [--json]  Hub'ı snapshot'tan geri yükler (önizleme; --apply yedekleyip yazar)
   wisehub check [--json]          Upstream güncelleme raporu (salt-rapor; GitHub skill/release + npm)
+  wisehub collection update <ad> [--apply] [--json]  Katalog koleksiyonunu GitHub tag arşivinden güncelle (varsayılan önizleme; --apply yedekleyip yazar)
   wisehub apply [--update <id>] [isim...] Onaylanan güncellemeleri uygula + senkronla
   wisehub sync [--dry-run]        Hub→ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
   wisehub export-hub [dosya]      Hub + lock'u tar.gz olarak dışa aktar (default: ~/wisehub-export-<tarih>.tar.gz)
@@ -253,7 +256,7 @@ function uiLang() {
 }
 
 const RESOLVED_COMMANDS = new Set([
-  'report', 'sync', 'check', 'apply', 'export-hub', 'import-hub',
+  'report', 'sync', 'check', 'collection', 'apply', 'export-hub', 'import-hub',
   'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp', 'hooks', 'security', 'snapshot',
   'version', 'deps', 'profile', 'eval', 'registry', 'lock', 'outdated', 'env', 'project',
 ]);
@@ -301,6 +304,22 @@ async function runCli(argv = []) {
         return await sync.cmdSync({ dryRun: !!flags['dry-run'], resolved });
       case 'check':
         return await updates.cmdCheck({ resolved, json: !!flags.json });
+      case 'collection': {
+        if (rest[0] === 'update') {
+          if (!rest[1]) {
+            usage('wisehub collection update <name> [--apply] [--json]');
+            return 1;
+          }
+          return await collectionUpdate.cmdCollectionUpdate({
+            resolved,
+            name: rest[1],
+            apply: !!flags.apply,
+            json: !!flags.json,
+          });
+        }
+        usage('wisehub collection update <name> [--apply] [--json]');
+        return 1;
+      }
       case 'apply':
         return await updates.cmdApply(rest, flags, { resolved });
       case 'export-hub':
@@ -785,6 +804,9 @@ module.exports = {
   parseVersionMarker: updates.parseVersionMarker,
   shellSplit: updates.shellSplit,
   checkUpdate: updates.checkUpdate, cmdCheck: updates.cmdCheck, cmdApply: updates.cmdApply,
+  cmdCollectionUpdate: collectionUpdate.cmdCollectionUpdate,
+  planCollectionUpdate: collectionUpdate.planCollectionUpdate,
+  parseCollectionArchive: collectionUpdate.parseTarGz,
   // Transfer modülü
   cmdExportHub: transfer.cmdExportHub, cmdImportHub: transfer.cmdImportHub,
   // Config modülü
