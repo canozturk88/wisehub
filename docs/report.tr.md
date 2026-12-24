@@ -1,6 +1,6 @@
 # wisehub — Proje Raporu
 
-**Sürüm:** 1.17.3 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
+**Sürüm:** 1.17.4 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
 
 ## Yönetici özeti
 
@@ -268,7 +268,7 @@ wisehub/
 ## Dağıtım ve kullanım
 
 - Doğrudan GitHub üzerinden dağıtılır; npm yayını gerekmez: `npx -y github:canozturk88/wisehub <komut>`. Ana komut `wisehub`; `wsh` kısa alias, `wise-skill-hub` ise legacy alias olarak çalışır.
-- Sürüm sabitleme: `github:canozturk88/wisehub#v1.17.3`.
+- Sürüm sabitleme: `github:canozturk88/wisehub#v1.17.4`.
 - Proje sitesi: <https://canozturk88.github.io/wisehub/> (`site/` altındaki statik kaynak, `.github/workflows/pages.yml` ile dağıtılır; EN/TR, harici varlık yok).
 - Lisans: MIT. Paket metadata'sı (`repository`, `homepage`, `bugs`, `files`, `keywords`) ileride npm yayını istenirse hazırdır. Sürüm geçmişi için `CHANGELOG.md`'ye bakın.
 
@@ -291,7 +291,8 @@ wisehub/
 - **Görünür koleksiyon güncelleme rozetleri (1.17.1):** `/dashboard` açılışta `/api/v1/updates` uç noktasını otomatik çağırır (HTML'in kendisi çevrimdışı kalır), sağlık satırında `Collection updates: N available` gösterir ve koleksiyon grup başlıklarına `Check updates`/`Recheck` + durum rozeti koyar (ör. BMAD Method `update available: 7.2.1 -> v7.3.0`).
 - **Portal gezinmesi (1.17.2):** `registry serve` tarafından sunulan `GET /` portal başlığı `← Dashboard` linki içerir; üretilen statik siteler değişmez.
 - **Çok satırlı skill açıklamaları (1.17.3):** `parseSkillDescription` YAML blok skalerlerini (`>`, `>-`, `|`, `|-`) çözer; kartlarda/aramada `>-` yerine gerçek açıklama görünür.
-- **Sürüm:** `1.17.3` (`CHANGELOG.md`).
+- **Dashboard rozet rehberi (1.17.4):** `/dashboard` üzerinde varsayılan açık İngilizce `Info — what do the badges mean?` paneli ve kenar çubuğunda `Info` linki.
+- **Sürüm:** `1.17.4` (`CHANGELOG.md`).
 
 ## Bilinen sınırlar
 

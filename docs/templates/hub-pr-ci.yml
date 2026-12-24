@@ -24,4 +24,4 @@ jobs:
           printf '{"version":1,"hub":{"root":"%s"},"lang":"en"}\n' "$GITHUB_WORKSPACE" > "$HOME/.wise-skill-hub/config.json"
       - name: Validate hub
         # Remove --strict or --min-score to relax the gate. Commit hub.lock.json (refresh with `lock --apply`).
-        run: npx -y github:canozturk88/wisehub#v1.17.3 registry gate --strict --min-score 60 --json
+        run: npx -y github:canozturk88/wisehub#v1.17.4 registry gate --strict --min-score 60 --json

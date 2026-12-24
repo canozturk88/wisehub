@@ -1,6 +1,6 @@
 # wisehub — Project Report
 
-**Version:** 1.17.3 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
+**Version:** 1.17.4 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
 
 ## Executive summary
 
@@ -268,7 +268,7 @@ wisehub/
 ## Distribution and usage
 
 - Distributed directly from GitHub; no npm publication required. Run `npx -y github:canozturk88/wisehub <command>`. The primary command is `wisehub`; `wsh` is a short alias and `wise-skill-hub` remains a legacy alias.
-- Version pinning: `github:canozturk88/wisehub#v1.17.3`.
+- Version pinning: `github:canozturk88/wisehub#v1.17.4`.
 - Project site: <https://canozturk88.github.io/wisehub/> (static source in `site/`, deployed by `.github/workflows/pages.yml`; bilingual EN/TR, no external assets).
 - License: MIT. Package metadata (`repository`, `homepage`, `bugs`, `files`, `keywords`) is configured for a future npm release if desired. See `CHANGELOG.md` for release history.
 
@@ -291,7 +291,8 @@ wisehub/
 - **Visible collection update badges (1.17.1):** `/dashboard` auto-calls `/api/v1/updates` on load (HTML itself stays offline), shows `Collection updates: N available` in the health row, and places `Check updates`/`Recheck` plus status badges directly on collection group headers (e.g. BMAD Method `update available: 7.2.1 -> v7.3.0`).
 - **Portal navigation (1.17.2):** `GET /` portal header includes a `← Dashboard` link when served by `registry serve`; generated static sites remain unchanged.
 - **Multiline skill descriptions (1.17.3):** `parseSkillDescription` handles YAML block scalars (`>`, `>-`, `|`, `|-`) so cards/search show the real description instead of `>-`.
-- **Release:** `1.17.3` (see `CHANGELOG.md`).
+- **Dashboard badge guide (1.17.4):** open-by-default English `Info — what do the badges mean?` panel on `/dashboard` with sidebar `Info` link.
+- **Release:** `1.17.4` (see `CHANGELOG.md`).
 
 ## Known limitations
 

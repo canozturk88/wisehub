@@ -646,6 +646,7 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
 
   const navItems = [
     { id: 'top', label: 'Overview', count: null },
+    { id: 'badge-guide', label: 'Info', count: null },
     ...(harnesses.length ? [{ id: 'sec-machine', label: 'This machine', count: harnesses.length }] : []),
     ...DASHBOARD_SECTIONS.map((s) => ({ id: `sec-${s.key}`, label: s.label, count: Number(counts[s.key]) || 0 })),
   ];
@@ -698,6 +699,12 @@ a{color:inherit;text-decoration:none}
 .stat-foot{font-size:12.5px;color:var(--muted)}
 .hub-note{margin:10px 0 14px;font-size:12.5px;color:var(--muted)}
 .health-row{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}
+.info-panel{margin:0 0 16px;padding:12px 16px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 1px 2px rgba(15,23,42,.03);scroll-margin-top:78px}
+.info-panel summary{cursor:pointer;font-size:13.5px;font-weight:700;letter-spacing:-.01em}
+.info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:12px}
+.info-item{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);font-size:12.5px;line-height:1.45;color:var(--muted)}
+.info-item .badge{align-self:flex-start}
+.info-item strong{color:var(--text)}
 .group-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .group-update-status:empty{display:none}
 .group-update-status{overflow-wrap:anywhere}
@@ -935,6 +942,19 @@ a.badge-link:hover{border-color:var(--accent);color:var(--accent)}
       <section class="stats" aria-label="Hub catalog counts">${statCards}</section>
       <p class="hub-note">Hub catalog counts reflect definitions stored in this hub. Harness-configured MCP servers on this computer appear under <a href="#sec-machine" style="text-decoration:underline">This machine</a>.</p>
       ${healthBadges(catalog.health, hasGitHubSource)}
+      <details class="info-panel" id="badge-guide" open>
+        <summary>Info — what do the badges mean?</summary>
+        <div class="info-grid">
+          <div class="info-item"><span class="badge status status-approved">approved</span><span><strong>Catalog status.</strong> Approved item; alternatives are <code>draft</code>, <code>deprecated</code>, <code>quarantined</code> (from <code>catalog.json</code>; default is approved).</span></div>
+          <div class="info-item"><span class="badge ok">doctor: ok</span><span><strong>Static health.</strong> No errors or warnings; informational findings are advisory.</span></div>
+          <div class="info-item"><span class="badge ok">security: ok</span><span><strong>Static heuristic scan.</strong> No risky pattern found; high/medium/low counts, low-only is advisory.</span></div>
+          <div class="info-item"><span class="badge ok">eval: A (95)</span><span><strong>Offline quality score</strong> 0-100 (A-F): metadata, structure, documentation, safety, clarity.</span></div>
+          <div class="info-item"><span class="badge ok">deps: ok</span><span><strong>Dependency check.</strong> No missing hub refs, cycles, or invalid <code>deps.json</code>.</span></div>
+          <div class="info-item"><span class="badge muted">lock: missing</span><span><strong>Lock state.</strong> No <code>hub.lock.json</code> yet; not a skill error. <code>wisehub lock --apply</code> pins versions/hashes; states: locked, changed, unlocked, invalid.</span></div>
+          <div class="info-item"><span class="badge muted">Details</span><span><strong>Details dialog.</strong> Opens per-item issue details and explanations.</span></div>
+          <div class="info-item"><span class="badge warn">Collection updates: 1 available</span><span><strong>GitHub collection check.</strong> Runs automatically when the dashboard opens (and on Recheck): outdated, current, unknown, no-release, or error.</span></div>
+        </div>
+      </details>
       ${metadataNotice}
       ${filtersHtml}
 

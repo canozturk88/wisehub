@@ -2,6 +2,12 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.17.4] - 2026-12-24
+
+### Added
+
+- **Dashboard badge guide:** an open-by-default **Info — what do the badges mean?** panel on `/dashboard` (English) explains `approved`/status, `doctor`, `security`, `eval`, `deps`, `lock`, `Details`, and `Collection updates`; sidebar `Info` link jumps to it. Tests total 340.
+
 ## [1.17.3] - 2026-12-24
 
 ### Fixed

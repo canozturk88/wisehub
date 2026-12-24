@@ -424,6 +424,9 @@ test('registry catalog metadata + search API + dashboard filtre/rozet/escaping',
     assert.ok(dash.body.includes('class="sidebar-nav"'));
     assert.ok(dash.body.includes('class="topbar"'));
     assert.ok(dash.body.includes('id="detail-dialog"'));
+    assert.ok(dash.body.includes('id="badge-guide"'));
+    assert.ok(dash.body.includes('Info — what do the badges mean?'));
+    assert.ok(dash.body.includes('Catalog status.'));
     assert.ok(dash.body.includes('data-health-topic="doctor"'));
     assert.ok(dash.body.includes('data-detail-key="skills/alpha"'));
     assert.ok(dash.body.includes('data-detail-topic="eval"'));
