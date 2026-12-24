@@ -2,6 +2,12 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.18.1] - 2026-12-24
+
+### Fixed
+
+- **CI macOS runner capacity failures:** switched `macos-latest` (arm64) jobs to `macos-15-intel` (x64), added same-ref `concurrency` with `cancel-in-progress: true`, and set `timeout-minutes: 15`. This addresses the repeated “job was not acquired by Runner … macOS arm64 capacity constraints” failures while Ubuntu and Windows jobs passed. Docs updated; tests total 340.
+
 ## [1.18.0] - 2026-12-24
 
 ### Changed

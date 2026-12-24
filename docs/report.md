@@ -1,6 +1,6 @@
 # wisehub — Project Report
 
-**Version:** 1.18.0 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
+**Version:** 1.18.1 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
 
 ## Executive summary
 
@@ -268,14 +268,14 @@ wisehub/
 ## Distribution and usage
 
 - Distributed directly from GitHub; no npm publication required. Run `npx -y github:canozturk88/wisehub <command>`. The primary command is `wisehub`; `wsh` is a short alias and `wise-skill-hub` remains a legacy alias.
-- Version pinning: `github:canozturk88/wisehub#v1.18.0`.
+- Version pinning: `github:canozturk88/wisehub#v1.18.1`.
 - Project site: <https://canozturk88.github.io/wisehub/> (static source in `site/`, deployed by `.github/workflows/pages.yml`; bilingual EN/TR, no external assets).
 - License: MIT. Package metadata (`repository`, `homepage`, `bugs`, `files`, `keywords`) is configured for a future npm release if desired. See `CHANGELOG.md` for release history.
 
 ## Quality and current state
 
 - **340 tests passing** (`node --test`, including the FS-guard safety suite), covering config resolution, harness detection (including `hooks` capability metadata), sync planning, setup installation (JSON + Codex TOML MCP merge, `--locked` simulation/blocking/restore), MCP merging, managed hooks (schema validation, preview/apply, backups, exact-entry updates/removals, state tracking, symlink/corrupt-config refusal), scanning, static hub doctor checks, MCP doctor/list/test with live stdio and HTTP probes, static security scan (secret-safe findings, false-positive filters, and CLI contract), local hub snapshots (manifest integrity, path traversal, diff/verify, preview + backup restore, symlink hardening, `catalog.json`/`hub.signatures.json` scope), dependency declarations, semver `skillRanges` constraints, version compatibility (`deps list/check/tree`, `minCliVersion`), `lock`/`outdated`/`outdated --upstream` GitHub+npm+collection checks, catalog GitHub release/tag vs local version detection (`check --json`, `/api/v1/updates`), project profiles (`profile list/show/match/create`) and project-scoped `.wise/profile.json` (`project detect/apply/report`, `apply --install/--locked`), static skill evaluation (`eval` + opt-in model review/scenarios/multi-model comparison), environment snapshots (`env snapshot/compare`), registry index/API/dashboard + token-gated publish (`registry`), catalog metadata validation/trust badges/search filters/grouping/detail modal/dashboard escaping/publish audit log (`catalog.json`, `/api/v1/search`, `/api/v1/issues`, `/api/v1/updates`, `/api/v1/audit`, `registry audit`), submission validation/security scan/safe writer + local approval queue preview/apply/backups/audit (`registry submit`, `registry queue`), CI gate (`registry gate`), item history (`registry history`), Ed25519 keygen/sign/trust/verify + `hub pull --verify-signature` (`hub.signatures.json`), opt-in local stats (`registry stats`), trusted-proxy SSO/roles/JWKS/rate-limit + authorized queue HTTP API (`registry serve`), CLI alias/package metadata, site generation, HTTP serving, and CLI subprocess behavior.
-- **CI:** `.github/workflows/ci.yml` runs `npm test` on Ubuntu, Windows, and macOS with Node 22, 24, and 26 (9-cell matrix); `engines.node` requires `>=22` (Node 18 and 20 are end-of-life).
+- **CI:** `.github/workflows/ci.yml` runs `npm test` on Ubuntu, Windows, and `macos-15-intel` (x64; avoids arm64 capacity constraints) with Node 22, 24, and 26 (9-cell matrix); per-run concurrency cancels superseded runs on the same ref; `engines.node` requires `>=22` (Node 18 and 20 are end-of-life).
 - **Milestones completed:** M1 (config, multi-harness, Git hub, onboarding), M2 (setups, sources, agents/MCP installation, scan), M2.5 (static/local web catalog), and the full quality layer: static `doctor` health check, MCP health (`mcp list|doctor|test`), `harnesses --json` (with `hooks` capability metadata), static security scan (`security scan`), local hub snapshots (`snapshot`), dependency declarations + version check (`deps`, `version`), project profiles (`profile`), static skill evaluation (`eval`), and registry (`registry index|serve`) with dashboard and optional token-gated publishing.
 - **Advanced extensions:** skill frontmatter versions + semver `skillRanges`, deterministic `hub.lock.json` + `outdated`, secret-free environment snapshots (`env snapshot|compare`), project-scoped `.wise/profile.json` (`project detect|apply|report`), and opt-in OpenAI-compatible model review (`eval --model`).
 - **Corporate catalog (phase 4.1):** optional `catalog.json` metadata, per-item trust badges (doctor/security/eval/deps/lock), `/api/v1/search` filters, filterable dashboard, local publish audit log + `registry audit`; `catalog.json` included in snapshot scope.
@@ -294,7 +294,8 @@ wisehub/
 - **Dashboard badge guide (1.17.4):** open-by-default English `Info — what do the badges mean?` panel on `/dashboard` with sidebar `Info` link.
 - **Grouped card cleanup (1.17.5):** source link chip is omitted from cards inside collection groups (group header carries it); flat cards keep it.
 - **Atom feed updates (1.18.0):** catalog upstream checks use public GitHub `releases.atom`/`tags.atom` feeds instead of the rate-limited REST API, supporting large catalog source sets safely.
-- **Release:** `1.18.0` (see `CHANGELOG.md`).
+- **CI runner fix (1.18.1):** `macos-latest` → `macos-15-intel`, same-ref concurrency cancellation, 15-minute job timeout.
+- **Release:** `1.18.1` (see `CHANGELOG.md`).
 
 ## Known limitations
 
