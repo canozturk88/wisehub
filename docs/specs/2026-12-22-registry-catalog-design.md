@@ -17,6 +17,8 @@ Hub deposunu şirket içi bir "AI geliştirme ortamı ansiklopedisi" olarak gezi
     "skills/alpha": {
       "owner": "Platform Team",
       "team": "Core",
+      "collection": "BMAD Method",
+      "source": "https://github.com/bmad-code-org/BMAD-METHOD",
       "status": "approved",
       "tags": ["docs"],
       "notes": "Kısa kullanım notu",
@@ -30,7 +32,7 @@ Hub deposunu şirket içi bir "AI geliştirme ortamı ansiklopedisi" olarak gezi
 ```
 
 - Anahtar `<tür>/<ad>`: `tür` ∈ `skills|agents|mcp|setups|profiles`, `ad` `isValidName`; en fazla 200 karakter, en fazla 5000 girdi.
-- İzinli alanlar: `owner`/`team`/`reviewedBy` (≤80, tek satır), `replacement` (≤120), `notes` (≤2000, çok satır), `changelog` (≤4000, çok satır), `status` (`approved|draft|deprecated|quarantined`), `tags` (≤20 adet, trim+lowercase, tekil, her biri ≤40), `updatedAt` (`YYYY-MM-DD` veya ISO datetime). Bilinmeyen alanlar reddedilir; kontrol karakterleri (çok satırlılarda `\n`/`\r`/`\t` hariç) reddedilir.
+- İzinli alanlar: `owner`/`team`/`reviewedBy` (≤80, tek satır), `collection` (≤120, tek satır), `source` (≤300, tek satır; depo/kaynak URL'si veya tanımlayıcı), `replacement` (≤120), `notes` (≤2000, çok satır), `changelog` (≤4000, çok satır), `status` (`approved|draft|deprecated|quarantined`), `tags` (≤20 adet, trim+lowercase, tekil, her biri ≤40), `updatedAt` (`YYYY-MM-DD` veya ISO datetime). Bilinmeyen alanlar reddedilir; kontrol karakterleri (çok satırlılarda `\n`/`\r`/`\t` hariç) reddedilir.
 - Secret koruması: ham değerler `security.hardcoded-secret` desenine karşı taranır; eşleşme tüm dosyayı `secret-detected` ile reddeder ve değer asla raporlanmaz.
 - Dosya güvenliği: `lstat` düzenli dosya değilse/symlink ise `unsafe`/`unsafe-file`; >256 KB `invalid`/`too-large`; parse hatası `invalid-json`; şema hataları `invalid-schema|invalid-version|invalid-items|invalid-key|invalid-entry|unknown-field|invalid-field`. Bozuk metadata registry'yi çökertmez, varsayılan durumlar kullanılır; ham içerik/hata detayı yansıtılmaz.
 - Varsayılan durum `approved`'dur. Hub'da bulunmayan anahtarlar `catalog.metadata.orphans` olarak raporlanır.
@@ -78,18 +80,19 @@ Hub deposunu şirket içi bir "AI geliştirme ortamı ansiklopedisi" olarak gezi
 
 ## Arama API'si
 
-`GET /api/v1/search?q=&type=&tag=&owner=&team=&status=`
+`GET /api/v1/search?q=&type=&tag=&owner=&team=&collection=&source=&status=`
 
 - `q`: trim, ≤200; boşlukla ayrılan terimlerin tümü (AND) ad/açıklama/etiket/metadata alanlarında (case-insensitive) bulunmalı.
-- `type`: tekil veya çoğul (`skill|skills`, ...); `status`: dört durumdan biri; `owner`/`team`: trim+lowercase, tam eşleşme; `tag`: lowercase, öğe etiketleri ∪ metadata etiketleri; geçersizler `400 { error: "invalid-query", detail: "<alan>" }`.
-- Sonuç: `{ query, filters: { type, tag, owner, team, status }, total, items: [{ type, name, item, metadata, badges }] }`; tip sırası `skills, agents, mcp, setups, profiles`, isimler sıralı.
+- `type`: tekil veya çoğul (`skill|skills`, ...); `status`: dört durumdan biri; `owner`/`team` (≤80), `collection` (≤120), `source` (≤300): trim+lowercase, tam eşleşme; `tag`: lowercase, öğe etiketleri ∪ metadata etiketleri; geçersizler `400 { error: "invalid-query", detail: "<alan>" }`.
+- Sonuç: `{ query, filters: { type, tag, owner, team, collection, source, status }, total, items: [{ type, name, item, metadata, badges }] }`; tip sırası `skills, agents, mcp, setups, profiles`, isimler sıralı.
 - `/api/v1/items/<tür>/<ad>` yanıtına `metadata` ve `badges` eklenir; bulunamazsa `404 { error: "not-found" }`.
 
 ## Dashboard
 
 - Sağlık rozeti satırı (`doctor`, `security`, `eval`, `deps`, `lock`), metadata durum uyarısı veya öksüz özeti.
-- Filtre çubuğu: tür, durum, etiket, owner, team seçimleri + temizle + görünür sayım; hero'daki arama `q` terimleriyle AND'lenir. Harness kartları yalnız aramadan etkilenir.
-- Kart: metadata durum rozeti + güven rozetleri (doctor/security/eval/deps/lock), etiket/owner/team/öneren/transport chip'leri, `reviewedBy`/`updatedAt`, replacement, notes, changelog.
+- Filtre çubuğu: tür, durum, etiket, owner, team, collection, source seçimleri + temizle + görünür sayım; hero'daki arama `q` terimleriyle AND'lenir. Harness kartları yalnız aramadan etkilenir.
+- Gruplama: her tür bölümünde öğeler `collection` ile (yoksa `source` ile) gruplanır; grup başlığında ad + varsa `http(s)` kaynak linki + öğe sayısı bulunur. Hiçbir öğede collection/source yoksa eski düz grid korunur; varsa gruplanmamış öğeler `Ungrouped` altında en sonda gösterilir. `javascript:` gibi URL olmayan kaynaklar link olarak değil kaçışlanmış metin olarak yazılır.
+- Kart: metadata durum rozeti + güven rozetleri (doctor/security/eval/deps/lock), etiket/owner/team/collection/source/öneren/transport chip'leri, `reviewedBy`/`updatedAt`, replacement, notes, changelog.
 - Tüm metadata `escapeHtml` ile kaçışlanır; istemci JS `textContent`/`dataset` kullanır, `innerHTML` yoktur, harici kaynak yüklenmez.
 
 ## Denetim günlüğü

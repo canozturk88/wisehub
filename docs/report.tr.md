@@ -1,6 +1,6 @@
 # wisehub — Proje Raporu
 
-**Sürüm:** 1.12.0 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
+**Sürüm:** 1.13.0 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
 
 ## Yönetici özeti
 
@@ -267,7 +267,7 @@ wisehub/
 ## Dağıtım ve kullanım
 
 - Doğrudan GitHub üzerinden dağıtılır; npm yayını gerekmez: `npx -y github:canozturk88/wisehub <komut>`. Ana komut `wisehub`; `wsh` kısa alias, `wise-skill-hub` ise legacy alias olarak çalışır.
-- Sürüm sabitleme: `github:canozturk88/wisehub#v1.12.0`.
+- Sürüm sabitleme: `github:canozturk88/wisehub#v1.13.0`.
 - Proje sitesi: <https://canozturk88.github.io/wisehub/> (`site/` altındaki statik kaynak, `.github/workflows/pages.yml` ile dağıtılır; EN/TR, harici varlık yok).
 - Lisans: MIT. Paket metadata'sı (`repository`, `homepage`, `bugs`, `files`, `keywords`) ileride npm yayını istenirse hazırdır. Sürüm geçmişi için `CHANGELOG.md`'ye bakın.
 
@@ -282,7 +282,8 @@ wisehub/
 - **Geçmiş, imza ve istatistik (faz 4.4):** `registry history` (yerel Git/snapshot/lock/metadata + kırıcı uyarılar), Ed25519 `registry keygen|sign|trust-key|verify-signature`, `hub pull --verify-signature` ve opt-in yerel `stats.jsonl` sayaçları (`registry stats`).
 - **İntranet SSO/roller (faz 4.3):** `registry serve --trusted-proxy` (güvenilen proxy CIDR sınırı, iletilen kullanıcı/grup başlıkları, `--roles-file` hiyerarşisi, yerel `--jwks-file`/JWT doğrulaması, bellek içi `--rate-limit`, yetkilendirilmiş kuyruk/yayın/audit HTTP yolları, yapılandırılabilir `--bind`). Madde 4 tamamlandı (faz 4.1-4.4).
 - **CLI yeniden adlandırma (1.12.0):** paket ve ana komut `wisehub` oldu; `wsh` kısa alias, `wise-skill-hub` legacy alias olarak kalır. Durum/yedek dizinleri ve `WISE_SKILL_HUB_*` ortam değişkenleri uyumluluk için eski adlarını korur.
-- **Sürüm:** `1.12.0` (`CHANGELOG.md`).
+- **Katalog gruplama (1.13.0):** genel `collection` + `source` katalog metadata'sı dashboard'da öğeleri tıklanabilir GitHub/kaynak bağlantılarıyla gruplar; collection/source filtreleri ve `/api/v1/search` filtreleri eklenir; URL olmayan kaynaklar yalnız kaçışlanmış metin olarak gösterilir.
+- **Sürüm:** `1.13.0` (`CHANGELOG.md`).
 
 ## Bilinen sınırlar
 

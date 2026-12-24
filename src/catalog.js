@@ -316,6 +316,8 @@ function normalizeSearchParams(input) {
   const tagRaw = readParam(input, 'tag');
   const ownerRaw = readParam(input, 'owner');
   const teamRaw = readParam(input, 'team');
+  const collectionRaw = readParam(input, 'collection');
+  const sourceRaw = readParam(input, 'source');
   const statusRaw = readParam(input, 'status');
 
   let q = '';
@@ -348,17 +350,21 @@ function normalizeSearchParams(input) {
     if (tag.length > 80 || /[\x00-\x1f\x7f]/.test(tag)) return { ok: false, field: 'tag' };
   }
 
-  const normalizeOwner = (raw, field) => {
+  const normalizeText = (raw, field, max) => {
     if (raw === undefined || raw === null || String(raw).trim() === '') return { ok: true, value: null };
     if (typeof raw !== 'string') return { ok: false, field };
     const value = raw.trim().toLowerCase();
-    if (value.length > 80 || /[\x00-\x1f\x7f]/.test(value)) return { ok: false, field };
+    if (value.length > max || /[\x00-\x1f\x7f]/.test(value)) return { ok: false, field };
     return { ok: true, value };
   };
-  const owner = normalizeOwner(ownerRaw, 'owner');
+  const owner = normalizeText(ownerRaw, 'owner', 80);
   if (!owner.ok) return owner;
-  const team = normalizeOwner(teamRaw, 'team');
+  const team = normalizeText(teamRaw, 'team', 80);
   if (!team.ok) return team;
+  const collection = normalizeText(collectionRaw, 'collection', 120);
+  if (!collection.ok) return collection;
+  const source = normalizeText(sourceRaw, 'source', 300);
+  if (!source.ok) return source;
 
   return {
     ok: true,
@@ -369,6 +375,8 @@ function normalizeSearchParams(input) {
       tag,
       owner: owner.value,
       team: team.value,
+      collection: collection.value,
+      source: source.value,
       status,
     },
   };
@@ -421,6 +429,14 @@ function searchCatalog(registry, rawParams) {
         const team = typeof metadata.team === 'string' ? metadata.team.trim().toLowerCase() : '';
         if (!team || team !== p.team) continue;
       }
+      if (p.collection) {
+        const collection = typeof metadata.collection === 'string' ? metadata.collection.trim().toLowerCase() : '';
+        if (!collection || collection !== p.collection) continue;
+      }
+      if (p.source) {
+        const source = typeof metadata.source === 'string' ? metadata.source.trim().toLowerCase() : '';
+        if (!source || source !== p.source) continue;
+      }
       if (p.terms.length > 0) {
         const haystack = [
           type,
@@ -430,6 +446,8 @@ function searchCatalog(registry, rawParams) {
           ...tags,
           metadata.owner,
           metadata.team,
+          metadata.collection,
+          metadata.source,
           metadata.notes,
           metadata.changelog,
           metadata.replacement,
@@ -456,6 +474,8 @@ function searchCatalog(registry, rawParams) {
       tag: p.tag,
       owner: p.owner,
       team: p.team,
+      collection: p.collection,
+      source: p.source,
       status: p.status,
     },
     total: results.length,

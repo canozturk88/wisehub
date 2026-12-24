@@ -2,6 +2,12 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.13.0] - 2026-12-24
+
+### Added
+
+- **Generic catalog collections and source links (`catalog.json` `collection` + `source`):** optional grouping metadata for every item type (`skills`, `agents`, `mcp`, `setups`, `profiles`). `collection` (≤120 chars) names a group and `source` (≤300 chars) records a repository/source URL or identifier; both are single-line, control-character-free, secret-checked, and additive within catalog schema v1. The dashboard groups items within each type section by `collection` (falling back to `source`), renders `http(s)` sources as clickable GitHub/source links in group headers and cards (non-URL values stay escaped text; `javascript:` is never a link), adds collection/source filter dropdowns, and keeps the flat grid when no grouping metadata is present. `/api/v1/search` adds case-insensitive `collection` and `source` filters and includes them in `filters` and full-text `q` search; `/api/v1/catalog` item metadata exposes the new fields. Tests and docs updated; tests total 333.
+
 ## [1.12.0] - 2026-12-22
 
 ### Changed

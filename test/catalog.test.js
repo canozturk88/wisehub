@@ -27,6 +27,8 @@ test('catalog metadata doğrulama + normalizasyon: geçerli alanlar, gizli değe
       'skills/alpha': {
         owner: ' Platform ',
         team: 'Core',
+        collection: ' BMAD Method ',
+        source: 'https://github.com/bmad-code-org/BMAD-METHOD',
         status: 'approved',
         tags: ['React', ' react ', 'Node'],
         notes: ' line1\nline2 ',
@@ -43,6 +45,8 @@ test('catalog metadata doğrulama + normalizasyon: geçerli alanlar, gizli değe
   assert.deepEqual(valid.meta.items['skills/alpha'], {
     owner: 'Platform',
     team: 'Core',
+    collection: 'BMAD Method',
+    source: 'https://github.com/bmad-code-org/BMAD-METHOD',
     status: 'approved',
     tags: ['react', 'node'],
     notes: 'line1\nline2',
@@ -68,6 +72,10 @@ test('catalog metadata doğrulama + normalizasyon: geçerli alanlar, gizli değe
     [{ version: 1, items: { 'skills/alpha': { owner: '' } } }, 'invalid-field'],
     [{ version: 1, items: { 'skills/alpha': { owner: 'x'.repeat(81) } } }, 'invalid-field'],
     [{ version: 1, items: { 'skills/alpha': { owner: 'line\nbreak' } } }, 'invalid-field'],
+    [{ version: 1, items: { 'skills/alpha': { collection: '' } } }, 'invalid-field'],
+    [{ version: 1, items: { 'skills/alpha': { collection: 'x'.repeat(121) } } }, 'invalid-field'],
+    [{ version: 1, items: { 'skills/alpha': { source: 'x'.repeat(301) } } }, 'invalid-field'],
+    [{ version: 1, items: { 'skills/alpha': { source: 'line\nbreak' } } }, 'invalid-field'],
     [{ version: 1, items: { 'skills/alpha': { status: 'published' } } }, 'invalid-field'],
     [{ version: 1, items: { 'skills/alpha': { tags: 'react' } } }, 'invalid-field'],
     [{ version: 1, items: { 'skills/alpha': { tags: ['x'.repeat(41)] } } }, 'invalid-field'],
@@ -162,7 +170,7 @@ test('buildRegistry katalog metadata + güven rozetleri + durum + arama/filtre',
     version: 1,
     items: {
       'skills/alpha': {
-        owner: ' Platform ', team: 'Core', status: 'approved', tags: ['Docs', ' docs '], reviewedBy: 'Ali', updatedAt: '2026-12-22',
+        owner: ' Platform ', team: 'Core', collection: 'BMAD Method', source: 'https://github.com/bmad-code-org/BMAD-METHOD', status: 'approved', tags: ['Docs', ' docs '], reviewedBy: 'Ali', updatedAt: '2026-12-22',
       },
       'skills/beta': { owner: 'Platform', status: 'quarantined', replacement: 'skills/alpha', notes: 'Use alpha instead' },
       'setups/web': { status: 'draft', tags: ['Frontend'] },
@@ -181,7 +189,7 @@ test('buildRegistry katalog metadata + güven rozetleri + durum + arama/filtre',
 
   const alphaEntry = registry.catalog.items['skills/alpha'];
   assert.deepEqual(alphaEntry.metadata, {
-    owner: 'Platform', team: 'Core', status: 'approved', tags: ['docs'], reviewedBy: 'Ali', updatedAt: '2026-12-22',
+    owner: 'Platform', team: 'Core', collection: 'BMAD Method', source: 'https://github.com/bmad-code-org/BMAD-METHOD', status: 'approved', tags: ['docs'], reviewedBy: 'Ali', updatedAt: '2026-12-22',
   });
   assert.deepEqual(registry.catalog.items['agents/reviewer'].metadata, { status: 'approved' });
   assert.equal(registry.catalog.items['profiles/frontend'].metadata.owner, 'Web');
@@ -263,11 +271,23 @@ test('buildRegistry katalog metadata + güven rozetleri + durum + arama/filtre',
   assert.deepEqual(s8.items.map((x) => x.name), ['pgbot']);
   const s9 = searchCatalog(registry, { q: 'beta', status: 'approved' });
   assert.equal(s9.total, 0);
+  const s10 = searchCatalog(registry, { collection: 'bmad method' });
+  assert.deepEqual(s10.items.map((x) => `${x.type}/${x.name}`), ['skills/alpha']);
+  assert.equal(s10.filters.collection, 'bmad method');
+  const s11 = searchCatalog(registry, { source: 'HTTPS://GITHUB.COM/BMAD-CODE-ORG/BMAD-METHOD' });
+  assert.deepEqual(s11.items.map((x) => `${x.type}/${x.name}`), ['skills/alpha']);
+  const s12 = searchCatalog(registry, { q: 'github.com/bmad-code-org' });
+  assert.deepEqual(s12.items.map((x) => `${x.type}/${x.name}`), ['skills/alpha']);
+  const s13 = searchCatalog(registry, { collection: 'missing' });
+  assert.equal(s13.total, 0);
 
   assert.deepEqual(searchCatalog(registry, { type: 'nope' }), { ok: false, field: 'type' });
   assert.deepEqual(searchCatalog(registry, { status: 'nope' }), { ok: false, field: 'status' });
   assert.deepEqual(searchCatalog(registry, { q: 'x'.repeat(201) }), { ok: false, field: 'q' });
   assert.deepEqual(searchCatalog(registry, { owner: 'x'.repeat(81) }), { ok: false, field: 'owner' });
+  assert.deepEqual(searchCatalog(registry, { collection: 'x'.repeat(121) }), { ok: false, field: 'collection' });
+  assert.deepEqual(searchCatalog(registry, { source: 'x'.repeat(301) }), { ok: false, field: 'source' });
+  assert.deepEqual(searchCatalog(registry, { collection: 'bad\nvalue' }), { ok: false, field: 'collection' });
   assert.ok(home && hub);
 });
 

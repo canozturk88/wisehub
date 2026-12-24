@@ -290,6 +290,23 @@ function trustBadgeItems(badges) {
   return out;
 }
 
+function isHttpUrl(value) {
+  if (typeof value !== 'string') return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function displaySource(value) {
+  return String(value)
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '')
+    .replace(/\.git$/i, '');
+}
+
 function dashCard(section, item, catalogEntry) {
   const metadata = catalogEntry && catalogEntry.metadata ? catalogEntry.metadata : { status: DEFAULT_STATUS };
   const badges = catalogEntry && catalogEntry.badges ? catalogEntry.badges : {};
@@ -314,6 +331,15 @@ function dashCard(section, item, catalogEntry) {
   if (item.recommendedBy) chips.push(`<span class="chip by">by ${escapeHtml(item.recommendedBy)}</span>`);
   if (metadata.owner) chips.push(`<span class="chip owner">owner: ${escapeHtml(metadata.owner)}</span>`);
   if (metadata.team) chips.push(`<span class="chip team">team: ${escapeHtml(metadata.team)}</span>`);
+  if (metadata.collection) chips.push(`<span class="chip collection">collection: ${escapeHtml(metadata.collection)}</span>`);
+  if (metadata.source) {
+    const sourceLabel = `source: ${displaySource(metadata.source)}`;
+    if (isHttpUrl(metadata.source)) {
+      chips.push(`<a class="chip source" href="${escapeHtml(metadata.source)}" target="_blank" rel="noreferrer" title="${escapeHtml(metadata.source)}">${escapeHtml(sourceLabel)}</a>`);
+    } else {
+      chips.push(`<span class="chip source" title="${escapeHtml(metadata.source)}">${escapeHtml(sourceLabel)}</span>`);
+    }
+  }
   if (section.key === 'mcp' && item.transport) chips.push(`<span class="chip mono">${escapeHtml(item.transport)}</span>`);
 
   const metaBits = [];
@@ -349,6 +375,8 @@ function dashCard(section, item, catalogEntry) {
     ...tags,
     metadata.owner,
     metadata.team,
+    metadata.collection,
+    metadata.source,
     metadata.notes,
     metadata.changelog,
     metadata.replacement,
@@ -361,7 +389,9 @@ function dashCard(section, item, catalogEntry) {
   ].filter((v) => typeof v === 'string' && v !== '').join(' ').toLowerCase();
   const ownerAttr = typeof metadata.owner === 'string' ? metadata.owner : '';
   const teamAttr = typeof metadata.team === 'string' ? metadata.team : '';
-  return `<article class="card catalog-card searchable" data-type="${escapeHtml(section.key)}" data-status="${escapeHtml(status)}" data-owner="${escapeHtml(ownerAttr)}" data-team="${escapeHtml(teamAttr)}" data-tags="${escapeHtml(tagsAttr)}" data-search="${escapeHtml(search)}"><div class="card-top"><span class="card-kicker">${escapeHtml(section.singular)}</span><h3>${name}</h3></div>${desc}${badgesHtml}${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}${meta}${replacement}${notes}${changelog}</article>`;
+  const collectionAttr = typeof metadata.collection === 'string' ? metadata.collection : '';
+  const sourceAttr = typeof metadata.source === 'string' ? metadata.source : '';
+  return `<article class="card catalog-card searchable" data-type="${escapeHtml(section.key)}" data-status="${escapeHtml(status)}" data-owner="${escapeHtml(ownerAttr)}" data-team="${escapeHtml(teamAttr)}" data-collection="${escapeHtml(collectionAttr)}" data-source="${escapeHtml(sourceAttr)}" data-tags="${escapeHtml(tagsAttr)}" data-search="${escapeHtml(search)}"><div class="card-top"><span class="card-kicker">${escapeHtml(section.singular)}</span><h3>${name}</h3></div>${desc}${badgesHtml}${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}${meta}${replacement}${notes}${changelog}</article>`;
 }
 
 function harnessCard(h, machineNow) {
@@ -446,6 +476,8 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
   const tagSet = new Set();
   const ownerSet = new Set();
   const teamSet = new Set();
+  const collectionSet = new Set();
+  const sourceSet = new Set();
   for (const s of DASHBOARD_SECTIONS) {
     const items = Array.isArray(registry.items[s.key]) ? registry.items[s.key] : [];
     for (const item of items) {
@@ -461,10 +493,14 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
     }
     if (typeof entry.metadata.owner === 'string' && entry.metadata.owner.trim()) ownerSet.add(entry.metadata.owner.trim());
     if (typeof entry.metadata.team === 'string' && entry.metadata.team.trim()) teamSet.add(entry.metadata.team.trim());
+    if (typeof entry.metadata.collection === 'string' && entry.metadata.collection.trim()) collectionSet.add(entry.metadata.collection.trim());
+    if (typeof entry.metadata.source === 'string' && entry.metadata.source.trim()) sourceSet.add(entry.metadata.source.trim());
   }
   const allTags = Array.from(tagSet).sort();
   const allOwners = Array.from(ownerSet).sort();
   const allTeams = Array.from(teamSet).sort();
+  const allCollections = Array.from(collectionSet).sort((a, b) => a.localeCompare(b));
+  const allSources = Array.from(sourceSet).sort((a, b) => a.localeCompare(b));
 
   const typeOptions = ['<option value="">All types</option>']
     .concat(DASHBOARD_SECTIONS.map((s) => `<option value="${escapeHtml(s.key)}">${escapeHtml(s.label)}</option>`))
@@ -481,6 +517,12 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
   const teamOptions = ['<option value="">All teams</option>']
     .concat(allTeams.map((team) => `<option value="${escapeHtml(team)}">${escapeHtml(team)}</option>`))
     .join('');
+  const collectionOptions = ['<option value="">All collections</option>']
+    .concat(allCollections.map((collection) => `<option value="${escapeHtml(collection)}">${escapeHtml(collection)}</option>`))
+    .join('');
+  const sourceOptions = ['<option value="">All sources</option>']
+    .concat(allSources.map((source) => `<option value="${escapeHtml(source)}">${escapeHtml(displaySource(source))}</option>`))
+    .join('');
 
   let metadataNotice = '';
   if (metadata && metadata.status !== 'ok' && metadata.status !== 'missing') {
@@ -495,6 +537,8 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
     <div class="filter-field"><label for="filter-tag">Tag</label><select id="filter-tag" class="select">${tagOptions}</select></div>
     <div class="filter-field"><label for="filter-owner">Owner</label><select id="filter-owner" class="select">${ownerOptions}</select></div>
     <div class="filter-field"><label for="filter-team">Team</label><select id="filter-team" class="select">${teamOptions}</select></div>
+    <div class="filter-field"><label for="filter-collection">Collection</label><select id="filter-collection" class="select">${collectionOptions}</select></div>
+    <div class="filter-field"><label for="filter-source">Source</label><select id="filter-source" class="select">${sourceOptions}</select></div>
     <button type="button" id="filters-clear" class="clear-btn">Clear</button>
     <span id="filter-summary" class="filter-summary" aria-live="polite"></span>
   </section>`;
@@ -513,13 +557,67 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
 
   const sectionsHtml = DASHBOARD_SECTIONS.map((s) => {
     const items = Array.isArray(registry.items[s.key]) ? registry.items[s.key] : [];
-    const cards = items.map((it) => dashCard(s, it, catalogItems[`${s.key}/${it.name}`])).join('');
+    const decorated = items.map((it) => {
+      const catalogEntry = catalogItems[`${s.key}/${it.name}`] || null;
+      const meta = catalogEntry && catalogEntry.metadata ? catalogEntry.metadata : { status: DEFAULT_STATUS };
+      const collection = typeof meta.collection === 'string' && meta.collection.trim() ? meta.collection.trim() : '';
+      const source = typeof meta.source === 'string' && meta.source.trim() ? meta.source.trim() : '';
+      const groupKey = collection
+        ? `collection:${collection.toLowerCase()}`
+        : source
+          ? `source:${source.toLowerCase()}`
+          : 'ungrouped';
+      const groupLabel = collection || (source ? displaySource(source) : 'Ungrouped');
+      return { it, catalogEntry, collection, source, groupKey, groupLabel };
+    });
+    const hasGroups = decorated.some((d) => d.collection || d.source);
+    let bodyHtml;
+    if (!hasGroups) {
+      const cards = decorated.map((d) => dashCard(s, d.it, d.catalogEntry)).join('');
+      bodyHtml = items.length ? `<div class="grid">${cards}</div>` : `<div class="empty">${escapeHtml(s.empty)}</div>`;
+    } else {
+      const groups = new Map();
+      for (const d of decorated) {
+        if (!groups.has(d.groupKey)) {
+          groups.set(d.groupKey, {
+            label: d.groupLabel,
+            ungrouped: d.groupKey === 'ungrouped',
+            sources: new Set(),
+            items: [],
+          });
+        }
+        const group = groups.get(d.groupKey);
+        if (d.source) group.sources.add(d.source);
+        group.items.push(d);
+      }
+      const ordered = Array.from(groups.values()).sort((a, b) => {
+        if (a.ungrouped !== b.ungrouped) return a.ungrouped ? 1 : -1;
+        return a.label.localeCompare(b.label);
+      });
+      bodyHtml = ordered.map((group) => {
+        const sourcesHtml = Array.from(group.sources).sort((a, b) => a.localeCompare(b)).map((source) => {
+          const label = displaySource(source);
+          if (isHttpUrl(source)) {
+            return `<a class="group-source" href="${escapeHtml(source)}" target="_blank" rel="noreferrer" title="${escapeHtml(source)}">${escapeHtml(label)}</a>`;
+          }
+          return `<span class="group-source" title="${escapeHtml(source)}">${escapeHtml(label)}</span>`;
+        }).join('');
+        const cards = group.items.map((d) => dashCard(s, d.it, d.catalogEntry)).join('');
+        return `<div class="group" data-group="${escapeHtml(group.label)}">
+          <div class="group-head">
+            <div class="group-title"><h3>${escapeHtml(group.label)}</h3>${sourcesHtml}</div>
+            <span class="count">${group.items.length} item${group.items.length === 1 ? '' : 's'}</span>
+          </div>
+          <div class="grid">${cards}</div>
+        </div>`;
+      }).join('');
+    }
     return `<section class="section" id="sec-${s.key}" data-section="${s.key}">
       <div class="section-head">
         <div class="section-title"><span class="tone-dot" style="background:${s.accent}"></span><h2>${escapeHtml(s.label)}</h2></div>
         <span class="count">${items.length} item${items.length === 1 ? '' : 's'}</span>
       </div>
-      ${items.length ? `<div class="grid">${cards}</div>` : `<div class="empty">${escapeHtml(s.empty)}</div>`}
+      ${bodyHtml}
     </section>`;
   }).join('');
 
@@ -601,7 +699,16 @@ a{color:inherit;text-decoration:none}
 .chip.by{color:var(--muted)}
 .chip.owner{color:var(--accent)}
 .chip.team{color:var(--muted)}
+.chip.collection{color:var(--accent-2);background:color-mix(in srgb,var(--accent-2) 12%,transparent)}
+.chip.source{color:var(--muted);overflow-wrap:anywhere}
+a.chip.source{text-decoration:underline;text-underline-offset:2px}
+a.chip.source:hover{border-color:var(--accent);color:var(--accent)}
 .chip.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px}
+.group{margin:0 0 24px}
+.group-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:4px 0 10px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+.group-title{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.group-title h3{margin:0;font-size:14.5px;font-weight:700;letter-spacing:-.01em}
+.group-source{font-size:12px;color:var(--accent);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .chip.mcp{background:var(--ok-bg);color:var(--ok);border-color:var(--ok-border)}
 .badges{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 8px}
 .badge{font-size:11px;font-weight:650;padding:2px 8px;border-radius:999px;border:1px solid var(--border);background:var(--muted-bg);color:var(--muted)}
@@ -677,7 +784,7 @@ a{color:inherit;text-decoration:none}
     <div class="api-grid">
       <a class="api-card" href="/api/v1/health"><strong>Health</strong><span>Server status &amp; version</span><code>GET /api/v1/health</code></a>
       <a class="api-card" href="/api/v1/catalog"><strong>Catalog</strong><span>Registry document (live)</span><code>GET /api/v1/catalog</code></a>
-      <a class="api-card" href="/api/v1/search"><strong>Search</strong><span>Filter by q, type, tag, owner, status</span><code>GET /api/v1/search?...</code></a>
+      <a class="api-card" href="/api/v1/search"><strong>Search</strong><span>Filter by q, type, tag, owner, team, collection, source, status</span><code>GET /api/v1/search?...</code></a>
       <a class="api-card" href="/api/v1/audit"><strong>Audit log</strong><span>Local publish audit trail</span><code>GET /api/v1/audit</code></a>
       <a class="api-card" href="/"><strong>Catalog portal</strong><span>Static searchable catalog</span><code>GET /</code></a>
       <div class="api-card"><strong>Item lookup</strong><span>One skill, agent, MCP, setup or profile</span><code>GET /api/v1/items/&lt;type&gt;/&lt;name&gt;</code></div>
@@ -700,11 +807,14 @@ a{color:inherit;text-decoration:none}
   var tagSel = document.getElementById('filter-tag');
   var ownerSel = document.getElementById('filter-owner');
   var teamSel = document.getElementById('filter-team');
+  var collectionSel = document.getElementById('filter-collection');
+  var sourceSel = document.getElementById('filter-source');
   var clearBtn = document.getElementById('filters-clear');
   var summary = document.getElementById('filter-summary');
   var none = document.getElementById('no-results');
   var catalogCards = Array.prototype.slice.call(document.querySelectorAll('.catalog-card'));
   var harnessCards = Array.prototype.slice.call(document.querySelectorAll('.harness-card'));
+  var groups = Array.prototype.slice.call(document.querySelectorAll('.group'));
   var sections = Array.prototype.slice.call(document.querySelectorAll('section.section'));
   function decodeTag(token) {
     try { return decodeURIComponent(token); } catch (e) { return token; }
@@ -717,7 +827,9 @@ a{color:inherit;text-decoration:none}
     var tag = tagSel ? tagSel.value : '';
     var owner = ownerSel ? ownerSel.value : '';
     var team = teamSel ? teamSel.value : '';
-    var active = !!(q || status || type || tag || owner || team);
+    var collection = collectionSel ? collectionSel.value : '';
+    var source = sourceSel ? sourceSel.value : '';
+    var active = !!(q || status || type || tag || owner || team || collection || source);
     catalogCards.forEach(function (card) {
       var hay = (card.getAttribute('data-search') || '').toLowerCase();
       var matchQ = terms.every(function (term) { return hay.indexOf(term) !== -1; });
@@ -727,7 +839,12 @@ a{color:inherit;text-decoration:none}
       var matchTag = !tag || tags.indexOf(tag) !== -1;
       var matchOwner = !owner || (card.getAttribute('data-owner') || '') === owner;
       var matchTeam = !team || (card.getAttribute('data-team') || '') === team;
-      card.classList.toggle('hidden', !(matchQ && matchStatus && matchType && matchTag && matchOwner && matchTeam));
+      var matchCollection = !collection || (card.getAttribute('data-collection') || '').toLowerCase() === collection.toLowerCase();
+      var matchSource = !source || (card.getAttribute('data-source') || '').toLowerCase() === source.toLowerCase();
+      card.classList.toggle('hidden', !(matchQ && matchStatus && matchType && matchTag && matchOwner && matchTeam && matchCollection && matchSource));
+    });
+    groups.forEach(function (group) {
+      group.classList.toggle('hidden', group.querySelectorAll('.catalog-card:not(.hidden)').length === 0);
     });
     harnessCards.forEach(function (card) {
       var hay = (card.getAttribute('data-search') || '').toLowerCase();
@@ -756,12 +873,12 @@ a{color:inherit;text-decoration:none}
     if (none) none.classList.toggle('hidden', !(active && visibleCatalog === 0 && harnessVisibleTotal === 0));
   }
   if (input) input.addEventListener('input', apply);
-  [statusSel, typeSel, tagSel, ownerSel, teamSel].forEach(function (sel) {
+  [statusSel, typeSel, tagSel, ownerSel, teamSel, collectionSel, sourceSel].forEach(function (sel) {
     if (sel) sel.addEventListener('change', apply);
   });
   if (clearBtn) clearBtn.addEventListener('click', function () {
     if (input) input.value = '';
-    [statusSel, typeSel, tagSel, ownerSel, teamSel].forEach(function (sel) { if (sel) sel.value = ''; });
+    [statusSel, typeSel, tagSel, ownerSel, teamSel, collectionSel, sourceSel].forEach(function (sel) { if (sel) sel.value = ''; });
     apply();
   });
   apply();

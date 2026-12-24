@@ -308,11 +308,12 @@ test('registry catalog metadata + search API + dashboard filtre/rozet/escaping',
     version: 1,
     items: {
       'skills/alpha': {
-        owner: 'Platform & Ops', team: 'Core', status: 'approved', tags: ['docs', 'enterprise'],
-        reviewedBy: 'Ali', updatedAt: '2026-12-22',
+        owner: 'Platform & Ops', team: 'Core', collection: 'Platform Core', source: 'https://github.com/acme/ai-hub',
+        status: 'approved', tags: ['docs', 'enterprise'], reviewedBy: 'Ali', updatedAt: '2026-12-22',
       },
       'setups/web': {
         owner: 'Frontend', status: 'quarantined', replacement: 'setups/other', notes: evilNotes, tags: ['React'],
+        collection: 'Web', source: 'javascript:alert(1)',
       },
     },
   });
@@ -328,6 +329,8 @@ test('registry catalog metadata + search API + dashboard filtre/rozet/escaping',
     assert.deepEqual(reg.catalog.metadata.orphans, []);
     assert.deepEqual(reg.catalog.statusCounts, { approved: 4, draft: 0, deprecated: 0, quarantined: 1 });
     assert.equal(reg.catalog.items['skills/alpha'].metadata.owner, 'Platform & Ops');
+    assert.equal(reg.catalog.items['skills/alpha'].metadata.collection, 'Platform Core');
+    assert.equal(reg.catalog.items['skills/alpha'].metadata.source, 'https://github.com/acme/ai-hub');
     assert.deepEqual(reg.catalog.items['skills/alpha'].metadata.tags, ['docs', 'enterprise']);
     assert.equal(reg.catalog.items['skills/alpha'].badges.doctor.status, 'ok');
     assert.equal(reg.catalog.items['skills/alpha'].badges.security.status, 'ok');
@@ -354,8 +357,12 @@ test('registry catalog metadata + search API + dashboard filtre/rozet/escaping',
     assert.equal(searchJson.items[0].type, 'skills');
     assert.equal(searchJson.items[0].name, 'alpha');
     assert.equal(searchJson.items[0].metadata.owner, 'Platform & Ops');
+    assert.equal(searchJson.items[0].metadata.collection, 'Platform Core');
+    assert.equal(searchJson.items[0].metadata.source, 'https://github.com/acme/ai-hub');
     assert.equal(searchJson.items[0].badges.doctor.status, 'ok');
-    assert.deepEqual(searchJson.filters, { type: null, tag: null, owner: null, team: null, status: null });
+    assert.deepEqual(searchJson.filters, {
+      type: null, tag: null, owner: null, team: null, collection: null, source: null, status: null,
+    });
 
     const filtered = await request(port, 'GET', '/api/v1/search?type=setup&tag=react&status=quarantined&owner=frontend');
     assert.equal(filtered.status, 200);
@@ -365,11 +372,24 @@ test('registry catalog metadata + search API + dashboard filtre/rozet/escaping',
     assert.equal(filteredJson.items[0].metadata.replacement, 'setups/other');
     assert.ok(!filtered.body.includes('registry-secret-value'));
 
+    const byCollection = await request(port, 'GET', '/api/v1/search?collection=platform%20core');
+    assert.equal(byCollection.status, 200);
+    assert.deepEqual(JSON.parse(byCollection.body).items.map((x) => `${x.type}/${x.name}`), ['skills/alpha']);
+    const bySource = await request(port, 'GET', `/api/v1/search?source=${encodeURIComponent('https://github.com/acme/ai-hub')}`);
+    assert.equal(bySource.status, 200);
+    assert.deepEqual(JSON.parse(bySource.body).items.map((x) => `${x.type}/${x.name}`), ['skills/alpha']);
+
     const all = await request(port, 'GET', '/api/v1/search');
     assert.equal(all.status, 200);
     assert.equal(JSON.parse(all.body).total, 5);
 
-    for (const [qs, field] of [['type=nope', 'type'], ['status=nope', 'status'], [`q=${'x'.repeat(201)}`, 'q']]) {
+    for (const [qs, field] of [
+      ['type=nope', 'type'],
+      ['status=nope', 'status'],
+      [`q=${'x'.repeat(201)}`, 'q'],
+      [`collection=${'x'.repeat(121)}`, 'collection'],
+      [`source=${'x'.repeat(301)}`, 'source'],
+    ]) {
       const bad = await request(port, 'GET', `/api/v1/search?${qs}`);
       assert.equal(bad.status, 400);
       assert.deepEqual(JSON.parse(bad.body), { error: 'invalid-query', detail: field });
@@ -384,9 +404,21 @@ test('registry catalog metadata + search API + dashboard filtre/rozet/escaping',
     assert.ok(dash.body.includes('id="filter-type"'));
     assert.ok(dash.body.includes('id="filter-tag"'));
     assert.ok(dash.body.includes('id="filter-owner"'));
+    assert.ok(dash.body.includes('id="filter-team"'));
+    assert.ok(dash.body.includes('id="filter-collection"'));
+    assert.ok(dash.body.includes('id="filter-source"'));
     assert.ok(dash.body.includes('data-status="quarantined"'));
     assert.ok(dash.body.includes('data-owner="Platform &amp; Ops"'));
     assert.ok(dash.body.includes('owner: Platform &amp; Ops'));
+    assert.ok(dash.body.includes('data-collection="Platform Core"'));
+    assert.ok(dash.body.includes('data-source="https://github.com/acme/ai-hub"'));
+    assert.ok(dash.body.includes('collection: Platform Core'));
+    assert.ok(dash.body.includes('source: github.com/acme/ai-hub'));
+    assert.ok(dash.body.includes('class="group-head"'));
+    assert.ok(dash.body.includes('<h3>Platform Core</h3>'));
+    assert.ok(dash.body.includes('href="https://github.com/acme/ai-hub"'));
+    assert.ok(dash.body.includes('rel="noreferrer"'));
+    assert.ok(!dash.body.includes('href="javascript:'));
     assert.ok(dash.body.includes('Replacement: setups/other'));
     assert.ok(dash.body.includes('doctor: ok'));
     assert.ok(dash.body.includes('security: ok'));

@@ -1,6 +1,6 @@
 # wisehub — Project Report
 
-**Version:** 1.12.0 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
+**Version:** 1.13.0 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
 
 ## Executive summary
 
@@ -267,7 +267,7 @@ wisehub/
 ## Distribution and usage
 
 - Distributed directly from GitHub; no npm publication required. Run `npx -y github:canozturk88/wisehub <command>`. The primary command is `wisehub`; `wsh` is a short alias and `wise-skill-hub` remains a legacy alias.
-- Version pinning: `github:canozturk88/wisehub#v1.12.0`.
+- Version pinning: `github:canozturk88/wisehub#v1.13.0`.
 - Project site: <https://canozturk88.github.io/wisehub/> (static source in `site/`, deployed by `.github/workflows/pages.yml`; bilingual EN/TR, no external assets).
 - License: MIT. Package metadata (`repository`, `homepage`, `bugs`, `files`, `keywords`) is configured for a future npm release if desired. See `CHANGELOG.md` for release history.
 
@@ -282,7 +282,8 @@ wisehub/
 - **History, signing & stats (phase 4.4):** `registry history` (local Git/snapshots/lock/metadata + breaking warnings), Ed25519 `registry keygen|sign|trust-key|verify-signature`, `hub pull --verify-signature`, and opt-in local `stats.jsonl` counters (`registry stats`).
 - **Intranet SSO/roles (phase 4.3):** `registry serve --trusted-proxy` (trusted-proxy CIDR boundary, forwarded user/groups headers, `--roles-file` hierarchy, local `--jwks-file`/JWT verification, in-memory `--rate-limit`, authorized queue/publish/audit HTTP routes, configurable `--bind`). Item 4 complete (phases 4.1-4.4).
 - **CLI rename (1.12.0):** package and primary command renamed to `wisehub`, with `wsh` short alias and legacy `wise-skill-hub` alias; state/backup directories and `WISE_SKILL_HUB_*` environment variables keep legacy names for compatibility.
-- **Release:** `1.12.0` (see `CHANGELOG.md`).
+- **Catalog grouping (1.13.0):** generic `collection` + `source` catalog metadata groups items in the dashboard with clickable GitHub/source links, collection/source filters, and `/api/v1/search` filters; non-URL sources render as escaped text only.
+- **Release:** `1.13.0` (see `CHANGELOG.md`).
 
 ## Known limitations
 
