@@ -2,6 +2,12 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.19.2] - 2026-12-25
+
+### Changed
+
+- **Dashboard Info copy:** the `Collection updates` example badge in the badge guide now reads `Collection updates: N available` instead of a literal `1 available`, avoiding confusion with live counts.
+
 ## [1.19.1] - 2026-12-24
 
 ### Fixed

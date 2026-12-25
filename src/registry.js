@@ -953,7 +953,7 @@ a.badge-link:hover{border-color:var(--accent);color:var(--accent)}
           <div class="info-item"><span class="badge ok">deps: ok</span><span><strong>Dependency check.</strong> No missing hub refs, cycles, or invalid <code>deps.json</code>.</span></div>
           <div class="info-item"><span class="badge muted">lock: missing</span><span><strong>Lock state.</strong> No <code>hub.lock.json</code> yet; not a skill error. <code>wisehub lock --apply</code> pins versions/hashes; states: locked, changed, unlocked, invalid.</span></div>
           <div class="info-item"><span class="badge muted">Details</span><span><strong>Details dialog.</strong> Opens per-item issue details and explanations.</span></div>
-          <div class="info-item"><span class="badge warn">Collection updates: 1 available</span><span><strong>GitHub collection check.</strong> Runs automatically when the dashboard opens (and on Recheck): outdated, current, unknown, no-release, or error. Apply from CLI with <code>wisehub collection update "&lt;name&gt;" --apply</code> (preview without --apply).</span></div>
+          <div class="info-item"><span class="badge warn">Collection updates: N available</span><span><strong>GitHub collection check.</strong> Runs automatically when the dashboard opens (and on Recheck): outdated, current, unknown, no-release, or error. Apply from CLI with <code>wisehub collection update "&lt;name&gt;" --apply</code> (preview without --apply).</span></div>
         </div>
       </details>
       ${metadataNotice}

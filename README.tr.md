@@ -36,7 +36,7 @@ npx -y github:canozturk88/wisehub --help
 npx -y github:canozturk88/wisehub init <hub-url>
 ```
 
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wisehub#v1.19.1`.
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wisehub#v1.19.2`.
 
 > Aşağıdaki örnekler ana komut olan `wisehub <komut>` biçimini kullanır. `wsh` kısa alias'tır; eski `wise-skill-hub` komutu da legacy alias olarak çalışmaya devam eder. CLI PATH'te değilse `wisehub` yerine `npx -y github:canozturk88/wisehub` yazın.
 >

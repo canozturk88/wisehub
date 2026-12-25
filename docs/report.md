@@ -1,6 +1,6 @@
 # wisehub — Project Report
 
-**Version:** 1.19.1 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
+**Version:** 1.19.2 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
 
 ## Executive summary
 
@@ -269,7 +269,7 @@ wisehub/
 ## Distribution and usage
 
 - Distributed directly from GitHub; no npm publication required. Run `npx -y github:canozturk88/wisehub <command>`. The primary command is `wisehub`; `wsh` is a short alias and `wise-skill-hub` remains a legacy alias.
-- Version pinning: `github:canozturk88/wisehub#v1.19.1`.
+- Version pinning: `github:canozturk88/wisehub#v1.19.2`.
 - Project site: <https://canozturk88.github.io/wisehub/> (static source in `site/`, deployed by `.github/workflows/pages.yml`; bilingual EN/TR, no external assets).
 - License: MIT. Package metadata (`repository`, `homepage`, `bugs`, `files`, `keywords`) is configured for a future npm release if desired. See `CHANGELOG.md` for release history.
 
@@ -298,7 +298,8 @@ wisehub/
 - **CI runner fix (1.18.1):** `macos-latest` → `macos-15-intel`, same-ref concurrency cancellation, 15-minute job timeout.
 - **Safe collection updates (1.19.0):** new `wisehub collection update <name> [--apply] [--json]` preview/apply flow from GitHub tag archives with backups, symlink/protected guards, local-only file preservation, and catalog `sourceVersion` updates.
 - **CI reliability (1.19.1):** push/PR CI uses Ubuntu + Windows 6-cell matrix; macOS Intel test moved to manual `workflow_dispatch`.
-- **Release:** `1.19.1` (see `CHANGELOG.md`).
+- **Info copy fix (1.19.2):** badge guide example uses `Collection updates: N available`.
+- **Release:** `1.19.2` (see `CHANGELOG.md`).
 
 ## Known limitations
 

@@ -1,6 +1,6 @@
 # wisehub — Proje Raporu
 
-**Sürüm:** 1.19.1 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
+**Sürüm:** 1.19.2 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
 
 ## Yönetici özeti
 
@@ -269,7 +269,7 @@ wisehub/
 ## Dağıtım ve kullanım
 
 - Doğrudan GitHub üzerinden dağıtılır; npm yayını gerekmez: `npx -y github:canozturk88/wisehub <komut>`. Ana komut `wisehub`; `wsh` kısa alias, `wise-skill-hub` ise legacy alias olarak çalışır.
-- Sürüm sabitleme: `github:canozturk88/wisehub#v1.19.1`.
+- Sürüm sabitleme: `github:canozturk88/wisehub#v1.19.2`.
 - Proje sitesi: <https://canozturk88.github.io/wisehub/> (`site/` altındaki statik kaynak, `.github/workflows/pages.yml` ile dağıtılır; EN/TR, harici varlık yok).
 - Lisans: MIT. Paket metadata'sı (`repository`, `homepage`, `bugs`, `files`, `keywords`) ileride npm yayını istenirse hazırdır. Sürüm geçmişi için `CHANGELOG.md`'ye bakın.
 
@@ -298,7 +298,8 @@ wisehub/
 - **CI runner düzeltmesi (1.18.1):** `macos-latest` → `macos-15-intel`, aynı ref concurrency iptali, 15 dakikalık job timeout.
 - **Güvenli koleksiyon güncellemeleri (1.19.0):** yeni `wisehub collection update <ad> [--apply] [--json]` GitHub tag arşivlerinden önizleme/uygulama, yedekler, symlink/protected koruması, yerel-özel dosya koruma ve catalog `sourceVersion` güncellemesi.
 - **CI güvenilirliği (1.19.1):** push/PR CI Ubuntu + Windows 6 hücreli matris; macOS Intel testi manuel `workflow_dispatch` job'una taşındı.
-- **Sürüm:** `1.19.1` (`CHANGELOG.md`).
+- **Info metni düzeltmesi (1.19.2):** rozet rehberindeki örnek `Collection updates: N available`.
+- **Sürüm:** `1.19.2` (`CHANGELOG.md`).
 
 ## Bilinen sınırlar
 
