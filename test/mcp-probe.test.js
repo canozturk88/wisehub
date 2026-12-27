@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const http = require('node:http');
@@ -273,7 +274,7 @@ process.exit(3);
   assert.equal(n.ok, false);
   assert.equal(n.code, 'network-error');
   assert.equal(probeMcpServer.CLIENT_INFO, undefined, 'yardımcı dışa aktarım yok');
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('probeMcpServer: spawnAsync biçimli spawnImpl { child:null, error } → hemen unsafe-shell-args / spawn-failed', async () => {
@@ -331,7 +332,7 @@ test('probeMcpServer (win32 gerçek spawn): .cmd shim arkasındaki stand-in sunu
   let alive = isAlive(pid);
   for (let i = 0; i < 60 && alive; i++) { await new Promise((res) => setTimeout(res, 100)); alive = isAlive(pid); }
   assert.equal(alive, false, `sunucu süreci (${pid}) sonlandırılmalıydı`);
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('probeMcpServer (win32 gerçek spawn): .cmd shim + güvensiz argüman (%PATH%) başlatılmaz → unsafe-shell-args', { skip: process.platform !== 'win32' }, async () => {
@@ -347,5 +348,5 @@ test('probeMcpServer (win32 gerçek spawn): .cmd shim + güvensiz argüman (%PAT
   assert.equal(r.code, 'unsafe-shell-args');
   assert.ok(Date.now() - t0 < 2000, 'hiçbir şey başlatılmamalı');
   assert.equal(fs.existsSync(pidFile), false, 'shim çalışmamalı');
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });

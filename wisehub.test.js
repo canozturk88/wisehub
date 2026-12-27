@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('./scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
@@ -112,7 +113,7 @@ test('planSync: özdeş kopya convert, farklı kopya skip-drift', () => {
   fs.mkdirSync(path.join(hub, 'skill-same')); fs.writeFileSync(path.join(hub, 'skill-same', 'SKILL.md'), 'S');
   const c = mkAgent(root, 'claude', { 'skill-a': 'dir' });           // hub'la farklı (A vs X) → drift
   const o = mkAgent(root, 'opencode', { 'skill-same': 'dir' });      // önce farklı içerikli
-  fs.rmSync(path.join(o.dir, 'skill-same'), { recursive: true, force: true });
+  rmTree(path.join(o.dir, 'skill-same'));
   fs.cpSync(path.join(hub, 'skill-same'), path.join(o.dir, 'skill-same'), { recursive: true }); // özdeş yap
   o.scan = scanDir(o.dir);
   const { actions, drift } = planSync({ hub, agents: [c, o], hubScan: scanDir(hub) });

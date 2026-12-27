@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const {
@@ -171,7 +172,7 @@ test('setup uninstall: sha256\'sız eski lock girdisi → skip-unknown-content; 
   assert.ok(plan.actions.some(a => a.kind === 'harness-mcp-skip-env' && a.vars.includes('DATABASE_URL')));
   assert.ok(!kinds(plan).includes('harness-mcp-remove'));
   // (4) hub skill'i symlink → dokunulmaz
-  fs.rmSync(path.join(hub, 'skills', 'expo-skill'), { recursive: true, force: true });
+  rmTree(path.join(hub, 'skills', 'expo-skill'));
   const outside = path.join(home, 'outside-skill');
   mkSkill(path.dirname(outside), 'outside-skill', 'OUTSIDE');
   fs.symlinkSync(path.join(home, 'skills', 'outside-skill'), path.join(hub, 'skills', 'expo-skill'), process.platform === 'win32' ? 'junction' : 'dir');

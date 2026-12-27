@@ -1,5 +1,6 @@
 'use strict';
 const { test, after } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const {
@@ -19,7 +20,7 @@ function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: tr
 function writeJson(file, v) { write(file, JSON.stringify(v, null, 2)); }
 after(() => {
   for (const d of cleanupDirs) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try { rmTree(d); } catch { /* ignore */ }
   }
 });
 function mkHome({ mcp = {}, setups = {}, claudeConfig = null, homeDirs = ['.claude'] } = {}) {

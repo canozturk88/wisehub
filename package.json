@@ -1,7 +1,7 @@
 {
   "name": "wisehub",
-  "version": "1.21.0",
-  "description": "wisehub — Hub-based skill/agent/MCP setup sync, catalog and update checker for coding agent harnesses (Claude Code, opencode, pi, Codex, Cursor, Copilot)",
+  "version": "1.21.1",
+  "description": "Your AI coding environment, ready on every computer: sync skills, agents, MCP servers, setups and hooks across all your machines and your team through a Git hub you own.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -20,7 +20,13 @@
     "codex",
     "cursor",
     "copilot",
-    "cli"
+    "cli",
+    "pair-devices",
+    "sync",
+    "developer-environment",
+    "coding-agents",
+    "agent-skills",
+    "dotfiles"
   ],
   "type": "commonjs",
   "main": "wisehub.js",

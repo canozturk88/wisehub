@@ -1,7 +1,7 @@
 name: Release
 
 # npm trusted publishing (OIDC): no npm token is stored anywhere. Pushing a version tag
-# (v1.21.0) runs the test suite, checks that the tag matches package.json, and publishes the
+# (v1.21.1) runs the test suite, checks that the tag matches package.json, and publishes the
 # package with provenance.
 #
 # Gate: the publish job only runs when the repository variable NPM_TRUSTED_PUBLISHING is set to

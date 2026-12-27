@@ -1,10 +1,181 @@
 # wisehub
 
-**AI kodlama harness'ları için hub tabanlı skill, agent ve MCP setup yönetimi.**
+**AI kodlama harness'ları için hub tabanlı skill, agent ve MCP setup yönetimi — tüm bilgisayarlarınızda senkron.**
 
-wisehub, ekiplerin AI geliştirme ortamları için tek doğruluk kaynağı sağlar. Skill'ler, agent'lar, MCP sunucu tanımları ve önerilen setup'lar tek bir Git tabanlı hub'da yaşar; Windows, macOS ve Linux üzerindeki desteklenen tüm kodlama harness'larına dağıtılır. Sıfır npm bağımlılığı (Node.js ≥ 22).
+<p align="center">
+  <img src="https://img.shields.io/npm/v/wisehub" alt="npm sürümü">
+  <img src="https://img.shields.io/npm/dm/wisehub" alt="aylık npm indirme">
+  <img src="https://img.shields.io/npm/l/wisehub" alt="lisans: MIT">
+  <img src="https://img.shields.io/node/v/wisehub" alt="Node.js sürümü">
+  <img src="https://img.shields.io/badge/dependencies-0-brightgreen" alt="bağımlılık: 0">
+  <img src="https://github.com/canozturk88/wisehub/actions/workflows/ci.yml/badge.svg" alt="CI">
+</p>
 
 _[English](README.md) · Türkçe_
+
+## AI kodlama ortamınız her bilgisayarda hazır.
+
+wisehub, bir geliştiricinin AI kodlama araçlarını — skill'ler, agent'lar, MCP sunucuları, setup'lar ve hook'lar — kullanıcının sahip olduğu bir hub (düz bir Git deposu; sıfır npm bağımlılığı, Node.js >= 22) üzerinden tüm makinelerinde ve ekibi genelinde senkron tutar. "Cihaz eşleştirme" gibi çalışır: her bilgisayar bir ad alır, hepsi GitHub'unuzdaki tek bir hub deposunu paylaşır ve başka bir makinede tek komut neyin kurulacağını ve neyin güncelleneceğini gösterir — sonra yedekleyerek yapar. Claude Code, opencode, pi, Codex, Cursor, GitHub Copilot ve özel harness'ları Windows, macOS ve Linux üzerinde destekler; secret'ları asla taşımaz — token'lar ve API anahtarları ait oldukları makinede kalır.
+
+## Neden
+
+- **Yeni bir PC'yi ya da Mac'i elle kurmak** — düzinelerce skill, agent ve MCP sunucusunu hafızadan yeniden kurmak; yeni makinenin eskisiyle birebir aynı olduğundan emin olamamak.
+- **Makinelerin zamanla birbirinden sapması** — bir skill burada güncellenir, orada farklı bir kopya durur; hangi sürümün daha yeni olduğunu ya da neyin eksik olduğunu söyleyen yok.
+- **Merkezi liste olmayan ekipler** — ekibin hangi araçları kullandığını, kimin sahip olduğunu, hangi sürümün onaylı olduğunu ya da yeni bir geliştiricinin ne kurması gerektiğini söyleyen tek bir yerin olmaması.
+
+## Hızlı başlangıç
+
+### Kişisel — iki veya daha fazla bilgisayar
+
+```bash
+npm i -g wisehub    # her bilgisayarda (ya da herhangi bir komutu şununla ön ekleyin: npx -y github:canozturk88/wisehub)
+
+# 1. bilgisayar, örn. "Windows 1" — elinizde olanı yayınlayın
+wisehub mcp export --apply                                   # isteğe bağlı: bu makinenin MCP sunucuları → secret içermeyen mcp/<ad>.json
+wisehub machine push "Windows 1" --apply --setup --repo https://github.com/<siz>/ai-hub.git
+                                                             # machines/windows-1.json + hub içeriği + bir setup → commit + push
+
+# 2. bilgisayar, örn. "Mac" — hazır olun, sonra geri paylaşın
+npx -y github:canozturk88/wisehub init https://github.com/<siz>/ai-hub.git    # ~/.wise-skill-hub/hub altında git-backed hub
+wisehub machine pull --repo https://github.com/<siz>/ai-hub.git                # rapor: ne kurulacak / güncellenecek (önizleme)
+wisehub machine pull --repo https://github.com/<siz>/ai-hub.git --apply        # eksikleri kur, eskileri güncelle, gelen skill'leri tara, ardından `wisehub sync`
+wisehub machine save "Mac"                                   # bu bilgisayarı hatırla
+wisehub machine push "Mac" --apply --repo https://github.com/<siz>/ai-hub.git  # durumunu yayınla ki diğerleri onunla karşılaştırabilsin
+```
+
+`"machine": { "repo": "https://github.com/<siz>/ai-hub.git" }` satırını `~/.wise-skill-hub/config.json` içine bir kez yazın; `--repo` vermeye gerek kalmaz. Her pull ve push açık bir komuttur — arka planda hiçbir şey senkron olmaz. Ayrıntılar: [Makineler (eşleştirme)](#makineler-eşleştirme).
+
+### Ekip / şirket hub'ı
+
+```bash
+npx -y github:canozturk88/wisehub init <hub-url>   # şirket hub'ını klonla, kullanıcı config'ini yaz, planı göster, onay sonrası senkron et
+wisehub hub pull                                  # sonrasında: git pull --ff-only + senkron
+```
+
+`init`, hub'ı `~/.wise-skill-hub/hub` altına klonlar, tespit edilen harness'ları bağlar ve hub'ın `hub.json` dosyasında `defaultSetups` varsa bunları onay sonrası kurar (etkileşimsiz kullanım için `--yes`, hiçbir şey yazmadan planı görmek için `--dry-run`). Reddederseniz yazdığı klon ve config geri kaldırılır; mevcut kişisel hub'a ve config'e asla dokunulmaz. Ayrıntılar: [Şirket kurulumu (onboarding)](#şirket-kurulumu-onboarding).
+
+## Eşleştirme nasıl çalışır
+
+```text
+  1. bilgisayar "Windows 1"                       2. bilgisayar "Mac"
+  ---------------------------                     -------------------
+  wisehub machine push "Windows 1" --apply        wisehub machine pull            (rapor)
+          |                                       wisehub machine pull --apply    (kur / güncelle / senkron)
+          v                                                |
+  +--------------------------------------------------------------------------------+
+  |                    GitHub hub deposu (sizin)                                   |
+  |  skills/  agents/  mcp/ (${VAR} yer tutucular)  setups/  hooks/                |
+  |  machines/windows-1.json  machines/mac.json   (yalnız ad, sayım, hash)         |
+  +--------------------------------------------------------------------------------+
+          |                                                ^
+  wisehub machine pull                            wisehub machine save "Mac"
+  (Mac'te ne var, görün)                          wisehub machine push "Mac" --apply
+```
+
+İki yön, istediğiniz kadar bilgisayar: her biri durumunu kaydeder, push eder ve diğerlerinde ne varsa pull eder — `machine list` eşleştirilmiş tüm bilgisayarları gösterir. Secret'lar asla taşınmaz; aşağıdaki tabloya bakın.
+
+## Ne senkron olur, ne asla olmaz
+
+| Öğe | Hub üzerinden taşınır mı? |
+|---|---|
+| Skill'ler | ✓ ad, sürüm ve içerik |
+| Agent'lar | ✓ |
+| MCP sunucu tanımları | ✓ — her secret `${VAR}` yer tutucusuna dönüşür (`mcp export`) |
+| Setup'lar (skill + agent + MCP öneri paketleri) | ✓ |
+| Hub'da tanımlı hook'lar | ✓ |
+| **Secret'lar** — token'lar, API anahtarları, env değerleri | ✗ asla; yalnız **ad olarak** listelenir — her makinede ayrıca ayarlayın |
+| Makineye özgü ayarlar — harness config'i, `machine.name`, `machine.exclude` | ✗ `~/.wise-skill-hub/config.json` içinde kalır |
+
+## Bir bakışta
+
+- **Makineler (eşleştirme)** — `machine save`, `list`, `compare`, `sync`, `push`, `pull`: istediğiniz kadar adlandırılmış bilgisayar tek bir hub repo'sunu simetrik karşılaştırma raporuyla paylaşır; `mcp export` bu makinenin MCP sunucularını secret içermeyen hub tanımlarına çevirir.
+- **Setup'lar** — adlandırılmış, sürümlenebilir skill + agent + MCP paketleri (`setup list`, `show`, `install`, `publish`); `scan` projenin teknoloji yığınına göre setup önerir.
+- **Sağlık** — `doctor` (skor/notlu statik hub denetimi), `security scan`, `eval` (skill kalite rubriği), `context` (harness başına context bütçesi), `mcp doctor`, `deps check`.
+- **Registry ve dashboard** — `registry index`, `registry serve`, güven rozetli ve filtrelenebilir `/dashboard` + JSON API, CI kapısı olarak `registry gate`, statik web kataloğu için `site` / `serve`.
+- **Yedekleme ve geri alma** — her değişiklik öncesi önizleme, tarihli yedekler, günlüklü işlemler için `backup undo`, hub'in tamamı için `snapshot`.
+- **Skill setleri** — `sync --set <ad>` yalnız adlandırılmış bir alt kümeyi kurar; `skill-set list`, `skill-set show`.
+- **Kullanım analitiği** — `usage` son yerel agent oturumlarında hangi hub skill'lerinin kullanıldığını gösterir; isteğe bağlı yerel sayaçlar `registry stats`.
+- **Eklenti pazarı dışa aktarımı** — `marketplace` her setup'ı Claude Code eklentisi ya da taşınabilir Agent Plugins paketi olarak dışa aktarır.
+
+## Pull raporu (örnek)
+
+Yeni bilgisayarda `wisehub machine pull` — bir önizleme; `--apply` verilene kadar hiçbir şey değişmez:
+
+```text
+Comparing with Windows 1 (windows-1, saved 2026-12-26T18:40:12.345Z, Windows)
+Kurulacak / To install (2)
+  geo-audit  1.2.0  ready to install from ~/.wise-skill-hub/hub
+  pdf-toolkit  1.0.0  ready to install from ~/.wise-skill-hub/hub
+Güncellenecek / To update (1)
+  hyperframes  1.3.0 -> 1.4.1
+Bende daha yeni / Newer here (1)
+  wisehub  1.0.1 (here) vs 1.0.0 (there)
+```
+
+Bölüm etiketleri iki dillidir. Aynı rapor "Sadece bende var / Only here" (`machine push` ile paylaşın), "Farklı — karar gerekli / Differs — needs a decision", hariç tutulan skill'ler, bu makinede eksik `${VAR}` adları ve gelen skill'lerin güvenlik bulgularını da listeler.
+
+## Varsayılan olarak güvenli
+
+> - **Her değişiklik öncesi önizleme** — `machine pull`, `machine push`, `mcp export`, `setup install`, `collection update` ve `hooks install` önce planı yazar; yalnız `--apply` ile yazar; `sync` önce planı yazar ve `--dry-run` destekler.
+> - **Tarihli yedekler + geri alma** — her yazma `~/wise-skill-hub-backup-<tarih>/` altına yedeklenir; `wisehub backup undo` son günlüklü işlemi yedeğinden geri yükler.
+> - **Gelen skill'ler taranır** — `machine sync --apply` / `machine pull --apply` bir skill'i kopyalamadan önce üzerinde `security scan` çalışır; `high` bulgusu `--allow-insecure` verilmedikçe skill'i engeller.
+> - **Secret içermeyen makine durumları** — `machines/<slug>.json` yalnız ad, sayım ve içerik hash'i taşır; MCP tanımları `${VAR}` yer tutucu içerir ve rapor eksik değişkenlerin yalnız *adlarını* listeler, değerleri asla.
+
+## Dokümantasyon
+
+| Bölüm | Kapsam |
+|---|---|
+| [Kurulum](#kurulum) | npm / npx, sürüm sabitleme, komut alias'ları |
+| [Öne çıkanlar](#öne-çıkanlar) | tam özellik listesi |
+| [Desteklenen harness'lar](#desteklenen-harnesslar) | Claude Code, opencode, pi, Codex, Cursor, Copilot, özel harness'lar |
+| [Komutlar](#komutlar) | tüm komutlar ve flag'ler, yardım, çıkış kodları, özel güncelleme kontrolleri |
+| [Yapılandırma](#yapılandırma) | kullanıcı config'i + `hub.json`, öncelik, dil |
+| [Şirket kurulumu (onboarding)](#şirket-kurulumu-onboarding) | `init <hub-url>`, `hub pull`, hub depo yapısı |
+| [Setup'lar (tavsiye)](#setuplar-tavsiye) | setup şeması, kaynaklar, `pgbot` örneği |
+| [Proje tarama (`scan`)](#proje-tarama-scan) | teknoloji tespiti → önerilen setup'lar |
+| [Sağlık kontrolü (`doctor`)](#sağlık-kontrolü-doctor) | statik hub denetimi |
+| [Context bütçesi (`context`)](#context-bütçesi-context) | harness başına description token'ı |
+| [Skill kullanımı (`usage`)](#skill-kullanımı-usage) | yerel oturum analitiği |
+| [MCP sağlığı (`mcp ...`)](#mcp-sağlığı-mcp) | `mcp list`, `doctor`, `test`, `remove`, `export` |
+| [Yönetilen hook'lar (`hooks ...`)](#yönetilen-hooklar-hooks) | imzalı hub hook'ları |
+| [Güvenlik taraması (`security scan`)](#güvenlik-taraması-security-scan) | statik risk taraması |
+| [Hub anlık görüntüleri (`snapshot`)](#hub-anlık-görüntüleri-snapshot) | yerel hub snapshot'ları |
+| [Bağımlılıklar ve sürüm (`deps`, `version`)](#bağımlılıklar-ve-sürüm-deps-version) | `deps.json`, `minCliVersion` |
+| [Skill sürümleme, aralıklar ve hub lock (`lock`, `outdated`)](#skill-sürümleme-aralıklar-ve-hub-lock-lock-outdated) | semver aralıkları, `hub.lock.json` |
+| [Ortam snapshot'ları (`env`)](#ortam-snapshotları-env) | secret içermeyen ortam snapshot'ları |
+| [Proje bazlı profiller (`project`)](#proje-bazlı-profiller-project) | `.wise/profile.json` |
+| [Proje profilleri (`profile`)](#proje-profilleri-profile) | yeniden kullanılabilir proje arketipleri |
+| [Skill değerlendirmesi (`eval`)](#skill-değerlendirmesi-eval) | kalite rubriği, isteğe bağlı model incelemesi |
+| [Registry (`registry`)](#registry-registry) | katalog, dashboard, API, yayınlama, imza |
+| [Web kataloğu (`site` / `serve`)](#web-kataloğu-site--serve) | statik HTML katalog |
+| [Senkron seçenekleri](#senkron-seçenekleri-skill-setleri-drift-benimseme-kanonik-mod) | skill setleri, drift benimseme, kanonik mod |
+| [Eklenti pazarı dışa aktarımı (`marketplace`)](#eklenti-pazarı-dışa-aktarımı-marketplace) | Claude Code / Agent Plugins dışa aktarımı |
+| [Yedekleme ve geri alma](#yedekleme-ve-geri-alma) | yedekler, günlük, `backup undo` |
+| [Makineler (eşleştirme)](#makineler-eşleştirme) | `machine …` ayrıntıları, güvenlik kapısı, satır sonları |
+| [MCP dışa aktarımı (`mcp export`)](#mcp-dışa-aktarımı-mcp-export) | secret içermeyen MCP tanımları |
+| [Platform notları](#platform-notları) | Windows / macOS / Linux özellikleri |
+| [Test](#test) | `npm test`, CI matrisi, sürüm çıkarma süreci |
+| [Kapsam ve yol haritası](#kapsam-ve-yol-haritası) | kilometre taşları |
+| [Lisans](#lisans) · [Politikalar](#politikalar) | MIT; rapor-sonra-onay politikası |
+
+---
+
+## Kurulum
+
+Yayınlanan npm paketini kurun ya da hiçbir şey kurmadan doğrudan GitHub üzerinden çalıştırın (depo public'tir):
+
+```bash
+npm i -g wisehub                           # npm paketi → PATH'te `wisehub`
+npx -y github:canozturk88/wisehub --help   # …veya doğrudan GitHub'dan çalıştır
+```
+
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wisehub#v1.21.1` (veya `npm i -g wisehub@1.21.1`).
+
+> Aşağıdaki örnekler ana komut olan `wisehub <komut>` biçimini kullanır. `wsh` kısa alias'tır; eski `wise-skill-hub` komutu da legacy alias olarak çalışmaya devam eder. CLI PATH'te değilse `npm i -g wisehub` ile kurun ya da `wisehub` yerine `npx -y github:canozturk88/wisehub` yazın.
+>
+> `wise-skill-hub` kurulumundan mı yükseltiyorsunuz? İç durum dizini (`~/.wise-skill-hub/`), yedek dizini öneki (`~/wise-skill-hub-backup-<tarih>/`) ve `WISE_SKILL_HUB_*` ortam değişkenleri eski adlarını korur; mevcut kurulumlar geçiş işlemi gerektirmeden çalışmaya devam eder.
+
+Proje sitesi: <https://canozturk88.github.io/wisehub/> (kaynak `site/`, dağıtım `.github/workflows/pages.yml`).
 
 ## Öne çıkanlar
 
@@ -31,24 +202,6 @@ _[English](README.md) · Türkçe_
 - **Güvenli gelen içerik** — gelen skill'ler `machine sync --apply` / `machine pull --apply` kopyalamadan önce güvenlik taramasından geçer: high bulgusu `--allow-insecure` yoksa skill'i engeller; medium/low bulgular uyarıdır. Rapor ayrıca MCP tanımlarının ihtiyaç duyduğu ama bu makinede ayarlı olmayan env değişkenlerini (`${VAR}`) listeler — yalnız adlar — ve bu makineye özgü kalması istenen skill'ler için kullanıcı config'indeki `machine.exclude` ayarına uyar.
 - **`wisehub mcp export [--harness <id>[,<id>]] [--overwrite] [--apply] [--json]`** — *bu* makinedeki harness config'lerindeki (Claude Code `~/.claude.json`, Cursor `~/.cursor/mcp.json`, Codex `~/.codex/config.toml`) MCP sunucularını commit'lenebilir hub `mcp/<ad>.json` tanımlarına yakalar. Varsayılan önizleme; `--apply` atomik yazar, üzerine yazdığı dosyaları yedekler ve `backup undo` için tek bir `mcp export` günlük kaydı ekler. **Tasarımı gereği secret-güvenli:** her `env`/`headers` değeri, secret-like argüman ve URL kimlik bilgisi `${VAR}` yer tutucusuna dönüşür (mümkünse bu makinenin ortam değişkeniyle eşleştirilir, değilse anahtardan türetilir, örn. `apiKey` → `${API_KEY}`); önizleme her makinede ayarlanması gereken değişkenleri **yalnız ad olarak** listeler.
 - **Varsayılan olarak güvenli** — uygulamadan önce önizleme, tarihli yedekler, drift koruması, korunan isimler, yerel symlink koruması ve deterministik çevrimdışı davranış.
-
-## Hızlı başlangıç
-
-Yayınlanan npm paketini kurun ya da hiçbir şey kurmadan doğrudan GitHub üzerinden çalıştırın (depo public'tir):
-
-```bash
-npm i -g wisehub                           # npm paketi → PATH'te `wisehub`
-npx -y github:canozturk88/wisehub --help   # …veya doğrudan GitHub'dan çalıştır
-npx -y github:canozturk88/wisehub init <hub-url>
-```
-
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wisehub#v1.21.0` (veya `npm i -g wisehub@1.21.0`).
-
-> Aşağıdaki örnekler ana komut olan `wisehub <komut>` biçimini kullanır. `wsh` kısa alias'tır; eski `wise-skill-hub` komutu da legacy alias olarak çalışmaya devam eder. CLI PATH'te değilse `npm i -g wisehub` ile kurun ya da `wisehub` yerine `npx -y github:canozturk88/wisehub` yazın.
->
-> `wise-skill-hub` kurulumundan mı yükseltiyorsunuz? İç durum dizini (`~/.wise-skill-hub/`), yedek dizini öneki (`~/wise-skill-hub-backup-<tarih>/`) ve `WISE_SKILL_HUB_*` ortam değişkenleri eski adlarını korur; mevcut kurulumlar geçiş işlemi gerektirmeden çalışmaya devam eder.
-
-Proje sitesi: <https://canozturk88.github.io/wisehub/> (kaynak `site/`, dağıtım `.github/workflows/pages.yml`).
 
 ## Desteklenen harness'lar
 

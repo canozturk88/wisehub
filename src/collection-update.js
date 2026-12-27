@@ -12,6 +12,7 @@ const { isValidName } = require('./setups.js');
 const { t } = require('./messages.js');
 const {
   writeFileAtomic, writeJsonAtomic, backupTree, backupFile, appendJournal, readJournal, undoEntry,
+  removeTree,
 } = require('./safe-write.js');
 const {
   collectGitHubCatalogSources, detectCatalogLocalVersion, fetchLatestGitHubRelease,
@@ -782,7 +783,7 @@ function rollbackSkill({ skillDir, backup, written, createdDirs, isNew }) {
   if (isNew) {
     try {
       const st = lstatOrNull(skillDir);
-      if (st && !st.isSymbolicLink() && st.isDirectory()) fs.rmSync(skillDir, { recursive: true, force: true });
+      if (st && !st.isSymbolicLink() && st.isDirectory()) removeTree(skillDir);
     } catch {
       failed.push(skillDir);
     }

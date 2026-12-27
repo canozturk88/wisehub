@@ -12,7 +12,7 @@ const os = require('os');
 const { resolveConfig, LEGACY_PROTECTED } = require('./config.js');
 const { resolveHarnesses, harnessAgents } = require('./harnesses.js');
 const { fingerprintDir } = require('./fingerprint.js');
-const { backupTree, appendJournal } = require('./safe-write.js');
+const { removeTree, backupTree, appendJournal } = require('./safe-write.js');
 const { t } = require('./messages.js');
 const { resolveSkillSet, toPlanSkillSet, saveActiveSet } = require('./skill-sets.js');
 
@@ -287,7 +287,7 @@ function executePlan(actions, { hub, agentsByName, backupDir, log = console.log,
           trackLink(makeLink(hubPath, srcPath));
           break;
         case 'convert':
-          fs.rmSync(srcPath, { recursive: true, force: true });
+          removeTree(srcPath);
           trackLink(makeLink(a.target || hubPath, srcPath));
           break;
         case 'fix-broken':
@@ -483,7 +483,7 @@ function applyAdopt(info, { backupDir, lang, now = new Date() }) {
   if (hb.status !== 'copied') return { ok: false, path: info.hubPath, reason: hb.status };
   const ab = backupTree(info.agentPath, { backupDir, segments: [info.harness, info.name] });
   if (ab.status !== 'copied') return { ok: false, path: info.agentPath, reason: ab.status };
-  fs.rmSync(info.hubPath, { recursive: true, force: true });
+  removeTree(info.hubPath);
   try {
     fs.cpSync(info.agentPath, info.hubPath, { recursive: true });
   } catch (err) {

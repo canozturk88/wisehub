@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
@@ -371,7 +372,7 @@ test('safety: kötü niyetli symlink ve path traversal girdileri dışarı taşm
   const snapId = JSON.parse(created.stdout).id;
   fs.writeFileSync(path.join(hub, 'skills', 'alpha', 'SKILL.md'), 'changed after snapshot\n');
   const contentSkills = path.join(home, '.wise-skill-hub', 'snapshots', snapId, 'content', 'skills');
-  fs.rmSync(contentSkills, { recursive: true, force: true });
+  rmTree(contentSkills);
   linkDir(fakeSkills, contentSkills);
   const restoreBad = runCli(['snapshot', 'restore', snapId, '--apply', '--json'], home);
   assert.equal(restoreBad.status, 1, 'symlink içerikli snapshot reddedilmeli');

@@ -17,7 +17,7 @@ const { fingerprintSkillDir } = require('./versioning.js');
 const { validateAgentFile, agentFileForHarness, sameText } = require('./agents.js');
 const { stripMcpDef, expandMcpEnv, readMcpConfig, deepEqual } = require('./mcp.js');
 const { readTomlMcpConfig, parseTomlMcpServers } = require('./toml.js');
-const { writeFileAtomic, writeJsonAtomic, backupFile, backupTree, appendJournal } = require('./safe-write.js');
+const { removeTree, writeFileAtomic, writeJsonAtomic, backupFile, backupTree, appendJournal } = require('./safe-write.js');
 const { cmdSync } = require('./sync.js');
 const { t } = require('./messages.js');
 
@@ -423,7 +423,7 @@ function applyUninstallPlan(plan, { resolved, now = new Date(), log = () => {} }
           }
           const b = backupOnce(a.dir, ['hub', a.name], true);
           if (!b.backup) throw new Error(`backup-${b.status}`);
-          fs.rmSync(a.dir, { recursive: true, force: true });
+          removeTree(a.dir);
           break;
         }
         case 'harness-agent-remove': {

@@ -19,7 +19,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { fingerprintDir } = require('./fingerprint.js');
-const { writeFileAtomic, writeJsonAtomic, backupTree, appendJournal } = require('./safe-write.js');
+const { removeTree, writeFileAtomic, writeJsonAtomic, backupTree, appendJournal } = require('./safe-write.js');
 const { loadCatalogMetadata } = require('./catalog-meta.js');
 const { readSkillVersionFromDir } = require('./versioning.js');
 const { compareSemver, getVersionInfo } = require('./version.js');
@@ -1013,7 +1013,7 @@ function pruneStale(src, dst) {
     const counterpart = lstatOrNull(path.join(src, entry.name));
     if (st.isDirectory()) {
       if (counterpart && !counterpart.isSymbolicLink() && counterpart.isDirectory()) { pruneStale(path.join(src, entry.name), full); continue; }
-      fs.rmSync(full, { recursive: true, force: true });
+      removeTree(full);
       continue;
     }
     if (st.isFile() && !(counterpart && !counterpart.isSymbolicLink() && counterpart.isFile())) fs.rmSync(full, { force: true });
@@ -1035,7 +1035,7 @@ function copyTreeAtomic(src, dst) {
         walk(e.full, relPath);
         continue;
       }
-      if (existing && existing.isDirectory()) fs.rmSync(target, { recursive: true, force: true });
+      if (existing && existing.isDirectory()) removeTree(target);
       writeFileAtomic(target, fs.readFileSync(e.full), { mode: e.stat.mode & 0o777 });
       files.push(relPath);
     }

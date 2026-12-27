@@ -11,6 +11,7 @@ const { scanDir, collectState, planSync, executePlan, cmdSync } = require('./syn
 const { loadSetupPlan, applyInstallPlan } = require('./setup-install.js');
 const { gitClone } = require('./git.js');
 const { t } = require('./messages.js');
+const { removeTree } = require('./safe-write.js');
 
 function invalidError(message) {
   const err = new Error(message);
@@ -267,7 +268,7 @@ async function cmdInit(opts = {}, deps = {}) {
       candidate = resolveConfigFromUser({ homeDir, userConfig: initConfig, userConfigPath });
     } catch (e) {
       if (!e || e.code !== 'ECONFIG') throw e;
-      try { fs.rmSync(hubRoot, { recursive: true, force: true }); } catch {}
+      try { removeTree(hubRoot); } catch {}
       removeHubIfEmpty();
       return fail(1, 'invalid-hub-config', 'init.invalidHubConfig', { message: e.message });
     }
@@ -286,8 +287,8 @@ async function cmdInit(opts = {}, deps = {}) {
     } catch { /* geri alma elinden geldiğince */ }
     if (cloned) {
       try {
-        if (hubCreated) fs.rmSync(hubRoot, { recursive: true, force: true });
-        else for (const name of fs.readdirSync(hubRoot)) fs.rmSync(path.join(hubRoot, name), { recursive: true, force: true });
+        if (hubCreated) removeTree(hubRoot);
+        else for (const name of fs.readdirSync(hubRoot)) removeTree(path.join(hubRoot, name));
         rolledBack.push('hub');
       } catch { /* klon silinemedi */ }
     } else if (hubCreated && mode === 'fresh-local') {

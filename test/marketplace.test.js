@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { resolveConfig } = require('../src/config.js');
@@ -39,7 +40,7 @@ function mkHub() {
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
   fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: hubRoot }, lang: 'en' }));
   const resolved = resolveConfig({ homeDir: home });
-  return { home, hubRoot, resolved, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
+  return { home, hubRoot, resolved, cleanup: () => rmTree(home) };
 }
 
 function listFiles(root) {
@@ -284,7 +285,7 @@ test('cmdMarketplace: bilinmeyen/codex biçimi hata, setup yoksa hata, hub içer
     assert.equal(cmdMarketplace({ resolved: h.resolved, out: h.resolved.paths.skillsDir, apply: true, log: unsafe.log, err: unsafe.err }), 1);
     assert.ok(unsafe.lines.some((l) => l.includes('Refusing')));
 
-    fs.rmSync(h.resolved.paths.setupsDir, { recursive: true, force: true });
+    rmTree(h.resolved.paths.setupsDir);
     const none = capture();
     assert.equal(cmdMarketplace({ resolved: h.resolved, log: none.log, err: none.err }), 1);
     assert.ok(none.lines.some((l) => l.includes('No setups')));

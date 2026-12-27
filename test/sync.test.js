@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { scanDir, planSync, executePlan, collectState, cmdSync, cmdReport, isLinkTarget, resolveConfig, legacyResolved } = require('../wisehub.js');
@@ -215,7 +216,7 @@ test('executePlan convert: özdeş+temiz kopyada yedek yok; gizli dosya/symlink 
   assert.equal(r1.failed.length, 0);
   assert.ok(!fs.existsSync(path.join(backupDir, 'claude', 's')), 'temiz özdeş kopya yedeklenmez');
   // .git içeren kopya: parmak izi hub ile aynı ama kaybedilecek gizli içerik var → yedek alınmalı
-  fs.rmSync(path.join(agentDir, 's'), { recursive: true, force: true });
+  rmTree(path.join(agentDir, 's'));
   fs.cpSync(path.join(hub, 's'), path.join(agentDir, 's'), { recursive: true });
   fs.mkdirSync(path.join(agentDir, 's', '.git'));
   fs.writeFileSync(path.join(agentDir, 's', '.git', 'HEAD'), 'ref: refs/heads/main\n');
@@ -446,4 +447,24 @@ test('cmdSync --prune-redundant: apply olmadan yalnız rapor; --apply ile gereks
   assert.equal(cmdSync({ resolved: w.resolved, pruneRedundant: true, apply: true, log: pruned.log }), 0, pruned.text());
   assert.ok(!fs.existsSync(path.join(codex, 'a')), 'gereksiz hub linki kaldırıldı');
   assert.equal(fs.readlinkSync(path.join(codex, 'b')), path.join(w.home, 'other', 'b'), 'yabancı link dokunulmadı');
+});
+
+test('executePlan: özyinelemeli silme geçici Windows hatası (EBUSY) verirse yeniden dener; convert başarısız sayılmaz', () => {
+  const w = mkWorld({ skills: { a: 'A' } });
+  const claude = path.join(w.home, '.claude', 'skills');
+  mkSkill(claude, 'a', 'A');                                   // hub ile özdeş kopya → convert
+  const orig = fs.rmSync;
+  let transient = 2;
+  fs.rmSync = (p, opts) => {
+    if (opts && opts.recursive && transient > 0) { transient -= 1; throw Object.assign(new Error('directory busy'), { code: 'EBUSY' }); }
+    return orig.call(fs, p, opts);
+  };
+  try {
+    const st = collectState(w.resolved);
+    const { actions } = planSync({ hub: st.hub, agents: st.agents, hubScan: st.hubScan, protected: new Set(w.resolved.config.protected) });
+    const res = executePlan(actions, { hub: st.hub, agentsByName: st.agentsByName, backupDir: null, log: () => {} });
+    assert.equal(res.failed.length, 0);
+    assert.equal(transient, 0, 'geçici EBUSY hataları yeniden denendi');
+    assert.ok(fs.existsSync(path.join(claude, 'a', 'SKILL.md')), 'skill yerinde');
+  } finally { fs.rmSync = orig; }
 });

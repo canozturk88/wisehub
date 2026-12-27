@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path');
 const { MESSAGES, t } = require('../src/messages.js');
@@ -78,6 +79,6 @@ test('detectLocaleLang: Türkçe yerel ayarı tr, diğerleri en; açık config k
     fs.writeFileSync(path.join(cfgDir, 'config.json'), JSON.stringify({ version: 1, hub: { root: path.join(homeDir, 'hub') } }));
     assert.equal(resolveConfig({ homeDir }).config.lang, 'en');
   } finally {
-    fs.rmSync(homeDir, { recursive: true, force: true });
+    rmTree(homeDir);
   }
 });

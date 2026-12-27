@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { spawn } = require('node:child_process');
@@ -39,7 +40,7 @@ test('runSync: shellsiz yolda argümanlar bozulmadan iletilir', () => {
   const r = sp.runSync(process.execPath, [script, ...TRICKY_ARGS], { encoding: 'utf8' });
   assert.equal(r.ok, true, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), TRICKY_ARGS);
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('runSync: stdout/stderr/status normalize edilir; bulunamayan komut hatadir', () => {
@@ -62,7 +63,7 @@ test('runShell: komut dizisi kabukta yorumlanır (tırnaklar korunur)', () => {
   assert.equal(r.ok, true, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), ['a b', 'x&y']);
   assert.equal(sp.runShell('   ').error, 'empty-command');
-  fs.rmSync(path.dirname(script), { recursive: true, force: true });
+  rmTree(path.dirname(script));
 });
 
 test('spawnAsync + killTree + destroyPipes: uzun süreç hızla kapanır', () => {
@@ -78,7 +79,7 @@ test('spawnAsync + killTree + destroyPipes: uzun süreç hızla kapanır', () =>
       clearTimeout(timer);
       const elapsed = Date.now() - started;
       assert.ok(elapsed < 4500, `kapanış hızlı olmalı (${elapsed} ms)`);
-      fs.rmSync(dir, { recursive: true, force: true });
+      rmTree(dir);
       resolve();
     });
     setTimeout(() => {
@@ -102,7 +103,7 @@ test('killTree: cmd.exe torun süreci de sonlanır (shell arkasında sunucu)', {
       clearTimeout(timer);
       const elapsed = Date.now() - started;
       assert.ok(elapsed < 4500, `torun süreç de kapanmalı (${elapsed} ms)`);
-      fs.rmSync(dir, { recursive: true, force: true });
+      rmTree(dir);
       resolve();
     });
     setTimeout(() => {
@@ -126,7 +127,7 @@ test('runSync: .cmd shim ile argümanlar intact iletilir', { skip: !isWin }, () 
   const r = sp.runSync(shim, TRICKY_ARGS, { encoding: 'utf8' });
   assert.equal(r.ok, true, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), TRICKY_ARGS);
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('runSync: güvenli olmayan argüman shim komutunda hiç çalıştırılmaz', { skip: !isWin }, () => {
@@ -143,7 +144,7 @@ test('runSync: güvenli olmayan argüman shim komutunda hiç çalıştırılmaz'
   const ok = sp.runSync(shim, ['safe arg&literal'], { encoding: 'utf8' });
   assert.equal(ok.ok, true, ok.stderr);
   assert.equal(fs.existsSync(canary), true);
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('spawnAsync: .cmd shim güvenli olmayan argümanla başlatılmaz', { skip: !isWin }, () => {
@@ -156,7 +157,7 @@ test('spawnAsync: .cmd shim güvenli olmayan argümanla başlatılmaz', { skip: 
   assert.equal(good.error, null);
   return new Promise((resolve) => {
     good.child.on('close', () => {
-      fs.rmSync(dir, { recursive: true, force: true });
+      rmTree(dir);
       resolve();
     });
     setTimeout(() => {
@@ -182,5 +183,5 @@ test('runSync: yolda boşluk olan dizinden tar arşivi (export-hub senaryosu)', 
   }
   assert.equal(r.status, 0, r.stderr);
   assert.ok(fs.existsSync(out) && fs.statSync(out).size > 0, 'arşiv oluşmalı');
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });

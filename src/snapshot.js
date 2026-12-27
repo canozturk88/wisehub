@@ -7,6 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { resolveConfig } = require('./config.js');
 const { t } = require('./messages.js');
+const { removeTree } = require('./safe-write.js');
 
 const SNAPSHOT_VERSION = 1;
 const SNAPSHOT_ROOTS = ['skills', 'agents', 'mcp', 'hooks', 'setups', 'profiles'];
@@ -353,7 +354,7 @@ function createSnapshot({ resolved = resolveConfig(), label = null, now = new Da
     fs.writeFileSync(path.join(snapDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
     return manifest;
   } catch (err) {
-    try { fs.rmSync(snapDir, { recursive: true, force: true }); } catch { /* ignore cleanup error */ }
+    try { removeTree(snapDir); } catch { /* ignore cleanup error */ }
     throw err;
   }
 }
@@ -426,7 +427,7 @@ function pruneSnapshots({ resolved = resolveConfig(), keep, apply = false } = {}
       continue;
     }
     try {
-      fs.rmSync(dir, { recursive: true, force: true });
+      removeTree(dir);
       result.removed.push(m.id);
     } catch (err) {
       result.failed.push({ id: m.id, error: (err && err.code) || 'failed' });

@@ -10,7 +10,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { runSync } = require('./spawn.js');
 const { resolveConfig } = require('./config.js');
-const { backupTree, writeJsonAtomic, appendJournal } = require('./safe-write.js');
+const { removeTree, backupTree, writeJsonAtomic, appendJournal } = require('./safe-write.js');
 const { t } = require('./messages.js');
 
 const PROTECTED = new Set(['aso', 'ego-browser']);
@@ -421,7 +421,7 @@ function cmdImportHub(file, {
             throw new Error(`backup ${b.status}: ${localPath}`);
           }
         }
-        fs.rmSync(localPath, { recursive: true, force: true });
+        removeTree(localPath);
         fs.cpSync(path.join(tempHub, name), localPath, { recursive: true });
         result.imported.push(name);
         say(T('transfer.overwrittenDifferent', { name }));
@@ -470,7 +470,7 @@ function cmdImportHub(file, {
     result.ok = syncCode === 0 && result.failed.length === 0;
     return finish(syncCode || (result.failed.length ? 1 : 0));
   } finally {
-    try { fs.rmSync(temp, { recursive: true, force: true }); } catch {}
+    try { removeTree(temp); } catch {}
   }
 }
 

@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
@@ -163,7 +164,7 @@ test('snapshot restore: preview yazmaz; apply yedekler + geri yükler; protected
   fs.writeFileSync(path.join(hub, 'skills', 'protected-one', 'SKILL.md'), 'protected changed\n');
   const outside = path.join(home, 'outside-linkeds');
   write(path.join(outside, 'SKILL.md'), 'outside\n');
-  fs.rmSync(path.join(hub, 'skills', 'linkeds'), { recursive: true, force: true });
+  rmTree(path.join(hub, 'skills', 'linkeds'));
   assert.ok(linkDir(outside, path.join(hub, 'skills', 'linkeds')), 'dizin linki oluşturulabilmeli');
 
   const backup = path.join(home, 'bk');
@@ -287,7 +288,7 @@ test('snapshot hardening: symlinkli snapshot/id/ara dizinler reddedilir veya atl
   const contentDir = path.join(snapDir, 'content');
   const outside = path.join(home, 'outside-agents');
   write(path.join(outside, 'a.md'), 'agent\n');
-  fs.rmSync(path.join(contentDir, 'agents'), { recursive: true, force: true });
+  rmTree(path.join(contentDir, 'agents'));
   assert.ok(linkDir(outside, path.join(contentDir, 'agents')), 'dizin linki oluşturulabilmeli');
   const v = verifySnapshot({ resolved, id: snap.id });
   assert.equal(v.ok, false);

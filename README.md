@@ -1,10 +1,181 @@
 # wisehub
 
-**Hub-based skill, agent, and MCP setup management for AI coding harnesses.**
+**Hub-based skill, agent and MCP setup management for AI coding harnesses — kept in sync across all your computers.**
 
-wisehub gives teams a single source of truth for their AI development environment. Skills, agents, MCP server definitions, and recommended setups live in one Git-based hub and are distributed to every supported coding harness on Windows, macOS, and Linux — with zero npm dependencies (Node.js ≥ 22).
+<p align="center">
+  <img src="https://img.shields.io/npm/v/wisehub" alt="npm version">
+  <img src="https://img.shields.io/npm/dm/wisehub" alt="npm monthly downloads">
+  <img src="https://img.shields.io/npm/l/wisehub" alt="license: MIT">
+  <img src="https://img.shields.io/node/v/wisehub" alt="Node.js version">
+  <img src="https://img.shields.io/badge/dependencies-0-brightgreen" alt="dependencies: 0">
+  <img src="https://github.com/canozturk88/wisehub/actions/workflows/ci.yml/badge.svg" alt="CI">
+</p>
 
 _[English](README.md) · [Türkçe](README.tr.md)_
+
+## Your AI coding environment, ready on every computer.
+
+wisehub keeps a developer's AI coding tools — skills, agents, MCP servers, setups and hooks — in sync across all of their machines, and across a team, through a hub the user owns: a plain Git repository (zero npm dependencies, Node.js >= 22). It works like *pair devices*: every computer gets a name, all of them share one hub repository on your GitHub, and on any other machine one command shows what to install and what to update — then does it, with backups. It supports Claude Code, opencode, pi, Codex, Cursor, GitHub Copilot and custom harnesses on Windows, macOS and Linux, and it never moves secrets: tokens and API keys stay on the machine that owns them.
+
+## Why
+
+- **Setting up a new PC or Mac by hand** — re-installing dozens of skills, agents and MCP servers from memory, never sure the new machine matches the old one.
+- **Machines drifting apart** — a skill updated here, a different copy there; nothing tells you which version is newer or what is missing.
+- **Teams without a central list** — no single place that says which tools the team uses, who owns them, which version is approved, or what a new developer should install.
+
+## Quick start
+
+### Personal — two or more computers
+
+```bash
+npm i -g wisehub    # on every computer (or prefix any command with: npx -y github:canozturk88/wisehub)
+
+# Computer 1, e.g. "Windows 1" — publish what you already have
+wisehub mcp export --apply                                   # optional: this machine's MCP servers → secret-free mcp/<name>.json
+wisehub machine push "Windows 1" --apply --setup --repo https://github.com/<you>/ai-hub.git
+                                                             # machines/windows-1.json + hub content + a setup → commit + push
+
+# Computer 2, e.g. "Mac" — get ready, then share back
+npx -y github:canozturk88/wisehub init https://github.com/<you>/ai-hub.git    # git-backed hub at ~/.wise-skill-hub/hub
+wisehub machine pull --repo https://github.com/<you>/ai-hub.git                # report: what to install / update (preview)
+wisehub machine pull --repo https://github.com/<you>/ai-hub.git --apply        # install missing, update outdated, scan incoming skills, then `wisehub sync`
+wisehub machine save "Mac"                                   # remember this computer
+wisehub machine push "Mac" --apply --repo https://github.com/<you>/ai-hub.git  # publish its state so the others can compare against it
+```
+
+Set `"machine": { "repo": "https://github.com/<you>/ai-hub.git" }` once in `~/.wise-skill-hub/config.json` instead of passing `--repo`. Every pull and push is an explicit command — nothing syncs in the background. Details: [Machines (pair devices)](#machines-pair-devices).
+
+### Team / company hub
+
+```bash
+npx -y github:canozturk88/wisehub init <hub-url>   # clone the company hub, write the user config, show the plan, sync after approval
+wisehub hub pull                                  # later: git pull --ff-only + sync
+```
+
+`init` clones the hub to `~/.wise-skill-hub/hub`, links the detected harnesses and, when the hub's `hub.json` lists `defaultSetups`, installs them after approval (`--yes` for non-interactive use, `--dry-run` to see the plan without writing anything). Decline, and the clone and config it wrote are removed again; an existing personal hub and config are never touched. Details: [Company onboarding](#company-onboarding).
+
+## How pairing works
+
+```text
+  Computer 1 "Windows 1"                          Computer 2 "Mac"
+  ---------------------------                     -------------------
+  wisehub machine push "Windows 1" --apply        wisehub machine pull            (report)
+          |                                       wisehub machine pull --apply    (install / update / sync)
+          v                                                |
+  +--------------------------------------------------------------------------------+
+  |                  GitHub hub repository (yours)                                 |
+  |  skills/  agents/  mcp/ (${VAR} placeholders)  setups/  hooks/                 |
+  |  machines/windows-1.json  machines/mac.json   (names, counts, content hashes)  |
+  +--------------------------------------------------------------------------------+
+          |                                                ^
+  wisehub machine pull                            wisehub machine save "Mac"
+  (see what the Mac has)                          wisehub machine push "Mac" --apply
+```
+
+Both directions, any number of computers: each one saves its state, pushes, and pulls what the others have — `machine list` shows every paired computer. Secrets never travel; see the table below.
+
+## What syncs and what never does
+
+| Item | Travels through the hub? |
+|---|---|
+| Skills | ✓ names, versions and content |
+| Agents | ✓ |
+| MCP server definitions | ✓ — every secret becomes a `${VAR}` placeholder (`mcp export`) |
+| Setups (recommended bundles of skills + agents + MCP) | ✓ |
+| Hub-defined hooks | ✓ |
+| **Secrets** — tokens, API keys, env values | ✗ never; listed by **name only** — set them on each machine |
+| Per-machine settings — harness config, `machine.name`, `machine.exclude` | ✗ stay in `~/.wise-skill-hub/config.json` |
+
+## At a glance
+
+- **Machines (pair devices)** — `machine save`, `list`, `compare`, `sync`, `push`, `pull`: any number of named computers share one hub repo with a symmetric compare report; `mcp export` turns this machine's MCP servers into secret-free hub definitions.
+- **Setups** — named, versionable bundles of skills, agents and MCP servers (`setup list`, `show`, `install`, `publish`); `scan` recommends setups for a project's technology stack.
+- **Health** — `doctor` (static hub audit with score/grade), `security scan`, `eval` (skill quality rubric), `context` (context budget per harness), `mcp doctor`, `deps check`.
+- **Registry and dashboard** — `registry index`, `registry serve`, a filterable `/dashboard` with trust badges and a JSON API, `registry gate` as the CI gate, `site` / `serve` for a static web catalog.
+- **Backups and undo** — preview before every change, timestamped backups, `backup undo` for journaled operations, `snapshot` for the whole hub.
+- **Skill sets** — `sync --set <name>` installs only a named subset; `skill-set list`, `skill-set show`.
+- **Usage analytics** — `usage` shows which hub skills were used in recent local agent sessions; opt-in local counters with `registry stats`.
+- **Plugin marketplace export** — `marketplace` exports every setup as a Claude Code plugin or a portable Agent Plugins package.
+
+## The pull report (example)
+
+`wisehub machine pull` on the new computer — a preview, nothing changes until `--apply`:
+
+```text
+Comparing with Windows 1 (windows-1, saved 2026-12-26T18:40:12.345Z, Windows)
+Kurulacak / To install (2)
+  geo-audit  1.2.0  ready to install from ~/.wise-skill-hub/hub
+  pdf-toolkit  1.0.0  ready to install from ~/.wise-skill-hub/hub
+Güncellenecek / To update (1)
+  hyperframes  1.3.0 -> 1.4.1
+Bende daha yeni / Newer here (1)
+  wisehub  1.0.1 (here) vs 1.0.0 (there)
+```
+
+Section labels are bilingual. The same report also lists "Only here" (share it with `machine push`), "Differs — needs a decision", excluded skills, the `${VAR}` names missing on this machine and the security findings of incoming skills.
+
+## Safe by default
+
+> - **Preview before every change** — `machine pull`, `machine push`, `mcp export`, `setup install`, `collection update` and `hooks install` print the plan first and write only with `--apply`; `sync` prints its plan first and supports `--dry-run`.
+> - **Timestamped backups + undo** — every write is backed up under `~/wise-skill-hub-backup-<date>/`; `wisehub backup undo` restores the latest journaled operation.
+> - **Incoming skills are scanned** — before `machine sync --apply` / `machine pull --apply` copies a skill, `security scan` runs on it; a `high` finding blocks it unless you pass `--allow-insecure`.
+> - **Secret-free machine states** — `machines/<slug>.json` holds names, counts and content hashes only; MCP definitions carry `${VAR}` placeholders, and the report lists missing variable *names*, never values.
+
+## Documentation
+
+| Section | Covers |
+|---|---|
+| [Installation](#installation) | npm / npx, pinning a version, command aliases |
+| [Highlights](#highlights) | the complete feature list |
+| [Supported harnesses](#supported-harnesses) | Claude Code, opencode, pi, Codex, Cursor, Copilot, custom harnesses |
+| [Commands](#commands) | every command and flag, help, exit codes, custom update checks |
+| [Configuration](#configuration) | user config + `hub.json`, precedence, language |
+| [Company onboarding](#company-onboarding) | `init <hub-url>`, `hub pull`, hub repository layout |
+| [Setups (recommendations)](#setups-recommendations) | setup schema, sources, `pgbot` example |
+| [Project scanning (`scan`)](#project-scanning-scan) | technology detection → recommended setups |
+| [Health check (`doctor`)](#health-check-doctor) | static hub audit |
+| [Context budget (`context`)](#context-budget-context) | description tokens per harness |
+| [Skill usage (`usage`)](#skill-usage-usage) | local session analytics |
+| [MCP health (`mcp ...`)](#mcp-health-mcp) | `mcp list`, `doctor`, `test`, `remove`, `export` |
+| [Managed hooks (`hooks ...`)](#managed-hooks-hooks) | signed hub hooks |
+| [Security scan (`security scan`)](#security-scan-security-scan) | static risk scan |
+| [Hub snapshots (`snapshot`)](#hub-snapshots-snapshot) | local hub snapshots |
+| [Dependencies and version (`deps`, `version`)](#dependencies-and-version-deps-version) | `deps.json`, `minCliVersion` |
+| [Skill versioning, ranges, and hub lock (`lock`, `outdated`)](#skill-versioning-ranges-and-hub-lock-lock-outdated) | semver ranges, `hub.lock.json` |
+| [Environment snapshots (`env`)](#environment-snapshots-env) | secret-free environment snapshots |
+| [Project-scoped profiles (`project`)](#project-scoped-profiles-project) | `.wise/profile.json` |
+| [Project profiles (`profile`)](#project-profiles-profile) | reusable project archetypes |
+| [Skill evaluation (`eval`)](#skill-evaluation-eval) | quality rubric, optional model review |
+| [Registry (`registry`)](#registry-registry) | catalog, dashboard, API, publishing, signing |
+| [Web catalog (`site` / `serve`)](#web-catalog-site--serve) | static HTML catalog |
+| [Sync options](#sync-options-skill-sets-drift-adoption-canonical-mode) | skill sets, drift adoption, canonical mode |
+| [Plugin marketplace export (`marketplace`)](#plugin-marketplace-export-marketplace) | Claude Code / Agent Plugins export |
+| [Backup and rollback](#backup-and-rollback) | backups, journal, `backup undo` |
+| [Machines (pair devices)](#machines-pair-devices) | `machine …` in depth, security gate, line endings |
+| [MCP export (`mcp export`)](#mcp-export-mcp-export) | secret-free MCP definitions |
+| [Platform notes](#platform-notes) | Windows / macOS / Linux specifics |
+| [Testing](#testing) | `npm test`, CI matrix, release process |
+| [Scope and roadmap](#scope-and-roadmap) | milestones |
+| [License](#license) · [Policies](#policies) | MIT; report-then-approve policy |
+
+---
+
+## Installation
+
+Install the published npm package, or run directly from GitHub without installing anything (the repository is public):
+
+```bash
+npm i -g wisehub                           # npm package → `wisehub` on PATH
+npx -y github:canozturk88/wisehub --help   # …or run straight from GitHub
+```
+
+Pin a version with a tag or commit, for example `github:canozturk88/wisehub#v1.21.1` (or `npm i -g wisehub@1.21.1`).
+
+> Examples below use the primary command `wisehub <command>`. `wsh` is a short alias, and the previous `wise-skill-hub` command remains available as a legacy alias. If the CLI is not on your PATH, install it with `npm i -g wisehub` or replace `wisehub` with `npx -y github:canozturk88/wisehub`.
+>
+> Upgrading from `wise-skill-hub`? The internal state directory (`~/.wise-skill-hub/`), backup directory prefix (`~/wise-skill-hub-backup-<date>/`), and `WISE_SKILL_HUB_*` environment variables keep their legacy names so existing installations continue to work without migration.
+
+Project site: <https://canozturk88.github.io/wisehub/> (source in `site/`, deployed by `.github/workflows/pages.yml`).
 
 ## Highlights
 
@@ -31,24 +202,6 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 - **Safe incoming content** — incoming skills are security-scanned before `machine sync --apply` / `machine pull --apply` copies them: a high-severity finding blocks the skill unless `--allow-insecure`; medium/low findings are warnings. The report also lists the env variables (`${VAR}`) the MCP definitions need that are not set on this machine — names only — and honours `machine.exclude` in the user config for skills that intentionally stay machine-specific.
 - **`wisehub mcp export [--harness <id>[,<id>]] [--overwrite] [--apply] [--json]`** — capture the MCP servers configured on *this* machine (Claude Code `~/.claude.json`, Cursor `~/.cursor/mcp.json`, Codex `~/.codex/config.toml`) into hub `mcp/<name>.json` definitions you can commit. Preview by default; `--apply` writes atomically, backs up overwritten files and journals one `mcp export` record for `backup undo`. **Secret-safe by construction:** every `env`/`headers` value, secret-like argument and URL credential becomes a `${VAR}` placeholder (matched against this machine's environment when possible, otherwise derived from the key, e.g. `apiKey` → `${API_KEY}`); the preview lists the variables each machine must set, **names only**.
 - **Safe by default** — preview before apply, timestamped backups, drift protection, protected names, local symlink protection, and deterministic offline behavior.
-
-## Quick start
-
-Install the published npm package, or run directly from GitHub without installing anything (the repository is public):
-
-```bash
-npm i -g wisehub                           # npm package → `wisehub` on PATH
-npx -y github:canozturk88/wisehub --help   # …or run straight from GitHub
-npx -y github:canozturk88/wisehub init <hub-url>
-```
-
-Pin a version with a tag or commit, for example `github:canozturk88/wisehub#v1.21.0` (or `npm i -g wisehub@1.21.0`).
-
-> Examples below use the primary command `wisehub <command>`. `wsh` is a short alias, and the previous `wise-skill-hub` command remains available as a legacy alias. If the CLI is not on your PATH, install it with `npm i -g wisehub` or replace `wisehub` with `npx -y github:canozturk88/wisehub`.
->
-> Upgrading from `wise-skill-hub`? The internal state directory (`~/.wise-skill-hub/`), backup directory prefix (`~/wise-skill-hub-backup-<date>/`), and `WISE_SKILL_HUB_*` environment variables keep their legacy names so existing installations continue to work without migration.
-
-Project site: <https://canozturk88.github.io/wisehub/> (source in `site/`, deployed by `.github/workflows/pages.yml`).
 
 ## Supported harnesses
 

@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -95,7 +96,7 @@ function twoMachines() {
   assert.equal(machine.cmdMachineSave({ resolved: B, name: 'Mac', dir: repo, now: t1, log: noop }), 0);
   return {
     homeA, homeB, A, B, repo, t0, t1,
-    cleanup: () => homes.forEach((h) => fs.rmSync(h, { recursive: true, force: true })),
+    cleanup: () => homes.forEach((h) => rmTree(h)),
   };
 }
 
@@ -176,7 +177,7 @@ test('collectMachineState: sayım/hash kararlı, sürüm + catalog meta, hub dı
     writeSkill(resolved.paths.skillsDir, 'x', { version: '3.1.4', content: 'changed' });
     assert.notEqual(machine.collectMachineState({ resolved, name: 'Windows 1' }).skills.find((s) => s.name === 'x').sha256, x.sha256);
   } finally {
-    fs.rmSync(homeDir, { recursive: true, force: true });
+    rmTree(homeDir);
   }
 });
 
@@ -197,7 +198,7 @@ test('writeMachineState: created → unchanged (yalnız savedAt) → updated; do
     assert.throws(() => machine.writeMachineState({ dir, state: { name: '!!!' } }), (e) => e.code === 'EMACHINE');
     assert.throws(() => machine.writeMachineState({ state: fakeState('x', '') }), (e) => e.code === 'EMACHINE');
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    rmTree(dir);
   }
 });
 
@@ -222,8 +223,8 @@ test('listMachineStates: çoklu dizin (sonraki kazanır), en yeni önce, geçers
     assert.deepEqual(machine.listMachineStates({ dirs: [] }), { states: [], warnings: [] });
     assert.deepEqual(machine.listMachineStates({ dirs: [path.join(d1, 'nope')] }).states, []);
   } finally {
-    fs.rmSync(d1, { recursive: true, force: true });
-    fs.rmSync(d2, { recursive: true, force: true });
+    rmTree(d1);
+    rmTree(d2);
   }
 });
 
@@ -250,7 +251,7 @@ test('config: machine bölümü yalnız kullanıcı config\'inden, ECONFIG doğr
     assert.equal(resolved.config.machine.name, 'Mac');
     assert.equal(resolved.paths.machineStateFile, path.join(homeDir, '.wise-skill-hub', 'machine.json'));
   } finally {
-    fs.rmSync(homeDir, { recursive: true, force: true });
+    rmTree(homeDir);
   }
 });
 
@@ -303,7 +304,7 @@ test('cmdMachineSave: ad config\'ten, kimlik dosyası, unchanged, JSON, geçersi
     assert.equal(machine.cmdMachineSave({ resolved: { ...resolved, config: { ...resolved.config, lang: 'tr' } }, name: 'Mac', dir: resolved.paths.hubRoot, log: tr.log, now }), 0);
     assert.ok(tr.text().includes('Yeni makine durumu kaydedildi'));
   } finally {
-    fs.rmSync(homeDir, { recursive: true, force: true });
+    rmTree(homeDir);
   }
 });
 

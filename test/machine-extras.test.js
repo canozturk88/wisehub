@@ -2,6 +2,7 @@
 // 1.21 machine extras: eksik yerel env (yalnız ad), gelen içerik için güvenlik kapısı, machine.exclude +
 // cmdMachineSync/compare entegrasyonu. Geçici HOME'lar; ağ yok; hiçbir şey gerçek ev dizinine yazılmaz.
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -19,7 +20,7 @@ function collector() {
 function tempDir(prefix) { return fs.mkdtempSync(path.join(os.tmpdir(), prefix)); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2)); }
-function rm(dir) { fs.rmSync(dir, { recursive: true, force: true }); }
+function rm(dir) { rmTree(dir); }
 
 // Geçici HOME'da bir "makine": <home>/hub/{skills,agents,mcp,setups} + kullanıcı config'i.
 function makeMachine(homeDir, { machineConfig = undefined } = {}) {

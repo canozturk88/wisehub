@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const sw = require('../src/safe-write.js');
@@ -47,7 +48,7 @@ test('cmdBackupList: yedek klasörleri ve son işlemler (insan + JSON)', () => {
   const tr = [];
   backup.cmdBackupList({ resolved: resolvedFor(homeDir, 'tr'), log: (m) => tr.push(m) });
   assert.ok(lines(tr.join('\n')).some((l) => l.includes('Son işlemler')));
-  fs.rmSync(homeDir, { recursive: true, force: true });
+  rmTree(homeDir);
 });
 
 test('cmdBackupList: yedek yoksa boş liste', () => {
@@ -58,7 +59,7 @@ test('cmdBackupList: yedek yoksa boş liste', () => {
   const json = [];
   backup.cmdBackupList({ resolved: resolvedFor(homeDir), json: true, log: (m) => json.push(m) });
   assert.deepEqual(JSON.parse(json.join('\n')).backupDirs, []);
-  fs.rmSync(homeDir, { recursive: true, force: true });
+  rmTree(homeDir);
 });
 
 test('cmdBackupUndo: en yeni işlemi önizleme (yazmaz) ve uygular; --id ile eski işlem', () => {
@@ -95,7 +96,7 @@ test('cmdBackupUndo: en yeni işlemi önizleme (yazmaz) ve uygular; --id ile esk
   const errOut = [];
   assert.equal(backup.cmdBackupUndo({ resolved: resolvedFor(homeDir), id: 'nope', json: true, log: (m) => errOut.push(m) }), 1);
   assert.equal(JSON.parse(errOut.join('\n')).error, 'entry-not-found');
-  fs.rmSync(homeDir, { recursive: true, force: true });
+  rmTree(homeDir);
 });
 
 test('cmdBackupUndo: günlük boşsa nothing-to-undo (exit 1)', () => {
@@ -104,7 +105,7 @@ test('cmdBackupUndo: günlük boşsa nothing-to-undo (exit 1)', () => {
   const code = backup.cmdBackupUndo({ resolved: resolvedFor(homeDir), log: () => {}, err: (m) => errs.push(m) });
   assert.equal(code, 1);
   assert.equal(errs.join('\n'), 'Nothing to undo: no journaled operation found.');
-  fs.rmSync(homeDir, { recursive: true, force: true });
+  rmTree(homeDir);
 });
 
 test('cmdBackupPrune: geçersiz keep-days exit 2; önizleme silmez; apply eskiyi siler (insan + JSON)', () => {
@@ -131,7 +132,7 @@ test('cmdBackupPrune: geçersiz keep-days exit 2; önizleme silmez; apply eskiyi
   const none = [];
   backup.cmdBackupPrune({ resolved: resolvedFor(homeDir, 'tr'), keepDays: 14, log: (m) => none.push(m), now });
   assert.ok(none.join('\n').includes('eski yedek klasörü yok'));
-  fs.rmSync(homeDir, { recursive: true, force: true });
+  rmTree(homeDir);
 });
 
 test('formatBytes/dirStats: okunabilir boyut ve sınırlı yürüyüş', () => {
@@ -144,5 +145,5 @@ test('formatBytes/dirStats: okunabilir boyut ve sınırlı yürüyüş', () => {
   fs.writeFileSync(path.join(homeDir, 'd', 'a.txt'), '12345');
   fs.writeFileSync(path.join(homeDir, 'd', 'b.txt'), 'ab');
   assert.deepEqual(backup.dirStats(path.join(homeDir, 'd')), { files: 2, bytes: 7, truncated: false });
-  fs.rmSync(homeDir, { recursive: true, force: true });
+  rmTree(homeDir);
 });

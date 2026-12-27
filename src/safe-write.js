@@ -35,6 +35,27 @@ function sleepSync(ms) {
   } catch { /* uyku başarısızsa beklemeden devam */ }
 }
 
+// Özyinelemeli silmede geçici olarak yeniden denenen hata kodları (Windows: dizin kısa süreliğine meşgul).
+const TRANSIENT_RM_CODES = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY', 'EMFILE', 'ENFILE']);
+
+/**
+ * Özyinelemeli silme; geçici hatalarda tüm işlemi kısa artan beklemeyle yeniden dener.
+ * Windows'ta az önce okunan/yazılan bir dizin 10–30 ms "meşgul" kalabilir (virüs taraması, dizinleyici).
+ * Node'un yerleşik maxRetries ayarı bu dizin EBUSY'lerini kapsamıyor (300 iterasyonluk ölçüm:
+ * yerleşik ayarlarla 25–40 hata, bu sarmalayıcıyla 0). Varsayılan en kötü toplam bekleme ~280 ms.
+ * Kalıcı hatalar (ENOTDIR, EACCES, ...) ve deneme sayısı dolunca orijinal hata fırlatılır.
+ */
+function removeTree(target, { retries = 7, baseDelayMs = 10 } = {}) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return fs.rmSync(target, { recursive: true, force: true });
+    } catch (err) {
+      if (attempt >= retries || !TRANSIENT_RM_CODES.has(err && err.code)) throw err;
+      sleepSync(baseDelayMs * (attempt + 1));
+    }
+  }
+}
+
 function unsafeError(code, target) {
   const err = new Error(`${code}: ${target || ''}`.trim());
   err.code = 'EUNSAFE';
@@ -332,11 +353,11 @@ function undoEntry({ backupDir, entry, apply = false, log = null } = {}) {
           ensureDir(stashRoot);
           const existingStash = path.join(stashRoot, path.basename(a.path));
           if (!lstatOrNull(existingStash)) fs.cpSync(a.path, existingStash, { recursive: true });
-          fs.rmSync(a.path, { recursive: true, force: true });
+          removeTree(a.path);
         }
         fs.cpSync(a.backup, a.path, { recursive: true });
       } else if (a.directory) {
-        fs.rmSync(a.path, { recursive: true, force: true });
+        removeTree(a.path);
       } else {
         fs.rmSync(a.path, { force: true });
       }
@@ -379,7 +400,7 @@ function pruneBackups({ homeDir, keepDays = DEFAULT_KEEP_DAYS, apply = false, no
   if (apply) {
     for (const d of old) {
       try {
-        fs.rmSync(d.dir, { recursive: true, force: true });
+        removeTree(d.dir);
         removed.push(d.dir);
       } catch {
         failed.push(d.dir);
@@ -402,6 +423,7 @@ module.exports = {
   BACKUP_PREFIX,
   DEFAULT_KEEP_DAYS,
   JOURNAL_FILE,
+  removeTree,
   writeFileAtomic,
   writeJsonAtomic,
   planBackupTarget,

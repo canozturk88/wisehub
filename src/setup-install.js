@@ -14,7 +14,7 @@ const { readTomlMcpConfig, mergeTomlMcpServer, toTomlMcpServer } = require('./to
 const {
   readHubLock, buildLock, computeOutdated, diffLockSkills, fingerprintSkillDir, readSkillVersionFromDir, readSkillVersion,
 } = require('./versioning.js');
-const { writeFileAtomic, writeJsonAtomic, backupFile, backupTree, appendJournal } = require('./safe-write.js');
+const { removeTree, writeFileAtomic, writeJsonAtomic, backupFile, backupTree, appendJournal } = require('./safe-write.js');
 const { t } = require('./messages.js');
 
 const LOCK_FAILURE_KINDS = new Set(['lock-missing', 'lock-invalid', 'lock-mismatch']);
@@ -553,7 +553,7 @@ function applyInstallPlan(plan, { resolved, now = new Date(), log = () => {} } =
         case 'hub-skill-overwrite': {
           const pre = beforeWrite(a.toDir, ['hub', a.name], true);
           if (!pre.ok) throw new Error(pre.error);
-          fs.rmSync(a.toDir, { recursive: true, force: true });
+          removeTree(a.toDir);
           copyHubSkill(a);
           break;
         }

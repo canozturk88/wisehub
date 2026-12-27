@@ -1,6 +1,7 @@
 'use strict';
 // wisehub usage — yerel skill kullanım analizi testleri (sentetik oturum kayıtları, geçici HOME).
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -30,7 +31,7 @@ function listFiles(dir) {
 /** Geçici HOME: .claude/projects/{C--proj-x,C--proj-y/deep} altında sentetik oturumlar + .agents/skills hub'ı. */
 function makeHome(t, { normalize = false } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-usage-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => rmTree(home));
   const projX = path.join(home, '.claude', 'projects', 'C--proj-x');
   const projY = path.join(home, '.claude', 'projects', 'C--proj-y', 'deep');
   fs.mkdirSync(projX, { recursive: true });
@@ -123,7 +124,7 @@ test('collectSkillUsage: pencere dışı kayıt/dosya yok sayılır; projects di
   assert.deepEqual(narrow.skills.alpha, { uses: 1, reads: 0, lastUsedAt: NOW.toISOString(), sessions: 1 });
 
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-usage-empty-'));
-  t.after(() => fs.rmSync(empty, { recursive: true, force: true }));
+  t.after(() => rmTree(empty));
   const none = collectSkillUsage({ homeDir: empty, now: NOW });
   assert.deepEqual(none.harnesses.claude, { found: false, files: 0, lines: 0, skippedLines: 0, skippedFiles: 0, bytes: 0 });
   assert.deepEqual(none.skills, {});
@@ -226,7 +227,7 @@ test('compareUsageWithHub: used / never-seen / unused-in-window durumları, most
 
 test('compareUsageWithHub: mostUsed en fazla 10 satır', (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-usage-hub-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => rmTree(home));
   const skillsDir = path.join(home, 'skills');
   const skills = {};
   for (let i = 0; i < 12; i += 1) {

@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const sw = require('../src/safe-write.js');
@@ -16,7 +17,7 @@ test('writeFileAtomic: yazar, üzerine yazar, geçici dosya bırakmaz', () => {
   sw.writeFileAtomic(file, 'two');
   assert.equal(fs.readFileSync(file, 'utf8'), 'two');
   assert.deepEqual(listFiles(path.dirname(file)), ['config.json']);
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('writeFileAtomic: hedef symlink ise reddeder (yazım symlink üzerinden gitmez)', (t) => {
@@ -28,13 +29,13 @@ test('writeFileAtomic: hedef symlink ise reddeder (yazım symlink üzerinden git
     fs.symlinkSync(real, link, 'file');
   } catch {
     t.diagnostic('symlink oluşturulamadı; test atlanıyor');
-    fs.rmSync(dir, { recursive: true, force: true });
+    rmTree(dir);
     t.skip('symlink desteklenmiyor');
     return;
   }
   assert.throws(() => sw.writeFileAtomic(link, 'x'), /unsafe-file/);
   assert.equal(fs.readFileSync(real, 'utf8'), 'real');
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('writeFileAtomic: var olan dosyanın modu korunur', { skip: isWin }, () => {
@@ -43,7 +44,7 @@ test('writeFileAtomic: var olan dosyanın modu korunur', { skip: isWin }, () => 
   fs.writeFileSync(file, 'a', { mode: 0o600 });
   sw.writeFileAtomic(file, 'b');
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('writeJsonAtomic: 2 boşluk girinti + satır sonu, atomik', () => {
@@ -51,7 +52,7 @@ test('writeJsonAtomic: 2 boşluk girinti + satır sonu, atomik', () => {
   const file = path.join(dir, 'state.json');
   sw.writeJsonAtomic(file, { b: 1, a: [1, 2] });
   assert.equal(fs.readFileSync(file, 'utf8'), `${JSON.stringify({ b: 1, a: [1, 2] }, null, 2)}\n`);
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('backupFile: ilk yedek eklisiz, farklı içerikte sayı ekli, aynı içerikte mevcut yedek kullanılır', () => {
@@ -77,7 +78,7 @@ test('backupFile: ilk yedek eklisiz, farklı içerikte sayı ekli, aynı içerik
   assert.equal(third.backup, first.backup);
   // Olmayan dosya / symlink: kopyalanmaz.
   assert.equal(sw.backupFile(path.join(dir, 'nope'), { backupDir, segments: ['x'] }).status, 'missing');
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('backupTree: ikinci yedek sayı ekli klasöre gider, ilinci aynen kalır', () => {
@@ -93,7 +94,7 @@ test('backupTree: ikinci yedek sayı ekli klasöre gider, ilinci aynen kalır', 
   assert.equal(second.backup, path.join(backupDir, 'hub', 'demo.1'));
   assert.equal(fs.readFileSync(path.join(first.backup, 'SKILL.md'), 'utf8'), 'one');
   assert.equal(fs.readFileSync(path.join(second.backup, 'SKILL.md'), 'utf8'), 'two');
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('appendJournal/readJournal: en yeni önce, kayıt alanları tam', () => {
@@ -117,7 +118,7 @@ test('appendJournal/readJournal: en yeni önce, kayıt alanları tam', () => {
   // Boş kayıt yazılmaz; klasör yoksa boş liste.
   assert.equal(sw.appendJournal({ backupDir, command: 'x', entries: [] }).ok, false);
   assert.deepEqual(sw.readJournal({ backupDir: path.join(dir, 'yok') }).entries, []);
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('appendJournal: kapasite dolunca günlüğü döndürür, okuma devam eder ve truncated bildirilir', () => {
@@ -137,7 +138,7 @@ test('appendJournal: kapasite dolunca günlüğü döndürür, okuma devam eder 
   assert.equal(read.entries.length, 5);
   assert.equal(read.truncated, true);
   assert.equal(read.entries[0].entries[0].original, '/original/path/number/5199');
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('undoEntry: dosyayı yedeğinden geri getirir, oluşturulanı kaldırır; önizleme yazmaz', () => {
@@ -169,7 +170,7 @@ test('undoEntry: dosyayı yedeğinden geri getirir, oluşturulanı kaldırır; �
   assert.equal(fs.existsSync(created), false);
   // Geri alma öncesi durum saklandı.
   assert.equal(fs.readFileSync(path.join(applied.stashRoot, 'config.json'), 'utf8'), 'after');
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('undoEntry: dizin yedeğini geri getirir; yedeği eksik kayıt hata olarak raporlanır', () => {
@@ -179,7 +180,7 @@ test('undoEntry: dizin yedeğini geri getirir; yedeği eksik kayıt hata olarak 
   fs.mkdirSync(skill, { recursive: true });
   fs.writeFileSync(path.join(skill, 'SKILL.md'), 'before');
   const backed = sw.backupTree(skill, { backupDir, segments: ['collections', 'x', 'demo'] });
-  fs.rmSync(skill, { recursive: true, force: true });
+  rmTree(skill);
   fs.mkdirSync(skill, { recursive: true });
   fs.writeFileSync(path.join(skill, 'OTHER.md'), 'after');
   const j = sw.appendJournal({ backupDir, command: 'x', entries: [{ original: skill, backup: backed.backup }] });
@@ -194,7 +195,7 @@ test('undoEntry: dizin yedeğini geri getirir; yedeği eksik kayıt hata olarak 
   assert.equal(missing.ok, false);
   assert.deepEqual(missing.failed, [{ path: skill, error: 'backup-missing' }]);
   assert.equal(fs.existsSync(path.join(skill, 'SKILL.md')), true);
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 });
 
 test('listBackupDirs/pruneBackups: yalnız kalıp uyan gerçek dizinler; önizleme silmez, apply eskiyi siler', () => {
@@ -222,5 +223,38 @@ test('listBackupDirs/pruneBackups: yalnız kalıp uyan gerçek dizinler; önizle
   assert.ok(fs.existsSync(path.join(home, 'wise-skill-hub-backup-not-a-date')));
   assert.ok(fs.existsSync(path.join(home, 'other-backup-2026-01-01')));
   assert.equal(fs.existsSync(path.join(home, 'wise-skill-hub-backup-2026-12-02')), true);
-  fs.rmSync(home, { recursive: true, force: true });
+  rmTree(home);
+});
+
+test('removeTree: siler; geçici EBUSY/ENOTEMPTY hatalarında yeniden dener; kalıcı hatada hemen fırlatır; süre dolunca orijinal hata', () => {
+  const dir = tmpdir();
+  const tree = path.join(dir, 'a', 'b');
+  fs.mkdirSync(tree, { recursive: true });
+  fs.writeFileSync(path.join(tree, 'f.txt'), 'x');
+  assert.equal(sw.removeTree(tree), undefined);
+  assert.equal(fs.existsSync(tree), false);
+  assert.equal(sw.removeTree(path.join(dir, 'yok')), undefined, 'olmayan hedef force ile sessizce geçer');
+  const orig = fs.rmSync;
+  try {
+    // İlk iki çağrı EBUSY verir, üçüncüsü gerçekten siler.
+    let calls = 0;
+    fs.rmSync = (p, o) => { calls += 1; if (calls <= 2) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return orig.call(fs, p, o); };
+    fs.mkdirSync(tree, { recursive: true });
+    sw.removeTree(tree, { baseDelayMs: 1 });
+    assert.equal(calls, 3);
+    assert.equal(fs.existsSync(tree), false);
+    // Kalıcı hata: yeniden deneme yok.
+    calls = 0;
+    fs.rmSync = () => { calls += 1; throw Object.assign(new Error('nope'), { code: 'EACCES' }); };
+    assert.throws(() => sw.removeTree(path.join(dir, 'z'), { baseDelayMs: 1 }), /nope/);
+    assert.equal(calls, 1, 'kalıcı hata bir denemede fırlatılır');
+    // Sürekli geçici hata: retries + 1 denemeden sonra orijinal hata.
+    calls = 0;
+    fs.rmSync = () => { calls += 1; throw Object.assign(new Error('still busy'), { code: 'ENOTEMPTY' }); };
+    assert.throws(() => sw.removeTree(path.join(dir, 'z'), { retries: 3, baseDelayMs: 1 }), (e) => e.code === 'ENOTEMPTY');
+    assert.equal(calls, 4);
+  } finally {
+    fs.rmSync = orig;
+  }
+  rmTree(dir);
 });

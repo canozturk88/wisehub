@@ -1,5 +1,6 @@
 'use strict';
 const { test, after } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { resolveConfig } = require('../wisehub.js');
@@ -9,7 +10,7 @@ const { readJournal } = require('../src/safe-write.js');
 const cleanupDirs = [];
 after(() => {
   for (const d of cleanupDirs) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try { rmTree(d); } catch { /* ignore */ }
   }
 });
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -421,7 +422,7 @@ test('apply: yazar + yedekler + tek günlük kaydı; JSON sözleşmesi', () => {
 
 test('apply başarısız: hedef yazılamaz → çıkış 1, hata kodu (mesaj değil), gizli değer yok', () => {
   const r = fullHome();
-  fs.rmSync(r.paths.mcpDir, { recursive: true, force: true });
+  rmTree(r.paths.mcpDir);
   fs.writeFileSync(r.paths.mcpDir, 'not a dir');
   const out = capture();
   const code = cmdMcpExport({ resolved: r, env: ENV, apply: true, overwrite: true, log: out.log, err: out.err });
@@ -458,7 +459,7 @@ test('SIZINTI TESTİ: sentinel gizli değerler hiçbir dosyada/JSON/insan çıkt
   cmdMcpExport({ resolved: r, env: ENV, apply: true, overwrite: true, json: true, log, err });
   for (const f of listFiles(path.join(r.paths.home, 'hub'))) texts.push(fs.readFileSync(f, 'utf8'));
   for (const f of listFiles(r.paths.backupDir)) texts.push(fs.readFileSync(f, 'utf8'));
-  fs.rmSync(r.paths.mcpDir, { recursive: true, force: true });
+  rmTree(r.paths.mcpDir);
   fs.writeFileSync(r.paths.mcpDir, 'x');
   cmdMcpExport({ resolved: r, env: ENV, apply: true, log, err });
   const everything = texts.join('\n');

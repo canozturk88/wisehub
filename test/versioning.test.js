@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
@@ -130,7 +131,7 @@ test('lock + outdated: preview/apply, drift (added/removed/changed), no-lock ve 
   assert.equal(up.outdated, false);
   assert.deepEqual(up.summary, { added: 0, removed: 0, changed: 0 });
 
-  fs.rmSync(path.join(hub, 'skills', 'beta'), { recursive: true, force: true });
+  rmTree(path.join(hub, 'skills', 'beta'));
   write(path.join(hub, 'skills', 'gamma', 'SKILL.md'), SKILL('gamma', '1.0.0'));
   write(path.join(hub, 'skills', 'alpha', 'SKILL.md'), SKILL('alpha', '1.1.0'));
   const driftLogs = [];

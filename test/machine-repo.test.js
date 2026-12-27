@@ -1,6 +1,7 @@
 'use strict';
 // machine push (repo tarafı) testleri — tümü geçici HOME dizinlerinde; uzak depo = yerel bare repo (ağ yok).
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -23,7 +24,7 @@ function git(args) {
 }
 
 function tempHome() {
-  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-mrepo-')));
+  return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-mrepo-')));
 }
 
 function write(file, data) {
@@ -191,7 +192,7 @@ test('ensureRepoClone: klonla, fetch:false ağ yok, pull günceller, kirli ağa�
     assert.ok(fallback.ok, fallback.text);
     assert.equal(fallback.dir, path.join(home, '.wise-skill-hub', 'repos', repo.repoSlug(bare)));
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    rmTree(home);
   }
 });
 
@@ -224,10 +225,10 @@ test('resolveHubRepo: git-backed hub yerinde, legacy hub yönetilen klon, repo y
     git(['-C', gitHub, 'add', '-A']);
     git(['-C', gitHub, 'commit', '--quiet', '-m', 'init']);
     const inplace = repo.resolveHubRepo({ resolved: makeResolved(home, { hubRoot: gitHub }), gitImpl: spy.impl });
-    assert.ok(inplace.ok); assert.equal(inplace.mode, 'in-place'); assert.equal(path.normalize(inplace.dir), fs.realpathSync(gitHub));
+    assert.ok(inplace.ok); assert.equal(inplace.mode, 'in-place'); assert.equal(path.normalize(inplace.dir), fs.realpathSync.native(gitHub));
     assert.equal(repo.resolveHubRepo({ resolved: makeResolved(home, { hubRoot: path.join(gitHub, 'skills') }), gitImpl: spy.impl }).mode, 'in-place');
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    rmTree(home);
   }
 });
 
@@ -283,7 +284,7 @@ test('planMirror/applyMirror: create, unchanged, update, silme yalnız mirror (p
     repo.applyMirror(plan6, { resolved, repoDir });
     assert.equal(fs.existsSync(path.join(repoDir, 'agents', 'link.md')), false);
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    rmTree(home);
   }
 });
 
@@ -318,7 +319,7 @@ test('cmdMachinePush: ad yok / geçersiz etiket / repo yok → çıkış 1, git 
     assert.equal(spy.calls.length, 0);
     assert.equal(fs.existsSync(path.join(home, 'repos')), false);
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    rmTree(home);
   }
 });
 
@@ -368,7 +369,7 @@ test('cmdMachinePush önizleme: hiçbir şey yazılmaz, git çalıştırılmaz, 
     assert.equal(fs.existsSync(path.join(home, 'repos', repo.repoSlug(path.join(home, 'other.git')))), false);
     assert.equal(spy.calls.length, n);
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    rmTree(home);
   }
 });
 
@@ -423,7 +424,7 @@ test('cmdMachinePush --apply: update + durum + içerik + setup + hub.json commit
     assert.ok(c2.out.some((m) => /Nothing to commit/.test(m)));
     assert.equal(fs.readFileSync(journalFile, 'utf8').trim().split('\n').length, 1);
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    rmTree(home);
   }
 });
 
@@ -442,7 +443,7 @@ test('cmdMachinePush --no-content: yalnız durum commit\'lenir (varsayılan mesa
     assert.equal(fs.existsSync(path.join(cloneDir, 'skills')), false);
     assert.equal(git(['-C', bare, 'log', '-1', '--format=%s']), 'wisehub: machine state Mac Book');
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    rmTree(home);
   }
 });
 
@@ -472,7 +473,7 @@ test('cmdMachinePush yerinde mod: git-backed hub\'a yazar, içeriği kopyalamaz,
     assert.ok(fs.existsSync(path.join(check, 'machines', `${slug}.json`)));
     assert.ok(fs.existsSync(path.join(check, 'skills', 'alpha', 'SKILL.md')));
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    rmTree(home);
   }
 });
 
@@ -535,7 +536,7 @@ test('ensureRepoClone: core.autocrlf=true makinede klon bayt-exact (LF kalır) +
     const cached = repo.ensureRepoClone({ resolved: resolved3, repo: bare, fetch: false, gitImpl: spy.impl });
     assert.equal(cached.ok, true); assert.equal(cached.autocrlf, undefined); assert.equal(spy.calls.length, n);
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    rmTree(home);
   }
 });
 
@@ -557,7 +558,7 @@ test('ensureByteExactCheckout: not-git / already / would-disable (önizleme değ
 
     const preview = repo.ensureByteExactCheckout({ dir: hub, apply: false, gitImpl });
     assert.deepEqual(pick(preview), { action: 'would-disable', changed: false });
-    assert.equal(path.normalize(preview.dir), fs.realpathSync(hub));
+    assert.equal(path.normalize(preview.dir), fs.realpathSync.native(hub));
     assert.equal(localAutocrlf(hub), 'true', 'önizleme config\'i değiştirmez');
     assert.ok(fs.readFileSync(readme, 'utf8').includes('\r\n'), 'önizleme dosyaları değiştirmez');
 
@@ -586,11 +587,11 @@ test('ensureByteExactCheckout: not-git / already / would-disable (önizleme değ
     write(path.join(hub3, 'untracked.txt'), 'u\n');
     const fromSub = repo.ensureByteExactCheckout({ dir: path.join(hub3, 'skills', 'alpha'), apply: true, gitImpl });
     assert.deepEqual(pick(fromSub), { action: 'disabled', changed: true, renormalized: true });
-    assert.equal(path.normalize(fromSub.dir), fs.realpathSync(hub3));
+    assert.equal(path.normalize(fromSub.dir), fs.realpathSync.native(hub3));
     assert.equal(fs.readFileSync(path.join(hub3, 'skills', 'alpha', 'SKILL.md'), 'utf8'), LF_SKILL);
     assert.equal(fs.readFileSync(path.join(hub3, 'untracked.txt'), 'utf8'), 'u\n');
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    rmTree(home);
   }
   function pick(r) { return { action: r.action, changed: r.changed, ...(r.renormalized ? { renormalized: r.renormalized } : {}) }; }
 });
@@ -691,7 +692,7 @@ test('cmdMachinePush: .gitattributes önizlemede planlanır, apply\'de yazılır
     assert.equal(fs.existsSync(path.join(hub4, '.gitattributes')), false);
     assert.equal(fs.readFileSync(path.join(hub4, 'README.md'), 'utf8'), 'local\n');
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    rmTree(home);
   }
   async function pushJson(r) {
     const c = capture();

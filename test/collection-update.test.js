@@ -1,5 +1,6 @@
 'use strict';
 const { test } = require('node:test');
+const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
@@ -249,7 +250,7 @@ test('collection update: archive-too-large, unknown collection and unsafe target
   // Symlinked parent directory must not be written through — and preview must already report it (C2 parity).
   const outside = path.join(resolved.paths.home, 'outside');
   fs.mkdirSync(outside, { recursive: true });
-  fs.rmSync(path.join(hub, 'skills', 'alpha', 'references'), { recursive: true, force: true });
+  rmTree(path.join(hub, 'skills', 'alpha', 'references'));
   try {
     fs.symlinkSync(outside, path.join(hub, 'skills', 'alpha', 'references'), process.platform === 'win32' ? 'junction' : 'dir');
   } catch {
