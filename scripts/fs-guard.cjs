@@ -6,17 +6,36 @@ const path = require('path');
 
 const origAppendFileSync = fs.appendFileSync;
 const logFile = process.env.WSH_GUARD_LOG || '';
+
+// Gerçek yola çözümleme: hedefin var olan en yakın üst dizinini realpath yapar. macOS'ta geçici dizin
+// (/var/…) bir symlink'tir (/private/var/…); gerçek yola çözülmüş yazma hedefleri ile izinli kökün
+// aynı yerde karşılaştırılması için iki tarafa da uygulanır. Yolun ortasındaki symlink'ler de çözülür,
+// böylece symlink'li bir dizin aracılığıyla dışarıya yazmak yine engellenir.
+function canonical(p) {
+  let dir = path.dirname(p);
+  let rest = path.basename(p);
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(dir), rest);
+    } catch { /* üst dizin yok: bir yukarı çık */ }
+    const parent = path.dirname(dir);
+    if (parent === dir) return p;
+    rest = path.join(path.basename(dir), rest);
+    dir = parent;
+  }
+}
+
 const allowed = (process.env.WSH_GUARD_ALLOW || '')
   .split(path.delimiter)
   .filter(Boolean)
-  .map((p) => path.resolve(p));
+  .map((p) => canonical(path.resolve(p)));
 
 function inside(p) {
   if (typeof p !== 'string' && !(p instanceof URL) && !Buffer.isBuffer(p)) return true;
   let raw = p instanceof URL ? p.pathname : (Buffer.isBuffer(p) ? p.toString() : p);
   if (process.platform === 'win32' && raw.startsWith('\\\\?\\')) raw = raw.slice(4);
   if (!raw) return false;
-  const resolved = path.resolve(raw);
+  const resolved = canonical(path.resolve(raw));
   return allowed.some((root) => {
     const rel = path.relative(root, resolved);
     return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
