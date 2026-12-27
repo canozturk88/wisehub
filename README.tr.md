@@ -98,7 +98,7 @@ _Linux bir bilgisayarda yakalanmıştır; Mac'te başlık `darwin/arm64` okunur,
 | **Sadece bende var** | bu bilgisayarda var, diğerinde yok | `machine push --apply` paylaşır |
 | **Bende daha yeni** | bu bilgisayarda daha yeni sürüm var | `machine push --apply`, sonra diğer bilgisayarda `pull` |
 | **Farklı — karar gerekli** | içerik farklı, hangisinin yeni olduğunu söyleyen sürüm yok | hangi kopyanın kalacağına karar verin; `machine sync <hedef> --force --apply` diğerinin kopyasını alır |
-| **Agent'lar · MCP sunucuları · Setup'lar** | yalnız bir tarafta bulunan tanımlar | hub içeriğiyle birlikte taşınır — bkz. [İki hub modu](docs/reference.tr.md#iki-hub-modu) |
+| **Agent'lar · MCP sunucuları · Setup'lar** | yalnız bir tarafta bulunan tanımlar | hub içeriğiyle birlikte taşınır — bkz. [İki hub modu](docs/reference.tr.md#i%CC%87ki-hub-modu) |
 | **İşletim sistemi notları** | iki bilgisayar farklı sistem çalıştırıyor | kontrol edilmesi gerekenlerin kısa listesi |
 | **Eksik yerel değişkenler** | MCP sunucularının ihtiyaç duyduğu, burada ayarlanmamış değişken adları | bu makinede ayarlayın — yalnız adlar listelenir, değerler asla |
 
@@ -209,7 +209,7 @@ Rapor skill'i "Farklı — karar gerekli" altında listeler ve hiçbir şeyi de�
 `wisehub backup undo` son günlüklü işlemi geri yükler; `wisehub snapshot` hub'ın tamamını kaydeder ve geri yükler. `machine sync` asla bir şey silmez.
 
 **Hangi hub'ı kullanmalıyım — `~/.agents` mı, Git-backed mi?**
-İkisi de aynı depoyu paylaşır. Varsayılan `~/.agents` hub'ında `--repo` verirsiniz (ya da `machine.repo` ayarlarsınız) ve `machine pull` eksiksiz raporu gösterir. `wisehub init <hub-url>` ile hub *bizzat* deponun klonudur: içerik `git pull` ile gelir ve `wisehub sync` onu araçlarınıza bağlar. Ayrıntılar: [İki hub modu](docs/reference.tr.md#iki-hub-modu).
+İkisi de aynı depoyu paylaşır. Varsayılan `~/.agents` hub'ında `--repo` verirsiniz (ya da `machine.repo` ayarlarsınız) ve `machine pull` eksiksiz raporu gösterir. `wisehub init <hub-url>` ile hub *bizzat* deponun klonudur: içerik `git pull` ile gelir ve `wisehub sync` onu araçlarınıza bağlar. Ayrıntılar: [İki hub modu](docs/reference.tr.md#i%CC%87ki-hub-modu).
 
 ## Dokümantasyon
 

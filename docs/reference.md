@@ -16,8 +16,8 @@ Every command, flag and rule in one place — the complete manual. New here? Sta
 | [Health check (`doctor`)](#health-check-doctor) | static hub audit |
 | [Context budget (`context`)](#context-budget-context) | description tokens per harness |
 | [Skill usage (`usage`)](#skill-usage-usage) | local session analytics |
-| [MCP health (`mcp ...`)](#mcp-health-mcp) | `mcp list`, `doctor`, `test`, `remove`, `export` |
-| [Managed hooks (`hooks ...`)](#managed-hooks-hooks) | signed hub hooks |
+| [MCP health (`mcp ...`)](#mcp-health-mcp-) | `mcp list`, `doctor`, `test`, `remove`, `export` |
+| [Managed hooks (`hooks ...`)](#managed-hooks-hooks-) | signed hub hooks |
 | [Security scan (`security scan`)](#security-scan-security-scan) | static risk scan |
 | [Hub snapshots (`snapshot`)](#hub-snapshots-snapshot) | local hub snapshots |
 | [Dependencies and version (`deps`, `version`)](#dependencies-and-version-deps-version) | `deps.json`, `minCliVersion` |

@@ -16,8 +16,8 @@ Tüm komutlar, bayraklar ve kurallar tek yerde — eksiksiz kullanım kılavuzu.
 | [Sağlık kontrolü (`doctor`)](#sağlık-kontrolü-doctor) | statik hub denetimi |
 | [Context bütçesi (`context`)](#context-bütçesi-context) | harness başına description token'ı |
 | [Skill kullanımı (`usage`)](#skill-kullanımı-usage) | yerel oturum analitiği |
-| [MCP sağlığı (`mcp ...`)](#mcp-sağlığı-mcp) | `mcp list`, `doctor`, `test`, `remove`, `export` |
-| [Yönetilen hook'lar (`hooks ...`)](#yönetilen-hooklar-hooks) | imzalı hub hook'ları |
+| [MCP sağlığı (`mcp ...`)](#mcp-sağlığı-mcp-) | `mcp list`, `doctor`, `test`, `remove`, `export` |
+| [Yönetilen hook'lar (`hooks ...`)](#yönetilen-hooklar-hooks-) | imzalı hub hook'ları |
 | [Güvenlik taraması (`security scan`)](#güvenlik-taraması-security-scan) | statik risk taraması |
 | [Hub anlık görüntüleri (`snapshot`)](#hub-anlık-görüntüleri-snapshot) | yerel hub snapshot'ları |
 | [Bağımlılıklar ve sürüm (`deps`, `version`)](#bağımlılıklar-ve-sürüm-deps-version) | `deps.json`, `minCliVersion` |

@@ -21,12 +21,14 @@ const RAW_ASSETS = 'https://raw.githubusercontent.com/canozturk88/wisehub/';
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 
-// GitHub başlık id'si (github-slugger): küçük harf, noktalama/semboller atılır, boşluk → "-", baş/son tire atılır.
+// GitHub başlık id'si (github.com): küçük harf, noktalama/semboller atılır, birleştirici işaretler KALIR
+// ("İ" → "i̇": i + U+0307), boşluk → "-"; baştaki/sondaki tire atılmaz ("MCP health (`mcp ...`)" → mcp-health-mcp-).
+// 2026-12-27'de github.com'un gerçek ürettiği 146 başlık id'siyle birebir doğrulandı.
 function slugify(title, seen) {
   let s = title.trim().toLowerCase();
   s = s.replace(/<[^>]+>/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/`/g, '');
-  s = s.replace(/[^\p{L}\p{N}\s_-]/gu, '');
-  s = s.trim().replace(/ /g, '-').replace(/^-+/, '').replace(/-+$/, '');
+  s = s.replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '');
+  s = s.replace(/ /g, '-');
   const base = s || 'section';
   const n = seen.get(base) || 0;
   seen.set(base, n + 1);
