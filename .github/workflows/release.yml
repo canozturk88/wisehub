@@ -1,0 +1,41 @@
+name: Release
+
+# npm trusted publishing (OIDC): no npm token is stored anywhere. Pushing a version tag
+# (v1.21.0) runs the tests and publishes the package with provenance. The trusted publisher
+# is configured on npmjs.com (package wisehub -> Settings -> Publishing access) and must
+# point at this repository and this workflow file.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - run: npm test
+      - name: Tag must match package.json version
+        run: |
+          VERSION="v$(node -p "require('./package.json').version")"
+          echo "tag: $GITHUB_REF_NAME, package: $VERSION"
+          if [ "$GITHUB_REF_NAME" != "$VERSION" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package version $VERSION"
+            exit 1
+          fi
+      - name: Publish with provenance
+        run: npm publish --provenance --access public
