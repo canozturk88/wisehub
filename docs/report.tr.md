@@ -1,6 +1,6 @@
 # wisehub — Proje Raporu
 
-**Sürüm:** 1.21.1 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
+**Sürüm:** 1.21.2 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
 
 ## Yönetici özeti
 
@@ -269,7 +269,7 @@ wisehub/
 ## Dağıtım ve kullanım
 
 - npm'de yayınlanmıştır (`npm i -g wisehub`) ve kurulum olmadan doğrudan GitHub'dan çalıştırılabilir: `npx -y github:canozturk88/wisehub <komut>`. Ana komut `wisehub`; `wsh` kısa alias, `wise-skill-hub` ise legacy alias olarak çalışır.
-- Sürüm sabitleme: `wisehub@1.21.1` veya `github:canozturk88/wisehub#v1.21.1`.
+- Sürüm sabitleme: `wisehub@1.21.2` veya `github:canozturk88/wisehub#v1.21.2`.
 - Proje sitesi: <https://canozturk88.github.io/wisehub/> (`site/` altındaki statik kaynak, `.github/workflows/pages.yml` ile dağıtılır; EN/TR, harici varlık yok).
 - Lisans: MIT. Sürüm geçmişi için `CHANGELOG.md`'ye bakın.
 
@@ -317,7 +317,8 @@ wisehub/
 - **`mcp export` (1.21.0):** bu makinedeki MCP sunucularını (Claude Code, Cursor, Codex config'leri) hub `mcp/<ad>.json` tanımlarına yakalar; her `env`/`headers` değeri, secret-like argüman ve URL kimlik bilgisi `${VAR}` yer tutucusuna dönüşür (yerel ortamla eşleştirilir, olmazsa anahtardan türetilir, `needsLocalEnv`); yalnız boolean/sayı ve config tarzı literaller literaller; temsil edilemeyen sunucular `skip-unportable`; varsayılan önizleme, `--apply` atomik yazar, yedekler ve günlüğe kaydeder.
 - **Sürümlendirme (1.21.0):** kapılı `.github/workflows/release.yml` (`v*` tag'lerinde OIDC trusted publishing; yalnız `NPM_TRUSTED_PUBLISHING` depo değişkeni `enabled` iken; npm trusted publisher henüz yapılandırılmadı, yayın hâlâ token ile yapılıyor).
 - **Landing sayfası (1.21.1):** `README.md` / `README.tr.md` bir landing bölümüyle açılır (shields.io rozetleri, söz başlığı, nedir/neden, doğrulanmış `mcp export` → `machine push` / `machine pull --apply` akışı ve ekip `init` + `hub pull` akışıyla iki bölümlü hızlı başlangıç, eşleştirme diyagramı, senkron olan/asla olmayan tablosu, bir bakışta özellikler, örnek `machine pull` raporu, varsayılan olarak güvenli kutusu, dokümantasyon içindekiler); tam referans ve eski öne çıkanlar listesi aşağıda kalır. `package.json` açıklaması sözle başlar ve bulunabilir anahtar kelimeler kazanır; `test/machine-repo.test.js` içindeki Windows CI yol doğrulamaları `fs.realpathSync.native` kullanır (`RUNNER~1` gibi 8.3 kısa adlar); ürün kodunda değişiklik yok.
-- **Sürüm:** `1.21.1` (`CHANGELOG.md`).
+- **Landing sayfası yeniden kuruldu, referans taşındı (1.21.2):** `README.md` / `README.tr.md` artık odaklı bir landing sayfası — hero görseli ve gerçek `machine pull` raporunun terminal görüntüsü (`docs/assets/`), hızlı başlangıç, rapor açıklaması, ne senkron olur, varsayılan olarak güvenli, özellik ve komut tabloları, SSS — her biri yaklaşık 16 KB. Eksiksiz kullanım kılavuzu (tüm komutlar ve bayraklar, yapılandırma, setup'lar, registry, platform notları, sürüm süreci) olduğu gibi `docs/reference.md` / `docs/reference.tr.md` içine taşındı. Neden: npm paket sayfasında shields.io rozetleri kırıktı (kaynak zaman aşımı), sayfa içi `#link`lerin tamamı ölüydü (npm başlıklara id vermez) ve kod blokları sütundan taşıyordu. `test/docs-links.test.js` README'i npm için güvenli tutar (sayfa içi bağlantı yok, kod satırları ≤ 72 kolon, 64 KiB altı, mutlak raw görsel URL'leri) ve iki dili yapısal olarak özdeş tutar. Hızlı başlangıçta ikinci bilgisayar artık `machine pull --repo <hub-url>` kullanıyor — eksiksiz raporu gösteren akış; `init <hub-url>` Git-backed ve ekip hub'ları için belgelenmeye devam eder. Aynı sürümdeki ürün düzeltmeleri: Windows'ta `npm`/`npx` `.cmd` shim'lerine çözülür; kısmen yeniden yazılmış bir depo `machine push --apply`'ı artık başarısız kılmaz; `machine` rapor başlıkları dili izler; rapor ipuçları `machine push --apply` adını verir; ev dizini altındaki yollar `~` ile gösterilir; `sync` her başarılı eylemi bir kez yazar.
+- **Sürüm:** `1.21.2` (`CHANGELOG.md`).
 
 ## Bilinen sınırlar
 
@@ -349,7 +350,8 @@ wisehub/
 
 ## Dokümantasyon
 
-- `README.md` (İngilizce) ve `README.tr.md` (Türkçe): kurulum, komutlar, yapılandırma, setup'lar, tarama, web kataloğu, GitHub Actions örneği, yedekleme/geri alma, politikalar.
+- `README.md` (İngilizce) ve `README.tr.md` (Türkçe): landing sayfası — wisehub nedir, hızlı başlangıç, rapor açıklaması, SSS, özellik ve komut tabloları.
+- `docs/reference.md` ve `docs/reference.tr.md`: eksiksiz kullanım kılavuzu — tüm komutlar ve bayraklar, yapılandırma, setup'lar, tarama, web kataloğu, registry ve dashboard, GitHub Actions örneği, yedekleme/geri alma, politikalar.
 - `skill/wisehub/SKILL.md` ve `SKILL.tr.md`: ajanlara yönelik kullanım rehberi.
 - `docs/specs/2026-12-18-company-skill-hub-design.md`: ürün tasarım spesifikasyonu.
 - `docs/specs/2026-12-18-dependency-management-design.md`: bağımlılık bildirimleri ve sürüm uyumluluğu tasarımı.

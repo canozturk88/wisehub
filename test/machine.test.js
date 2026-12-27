@@ -443,6 +443,17 @@ test('planMachineCompare: osNotes yalnız platform farklıysa; outdated (checkUp
   }
 });
 
+test('displayPath: ev dizininin altındaki yollar `~` ile gösterilir; dışındakiler olduğu gibi kalır, boş değer boş', () => {
+  const home = path.join(path.parse(process.cwd()).root, 'users', 'ann');
+  const inside = path.join(home, '.wise-skill-hub', 'repos', 'you-ai-hub');
+  assert.equal(machine.displayPath(inside, home), path.join('~', '.wise-skill-hub', 'repos', 'you-ai-hub'));
+  assert.equal(machine.displayPath(home, home), '~');
+  const sibling = path.join(home, '..', 'bob', 'hub');
+  assert.equal(machine.displayPath(sibling, home), sibling, 'ev dizininin dışı: dokunulmaz');
+  assert.equal(machine.displayPath(null, home), '');
+  assert.equal(machine.displayPath(inside, null), machine.displayPath(inside, os.homedir()), 'home yoksa gerçek ev dizini');
+});
+
 test('cmdMachineCompare: varsayılan hedef en son kaydedilen diğer makine; JSON, --md, --all, bilinmeyen hedef → 1, TR, --check-upstream', async () => {
   const m = twoMachines();
   try {
@@ -450,14 +461,16 @@ test('cmdMachineCompare: varsayılan hedef en son kaydedilen diğer makine; JSON
     assert.equal(await machine.cmdMachineCompare({ resolved: m.A, dirs: [m.repo], sourceDir: m.repo, log: out.log }), 0);
     const text = out.text();
     assert.ok(text.includes('Comparing with Mac (mac, saved 2026-12-27T11:00:00.000Z'));
-    assert.ok(text.includes('Kurulacak / To install (1)'));
+    assert.ok(text.includes('To install (1)'), 'bölüm başlıkları dil ayarını izler (en)');
+    assert.ok(!text.includes('Kurulacak'), 'İngilizce raporda Türkçe başlık yok');
     assert.ok(text.includes('  z  v2.1.0  ready to install from ' + m.repo));
-    assert.ok(text.includes('Güncellenecek / To update (2)'));
+    assert.ok(text.includes('To update (2)'));
     assert.ok(text.includes('  s  v1.0.0 -> v2.0.0'));
     assert.ok(text.includes('  s2  no version -> v1.2.0'));
-    assert.ok(text.includes('Sadece bende var / Only here (1)'));
-    assert.ok(text.includes('Farklı — karar gerekli / Differs — needs a decision (1)'));
+    assert.ok(text.includes('Only here (1)'));
+    assert.ok(text.includes('Differs — needs a decision (1)'));
     assert.ok(text.includes('wisehub machine sync "Mac"'));
+    assert.ok(text.includes('wisehub machine push --apply'), 'only-here ipucu: içerik machine push --apply ile paylaşılır');
     assert.ok(text.includes('only here: reviewer') && text.includes('only on Mac: fs') && text.includes('only on Mac: web'));
     assert.ok(text.includes('claude: here enabled, there disabled'));
     assert.ok(!text.includes('OS notes'));
@@ -472,7 +485,8 @@ test('cmdMachineCompare: varsayılan hedef en son kaydedilen diğer makine; JSON
     const byName = collector();
     assert.equal(await machine.cmdMachineCompare({ resolved: m.B, dirs: [m.repo], sourceDir: m.repo, target: 'Windows 1', log: byName.log }), 0);
     assert.ok(byName.text().includes('Comparing with Windows 1 (windows-1'));
-    assert.ok(byName.text().includes('Bende daha yeni / Newer here (2)'));
+    assert.ok(byName.text().includes('Newer here (2)'));
+    assert.ok(byName.text().includes('then wisehub machine pull on Windows 1'), byName.text());
     assert.ok(byName.text().includes('wisehub machine sync "Windows 1"'));
     // --all
     const all = collector();
@@ -492,15 +506,25 @@ test('cmdMachineCompare: varsayılan hedef en son kaydedilen diğer makine; JSON
     assert.equal(await machine.cmdMachineCompare({ resolved: m.A, dirs: [m.repo], sourceDir: m.repo, md: mdFile, log: mdOut.log }), 0);
     const md = fs.readFileSync(mdFile, 'utf8');
     assert.ok(md.startsWith('# Machine comparison: Windows 1 -> Mac'));
-    assert.ok(md.includes('## Kurulacak / To install (1)'));
+    assert.ok(md.includes('## To install (1)'));
     assert.ok(md.includes('- z  v2.1.0  ready to install from'));
-    assert.ok(md.includes('## Farklı — karar gerekli / Differs — needs a decision (1)'));
+    assert.ok(md.includes('## Differs — needs a decision (1)'));
     assert.ok(mdOut.text().includes('Markdown report written to'));
-    // Türkçe
+    // Türkçe: bölüm başlıkları da Türkçe
     const tr = collector();
     await machine.cmdMachineCompare({ resolved: { ...m.A, config: { ...m.A.config, lang: 'tr' } }, dirs: [m.repo], sourceDir: m.repo, log: tr.log });
     assert.ok(tr.text().includes('Mac ile karşılaştırılıyor'));
     assert.ok(tr.text().includes('yalnız bende') && tr.text().includes('yalnız Mac üzerinde'));
+    for (const title of ['Kurulacak (1)', 'Güncellenecek (2)', 'Sadece bende var (1)', 'Farklı — karar gerekli (1)']) {
+      assert.ok(tr.text().includes(title), `Türkçe başlık yok: ${title}\n${tr.text()}`);
+    }
+    assert.ok(!tr.text().includes('To install'), 'Türkçe raporda İngilizce başlık yok');
+    assert.ok(tr.text().includes("wisehub machine push --apply  (bu makinenin içeriğini paylaşılan hub'a gönderir)"), tr.text());
+    // Türkçe, diğer yön (Mac → Windows 1): "Bende daha yeni" + ipucu
+    const trAhead = collector();
+    await machine.cmdMachineCompare({ resolved: { ...m.B, config: { ...m.B.config, lang: 'tr' } }, dirs: [m.repo], sourceDir: m.repo, target: 'Windows 1', log: trAhead.log });
+    assert.ok(trAhead.text().includes('Bende daha yeni (2)'), trAhead.text());
+    assert.ok(trAhead.text().includes('burada wisehub machine push --apply, sonra Windows 1 üzerinde wisehub machine pull'), trAhead.text());
     // --check-upstream: catalog yok → ağ yok, sonuç eklenir, çıkış 0
     const up = collector();
     assert.equal(await machine.cmdMachineCompare({

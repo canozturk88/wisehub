@@ -684,7 +684,7 @@ function cmdSync({
   if (json) {
     log(JSON.stringify(result, null, 2));
   } else {
-    for (const a of done) log(T('sync.doneLine', a));
+    // Başarılı eylem satırlarını executePlan yazar (uygulandıkça); burada yalnız sonuç özeti.
     log(T(failed.length ? 'sync.finishFailed' : 'sync.finishOk', { count: failed.length }));
     if (copied.length) log(T('sync.copyFallbackSummary', { count: copied.length }));
   }

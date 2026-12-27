@@ -1,0 +1,113 @@
+<!doctype html>
+<!--
+  Source of docs/assets/report.png (English) and docs/assets/report.tr.png (Turkish, open with #tr).
+  The lines are the real output of `wisehub machine pull` (preview) on a Linux computer comparing
+  with a computer named "Windows 1" — captured from a throwaway home directory and copied here by a script, never retyped.
+  Rendered in a browser at the size of the frame with device scale factor 2.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>wisehub machine pull</title>
+<style>
+  html, body { margin: 0; background: #0d1528; }
+  .shot { display: inline-block; padding: 14px; border-radius: 14px;
+    background: radial-gradient(600px 300px at 100% 0%, rgba(45, 212, 191, .14), transparent 62%), linear-gradient(135deg, #0b1224 0%, #121d3a 100%); }
+  .term { box-sizing: content-box; background: #0f1729; border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px; overflow: hidden;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .45); font-family: Consolas, "Cascadia Mono", "SF Mono", Menlo, monospace; }
+  .bar { position: relative; display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px;
+    background: rgba(255, 255, 255, .05); border-bottom: 1px solid rgba(255, 255, 255, .08); }
+  .dot { width: 11px; height: 11px; border-radius: 50%; }
+  .title { position: absolute; left: 0; right: 0; text-align: center; font-family: "Segoe UI", Arial, sans-serif; font-size: 12.5px; color: #9fb0d0; }
+  pre { margin: 0; padding: 16px 18px 18px; width: 82ch; box-sizing: content-box; font-size: 15px; line-height: 21px; color: #d7e0f2;
+    white-space: pre-wrap; word-break: break-all; }
+  pre span { display: inline; }
+  .ps { color: #5eead4; font-weight: 700; margin-right: 8px; }
+  .cmd { color: #f3f7ff; font-weight: 700; }
+  .dim { color: #7d8aa5; }
+  .head { color: #f3f7ff; font-weight: 700; }
+  .sec { color: #67e8f9; font-weight: 700; }
+  .hint { color: #8b9ab8; }
+  .note { color: #9aa8c4; }
+  .final { color: #5eead4; font-weight: 700; }
+  .name { color: #fbbf24; }
+  .ver { color: #c4b5fd; }
+  .i18n-tr { display: none; }
+  html.tr .i18n-en { display: none; }
+  html.tr .i18n-tr { display: block; }
+</style>
+</head>
+<body>
+<div class="shot">
+  <div class="term i18n-en">
+    <div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="title">you@laptop: ~ — wisehub</span></div>
+<pre><span class="cmd"><span class="ps">$</span>wisehub machine pull --repo https://github.com/&lt;you&gt;/ai-hub.git</span>
+<span class="dim">Hub repository: managed clone (~/.wise-skill-hub/repos/you-ai-hub) — cloned</span>
+<span class="head">Comparing with Windows 1 (windows-1, saved 2026-12-27T19:11:46.553Z, win32/x64)</span>
+<span class="sec">To install (2)</span>
+<span class="item">  <span class="name">geo-audit</span>  <span class="ver">v1.2.0</span>  ready to install from ~/.wise-skill-hub/repos/you-ai-hub</span>
+<span class="item">  <span class="name">hyperframes</span>  <span class="ver">v1.4.1</span>  ready to install from ~/.wise-skill-hub/repos/you-ai-hub</span>
+<span class="hint">  -&gt; wisehub machine sync "Windows 1"</span>
+<span class="sec">To update (1)</span>
+<span class="item">  <span class="name">pdf-toolkit</span>  <span class="ver">v1.0.0</span> <span class="ver">-&gt;</span> <span class="ver">v1.2.0</span></span>
+<span class="hint">  -&gt; wisehub machine sync "Windows 1"</span>
+<span class="sec">Only here (1)</span>
+<span class="item">  <span class="name">my-local-tool</span>  <span class="ver">v0.3.0</span></span>
+<span class="hint">  -&gt; wisehub machine push --apply  (publishes the content of this machine to the shared hub)</span>
+<span class="sec">Agents</span>
+<span class="item">  only on Windows 1: <span class="name">code-reviewer</span></span>
+<span class="hint">  -&gt; move the missing files through the shared hub repo (agents/, mcp/, setups/), then `wisehub sync`</span>
+<span class="sec">MCP servers</span>
+<span class="item">  only on Windows 1: <span class="name">cloudflare</span></span>
+<span class="hint">  -&gt; move the missing files through the shared hub repo (agents/, mcp/, setups/), then `wisehub sync`</span>
+<span class="sec">OS notes (linux/x64 -&gt; win32/x64)</span>
+<span class="note">  - Links: Windows uses junctions, macOS/Linux use symlinks — re-run `wisehub sync` on the new machine instead of copying links.</span>
+<span class="note">  - Windows needs the `.cmd` shims for npm/npx-based MCP servers; verify `command` values in mcp/.</span>
+<span class="note">  - Executable names may differ (python vs python3, node paths): review MCP `command` values.</span>
+<span class="note">  - Path separators differ (`\` vs `/`): avoid hard-coded absolute paths in MCP env/args.</span>
+<span class="note">  - POSIX file modes (executable bits) are not preserved on Windows — re-apply `chmod +x` on macOS/Linux.</span>
+<span class="note">  - Windows and default macOS file systems are case-insensitive: skill names differing only by case collide.</span>
+<span class="sec">Missing local env (1)</span>
+<span class="item">  <span class="name">CLOUDFLARE_API_TOKEN</span>  (used by: cloudflare)</span>
+<span class="hint">  -&gt; set these variables on this machine before `wisehub sync` (names only; values are never read here)</span>
+<span class="final">Preview only — nothing was changed. Apply with: wisehub machine pull --apply  (target: Windows 1)</span></pre>
+  </div>
+  <div class="term i18n-tr">
+    <div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="title">you@laptop: ~ — wisehub</span></div>
+<pre><span class="cmd"><span class="ps">$</span>wisehub machine pull --repo https://github.com/&lt;you&gt;/ai-hub.git</span>
+<span class="dim">Hub deposu: yönetilen klon (~/.wise-skill-hub/repos/you-ai-hub) — klonlandı</span>
+<span class="head">Windows 1 ile karşılaştırılıyor (windows-1, kayıt 2026-12-27T19:15:33.043Z, win32/x64)</span>
+<span class="sec">Kurulacak (2)</span>
+<span class="item">  <span class="name">geo-audit</span>  <span class="ver">v1.2.0</span>  kaynaktan kurulmaya hazır (~/.wise-skill-hub/repos/you-ai-hub)</span>
+<span class="item">  <span class="name">hyperframes</span>  <span class="ver">v1.4.1</span>  kaynaktan kurulmaya hazır (~/.wise-skill-hub/repos/you-ai-hub)</span>
+<span class="hint">  -&gt; wisehub machine sync "Windows 1"</span>
+<span class="sec">Güncellenecek (1)</span>
+<span class="item">  <span class="name">pdf-toolkit</span>  <span class="ver">v1.0.0</span> <span class="ver">-&gt;</span> <span class="ver">v1.2.0</span></span>
+<span class="hint">  -&gt; wisehub machine sync "Windows 1"</span>
+<span class="sec">Sadece bende var (1)</span>
+<span class="item">  <span class="name">my-local-tool</span>  <span class="ver">v0.3.0</span></span>
+<span class="hint">  -&gt; wisehub machine push --apply  (bu makinenin içeriğini paylaşılan hub'a gönderir)</span>
+<span class="sec">Agent'lar</span>
+<span class="item">  yalnız Windows 1 üzerinde: <span class="name">code-reviewer</span></span>
+<span class="hint">  -&gt; eksik dosyaları paylaşılan hub repo üzerinden taşıyın (agents/, mcp/, setups/), sonra `wisehub sync`</span>
+<span class="sec">MCP sunucuları</span>
+<span class="item">  yalnız Windows 1 üzerinde: <span class="name">cloudflare</span></span>
+<span class="hint">  -&gt; eksik dosyaları paylaşılan hub repo üzerinden taşıyın (agents/, mcp/, setups/), sonra `wisehub sync`</span>
+<span class="sec">İşletim sistemi notları (linux/x64 -&gt; win32/x64)</span>
+<span class="note">  - Linkler: Windows junction, macOS/Linux symlink kullanır — linkleri kopyalamak yerine yeni makinede `wisehub sync` çalıştırın.</span>
+<span class="note">  - Windows, npm/npx tabanlı MCP sunucuları için `.cmd` shim'lerine ihtiyaç duyar; mcp/ içindeki `command` değerlerini kontrol edin.</span>
+<span class="note">  - Çalıştırılabilir adlar farklı olabilir (python vs python3, node yolları): MCP `command` değerlerini gözden geçirin.</span>
+<span class="note">  - Ayırıcılar farklı (`\` vs `/`): MCP env/args içinde sabit mutlak yollar kullanmayın.</span>
+<span class="note">  - POSIX dosya modları (çalıştırma biti) Windows'ta korunmaz — macOS/Linux'ta `chmod +x` uygulayın.</span>
+<span class="note">  - Windows ve varsayılan macOS dosya sistemleri büyük/küçük harfe duyarsızdır: yalnız harf boyutuyla ayrışan skill adları çakışır.</span>
+<span class="sec">Eksik yerel değişkenler (1)</span>
+<span class="item">  <span class="name">CLOUDFLARE_API_TOKEN</span>  (kullanan: cloudflare)</span>
+<span class="hint">  -&gt; `wisehub sync` öncesinde bu değişkenleri bu makinede ayarlayın (yalnız adlar; değerler burada asla okunmaz)</span>
+<span class="final">Önizleme — hiçbir şey değişmedi. Uygulamak için: wisehub machine pull --apply  (hedef: Windows 1)</span></pre>
+  </div>
+</div>
+<script>
+  if (location.hash === '#tr') { document.documentElement.classList.add('tr'); document.documentElement.lang = 'tr'; }
+</script>
+</body>
+</html>

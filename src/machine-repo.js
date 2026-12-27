@@ -141,6 +141,18 @@ function recheckoutHead(dir, gitImpl) {
   return gitImpl(['-C', dir, 'reset', '--hard', '-q']);
 }
 
+// `reset --hard` bazı izlenen dosyaları yeniden yazamayabilir (ör. başka bir uygulamaya ait, yazılamayan
+// klasörün altındakiler). Başarısızlıkta indeks boş kalır; yeniden yazabilenleri HEAD baytlarıyladır.
+// Başlangıçta ağaç temiz olduğundan kalan farklar yalnız satır sonu farkıdır: indeksi HEAD'e göre yeniden kur
+// (çalışma ağacına dokunmaz) ve hâlâ farklı olan izlenen dosya sayısını döndürür (sayılamazsa null).
+function settleAfterRecheckout(dir, gitImpl) {
+  const rs = gitImpl(['-C', dir, 'reset', '-q', 'HEAD', '--']);
+  if (!rs.ok) return null;
+  const st = gitImpl(['-C', dir, 'status', '--porcelain', '--untracked-files=no']);
+  if (!st.ok) return null;
+  return String(st.stdout || '').split(/\r?\n/).filter(Boolean).length;
+}
+
 function autocrlfFailed(dir, lang, r) {
   const detail = gitDetail(r);
   const text = t(lang, 'machine.repo.renormalizeFailed', { dir, detail });
@@ -174,7 +186,17 @@ function ensureCloneAutocrlf({ dir, lang, gitImpl, log }) {
     return { ok: true, autocrlf: 'renormalize-skipped-dirty' };
   }
   const re = recheckoutHead(dir, gitImpl);
-  if (!re.ok) return autocrlfFailed(dir, lang, re);
+  if (!re.ok) {
+    // Kısmi yeniden yazma: dönüşüm kapandı; yeniden yazılamayan dosyalar baytlarıyla kalır (aşağıdaki commit onları olduğu gibi alır).
+    const remaining = settleAfterRecheckout(dir, gitImpl);
+    if (remaining === null) return autocrlfFailed(dir, lang, re);
+    if (remaining === 0) {
+      if (say) say(t(lang, 'machine.repo.autocrlfRenormalized', { dir }));
+      return { ok: true, autocrlf: 'renormalized' };
+    }
+    if (say) say(t(lang, 'machine.repo.autocrlfPartial', { dir, count: remaining, detail: gitDetail(re) }));
+    return { ok: true, autocrlf: 'renormalized-partial' };
+  }
   if (say) say(t(lang, 'machine.repo.autocrlfRenormalized', { dir }));
   return { ok: true, autocrlf: 'renormalized' };
 }
@@ -230,7 +252,8 @@ function ensureRepoClone({ resolved, repo, branch = null, fetch = true, log = nu
  * hiçbir şey değiştirmez ('skipped-dirty'; config de yazılmaz — aksi halde izleyen `git add -A` CRLF baytları commit ederdi).
  * Önizleme (apply:false) yalnız okur ('would-disable'). Git çalışma ağacı değilse 'not-git'. `dir` alt dizin olabilir:
  * işlemler çalışma ağacının en üst dizininde yapılır (sonuç `dir`).
- * @returns {{ action: 'disabled'|'already'|'would-disable'|'skipped-dirty'|'failed'|'not-git', changed: boolean, dir: string, renormalized?: boolean, detail?: string }}
+ * @returns {{ action: 'disabled'|'already'|'would-disable'|'skipped-dirty'|'failed'|'not-git', changed: boolean, dir: string, renormalized?: boolean, remaining?: number, detail?: string }}
+ *   renormalized:false + remaining: `reset --hard` bazı dosyaları yeniden yazamadı; kalan fark yalnız satır sonudur.
  */
 function ensureByteExactCheckout({ dir, apply = false, gitImpl = defaultGitImpl } = {}) {
   const probe = gitImpl(['-C', dir, 'rev-parse', '--is-inside-work-tree', '--show-toplevel']);
@@ -245,8 +268,12 @@ function ensureByteExactCheckout({ dir, apply = false, gitImpl = defaultGitImpl 
   const cfg = setLocalAutocrlfFalse(top, gitImpl);
   if (!cfg.ok) return { action: 'failed', changed: false, dir: top, detail: gitDetail(cfg) };
   const re = recheckoutHead(top, gitImpl);
-  if (!re.ok) return { action: 'failed', changed: true, dir: top, detail: gitDetail(re) };
-  return { action: 'disabled', changed: true, renormalized: true, dir: top };
+  if (re.ok) return { action: 'disabled', changed: true, renormalized: true, dir: top };
+  // Kısmi yeniden yazma hata sayılmaz: ağaç başlangıçta temizdi, dönüşüm kapandı; kalan farklar yalnız satır sonu
+  // farkıdır ve izleyen `git add -A` bunları bayt-exact commit eder. Bu durumda .gitattributes da oluşturulur.
+  const remaining = settleAfterRecheckout(top, gitImpl);
+  if (remaining === null) return { action: 'failed', changed: true, dir: top, detail: gitDetail(re) };
+  return { action: 'disabled', changed: true, renormalized: remaining === 0, remaining, dir: top, detail: gitDetail(re) };
 }
 
 // .gitattributes: yoksa apply'da `* -text` ile oluşturulur; varsa asla değiştirilmez, '-text' kuralı yoksa uyarı.
@@ -637,7 +664,8 @@ function printPreview(v, { lang, log }) {
 
 function reportByteExact(r, { lang, say, err }) {
   if (!r) return;
-  if (r.action === 'disabled') say(t(lang, 'machine.repo.byteExactRenormalized', { dir: r.dir }));
+  if (r.action === 'disabled' && r.renormalized === false) say(t(lang, 'machine.repo.byteExactPartial', { dir: r.dir, count: r.remaining, detail: r.detail || '' }));
+  else if (r.action === 'disabled') say(t(lang, 'machine.repo.byteExactRenormalized', { dir: r.dir }));
   else if (r.action === 'skipped-dirty') err(t(lang, 'machine.repo.byteExactSkippedDirty', { dir: r.dir }));
   else if (r.action === 'failed') err(t(lang, 'machine.repo.byteExactFailed', { dir: r.dir, detail: r.detail || '' }));
 }

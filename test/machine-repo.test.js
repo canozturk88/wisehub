@@ -700,3 +700,92 @@ test('cmdMachinePush: .gitattributes önizlemede planlanır, apply\'de yazılır
     return c.out[0];
   }
 });
+
+// Kısmi `reset --hard` (kilitli bir dosyayla gözlemlenen gerçek davranış): komut hata döner, indeks boş kalır;
+// git yeniden yazabildiği dosyaları HEAD baytlarıyla yazar, yazamadıkları olduğu gibi kalır. Sarmalayıcı
+// `reset --hard`'ı çalıştırmaz: `rewritten` dosyalarını git'in başardığı dosya gibi HEAD baytlarıyla yazar ve
+// gerçek hata metnini döndürür; diğer tüm git çağrıları gerçektir.
+function partialHardGit(dir, { rewritten = [], failSettle = false } = {}) {
+  return (args) => {
+    if (args.includes('--hard')) {
+      for (const rel of rewritten) {
+        fs.writeFileSync(path.join(dir, rel), runSync('git', ['-C', dir, 'show', `HEAD:${rel}`]).stdout);
+      }
+      return {
+        ok: false, status: 128, stdout: '',
+        stderr: "error: unable to unlink old 'skills/alpha/SKILL.md': Invalid argument\nfatal: Could not reset index file to revision 'HEAD'.",
+      };
+    }
+    if (failSettle && args.includes('reset')) return { ok: false, status: 128, stdout: '', stderr: "fatal: Unable to create '.git/index.lock': File exists" };
+    return repo.defaultGitImpl(args);
+  };
+}
+
+test('ensureByteExactCheckout + cmdMachinePush: git bazı dosyaları yeniden yazamadığında (ör. başka bir uygulamaya ait klasör) kısmi sonuç hata sayılmaz; dönüşüm kapanır, indeks kurulur, .gitattributes oluşur, kalan dosyalar olduğu gibi commit edilir', async () => {
+  const home = tempHome();
+  try {
+    const gitImpl = repo.defaultGitImpl;
+    const { bare, seed } = makeBare(home);
+    seedSkill(seed);
+    const readme = (d) => path.join(d, 'README.md');
+    const skill = (d) => path.join(d, 'skills', 'alpha', 'SKILL.md');
+
+    // 1) kimisi yeniden yazıldı, kimisi kalamadı → kısmi: yalnız kalan dosya sayılır
+    const hub = path.join(home, 'hub');
+    convertedClone(bare, hub);
+    const partial = repo.ensureByteExactCheckout({ dir: hub, apply: true, gitImpl: partialHardGit(hub, { rewritten: ['README.md'] }) });
+    assert.deepEqual(pick(partial), { action: 'disabled', changed: true, renormalized: false });
+    assert.equal(partial.remaining, 1, 'yalnız yeniden yazılamayan dosya sayılır');
+    assert.match(String(partial.detail), /unable to unlink old/);
+    assert.equal(localAutocrlf(hub), 'false', 'dönüşüm kapandı');
+    assert.equal(fs.readFileSync(readme(hub), 'utf8'), 'hub\n', 'yeniden yazılabilen dosya HEAD baytlarıyla');
+    assert.ok(fs.readFileSync(skill(hub), 'utf8').includes('\r\n'), 'yazılamayan dosya olduğu gibi kaldı');
+    assert.equal(runSync('git', ['-C', hub, 'status', '--porcelain']).stdout, ' M skills/alpha/SKILL.md\n', 'indeks HEAD\'e göre yeniden kuruldu; fark yalnız satır sonu ve yalnız yeniden yazılamayan dosyada');
+
+    // 2) git hata verdi ama kalan fark yok (dosyalar zaten HEAD ile aynı baytlarda) → tam başarı, kısmi uyarı yok
+    const same = path.join(home, 'hub-same');
+    convertedClone(bare, same);
+    const okAll = repo.ensureByteExactCheckout({ dir: same, apply: true, gitImpl: partialHardGit(same, { rewritten: ['README.md', 'skills/alpha/SKILL.md'] }) });
+    assert.deepEqual(pick(okAll), { action: 'disabled', changed: true, renormalized: true });
+    assert.equal(okAll.remaining, 0);
+    assert.equal(git(['-C', same, 'status', '--porcelain']), '');
+
+    // 3) indeks kurulamazsa (ör. index.lock) hata sayılır; config yazılmıştır (changed)
+    const stuck = path.join(home, 'hub-stuck');
+    convertedClone(bare, stuck);
+    const failed = repo.ensureByteExactCheckout({ dir: stuck, apply: true, gitImpl: partialHardGit(stuck, { failSettle: true }) });
+    assert.deepEqual(pick(failed), { action: 'failed', changed: true });
+    assert.equal(localAutocrlf(stuck), 'false');
+
+    // 4) komut: kısmi sonuç akışı durdurmaz — uyarı + .gitattributes + commit + push
+    const push = path.join(home, 'hub-push');
+    convertedClone(bare, push);
+    const save = saveSpy();
+    const out = capture();
+    assert.equal(await repo.cmdMachinePush({
+      resolved: makeResolved(home, { hubRoot: push, name: 'Windows 1' }), apply: true, gitImpl: partialHardGit(push, { rewritten: ['README.md'] }),
+      log: out.log, err: out.err, saveImpl: save.impl,
+    }), 0, out.errs.join('\n'));
+    assert.ok(out.out.some((m) => /could not be re-checked out by git/.test(m)), out.out.join('\n'));
+    assert.deepEqual(out.errs, []);
+    assert.ok(fs.readFileSync(path.join(push, '.gitattributes'), 'utf8').includes('* -text'), '.gitattributes kısmi sonuçta da oluşturulur');
+    assert.equal(git(['-C', push, 'status', '--porcelain']), '', 'commit sonrası ağaç temiz');
+    assert.equal(git(['-C', bare, 'rev-parse', 'HEAD']), git(['-C', push, 'rev-parse', 'HEAD']), 'push edildi');
+    assert.ok(git(['-C', bare, 'show', 'HEAD:.gitattributes']).includes('* -text'), '.gitattributes depoda');
+    assert.ok(stored(bare, 'skills/alpha/SKILL.md').includes('\r\n'), 'yeniden yazılamayan dosya olduğu gibi (CRLF) commit edilir');
+    assert.equal(stored(bare, 'README.md'), 'hub\n', 'yeniden yazılan dosya LF (özgün baytlar) olarak commit edilir');
+
+    // İkinci push: dönüşüm zaten kapalı → uyarı yok, commit edilecek bir şey yok.
+    const again = capture();
+    assert.equal(await repo.cmdMachinePush({
+      resolved: makeResolved(home, { hubRoot: push, name: 'Windows 1' }), apply: true, gitImpl,
+      log: again.log, err: again.err, saveImpl: save.impl,
+    }), 0, again.errs.join('\n'));
+    assert.deepEqual(again.errs, []);
+    assert.ok(!again.out.some((m) => /could not be re-checked out by git/.test(m)), again.out.join('\n'));
+  } finally {
+    rmTree(home);
+  }
+  function pick(r) { return { action: r.action, changed: r.changed, ...(typeof r.renormalized === 'boolean' ? { renormalized: r.renormalized } : {}) }; }
+  function stored(dir, rel) { return runSync('git', ['-C', dir, 'show', `HEAD:${rel}`]).stdout; }
+});

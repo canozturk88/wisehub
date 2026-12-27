@@ -65,23 +65,38 @@ function resolveExecutable(command, { env = process.env, platform = process.plat
   const cmd = command.trim().replace(/^"(.*)"$/, '$1');
   if (!cmd) return null;
   const win = platform === 'win32';
-  const names = win ? [cmd, ...pathextList(env).map((ext) => `${cmd}${ext}`)] : [cmd];
+  const exts = win ? pathextList(env) : [];
   if (hasPathSeparator(cmd, platform)) {
-    for (const name of names) {
+    // Açık yol verildiyse önce birebir, sonra PATHEXT varyantları.
+    for (const name of [cmd, ...exts.map((ext) => `${cmd}${ext}`)]) {
       const full = path.resolve(name);
       if (win ? isRegularFile(full) : isExecutableFile(full)) return full;
     }
     return null;
   }
   const rawPath = envLookup(env, 'PATH');
-  const dirs = typeof rawPath === 'string' ? rawPath.split(win ? ';' : ':') : [];
-  for (const rawDir of dirs) {
-    const dir = rawDir.trim().replace(/^"(.*)"$/, '$1');
-    if (!dir || dir.includes('%')) continue;
-    for (const name of names) {
-      const full = path.join(dir, name);
-      if (win ? isRegularFile(full) : isExecutableFile(full)) return full;
+  const dirs = (typeof rawPath === 'string' ? rawPath.split(win ? ';' : ':') : [])
+    .map((rawDir) => rawDir.trim().replace(/^"(.*)"$/, '$1'))
+    .filter((dir) => dir && !dir.includes('%'));
+  if (!win) {
+    for (const dir of dirs) {
+      const full = path.join(dir, cmd);
+      if (isExecutableFile(full)) return full;
     }
+    return null;
+  }
+  // Windows: önce TÜM PATH dizinlerinde PATHEXT varyantları aranır (.cmd/.exe/…), en son uzantısız ad.
+  // Node kurulumunda uzantısız `npm`/`npx` dosyaları Git Bash için POSIX shim'idir; CreateProcess
+  // bunları çalıştıramaz (ENOENT). Uzantısız ad yalnız hiçbir varyant yoksa son çare olarak döner.
+  for (const ext of exts) {
+    for (const dir of dirs) {
+      const full = path.join(dir, cmd + ext);
+      if (isRegularFile(full)) return full;
+    }
+  }
+  for (const dir of dirs) {
+    const full = path.join(dir, cmd);
+    if (isRegularFile(full)) return full;
   }
   return null;
 }

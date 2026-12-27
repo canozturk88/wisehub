@@ -185,3 +185,27 @@ test('runSync: yolda boşluk olan dizinden tar arşivi (export-hub senaryosu)', 
   assert.ok(fs.existsSync(out) && fs.statSync(out).size > 0, 'arşiv oluşmalı');
   rmTree(dir);
 });
+
+test('resolveExecutable (win32): PATHEXT varyantları tüm PATH boyunca uzantısız addan önce aranır (npm/npx POSIX shim tuzağı)', { skip: !isWin }, () => {
+  const base = tmpdir();
+  const dirBare = path.join(base, 'a-bare');
+  const dirCmd = path.join(base, 'b-cmd');
+  fs.mkdirSync(dirBare, { recursive: true });
+  fs.mkdirSync(dirCmd, { recursive: true });
+  fs.writeFileSync(path.join(dirBare, 'wshprobe'), '#!/bin/sh\nexec node "$basedir/node_modules/.bin/wshprobe" "$@"\n');
+  fs.writeFileSync(path.join(dirCmd, 'wshprobe.cmd'), '@echo off\r\necho from-cmd\r\n');
+  // PATH'te uzantısız dosyanın dizini ÖNCE, .cmd dizini sonra: yine .cmd seçilmeli.
+  const env = { PATH: `${dirBare};${dirCmd}`, PATHEXT: '.COM;.EXE;.BAT;.CMD' };
+  assert.equal(sp.resolveExecutable('wshprobe', { env, platform: 'win32' }), path.join(dirCmd, 'wshprobe.cmd'));
+  // Uzantısız ad yalnız hiçbir PATHEXT varyantu yoksa son çare olarak döner.
+  assert.equal(sp.resolveExecutable('wshprobe', { env: { PATH: dirBare, PATHEXT: '.COM;.EXE;.BAT;.CMD' }, platform: 'win32' }), path.join(dirBare, 'wshprobe'));
+  // Gerçek npm/npx: Node kurulumundaki uzantısız POSIX shim yerine npm.cmd / npx.cmd seçilmeli ve çalışmalı.
+  const npm = sp.resolveExecutable('npm');
+  const npx = sp.resolveExecutable('npx');
+  assert.ok(/\.cmd$/i.test(npm), `npm -> npm.cmd olmalı: ${npm}`);
+  assert.ok(/\.cmd$/i.test(npx), `npx -> npx.cmd olmalı: ${npx}`);
+  assert.equal(sp.executableKind(npm), 'script');
+  assert.match(sp.runSync('npm', ['--version']).stdout.trim(), /^\d+\.\d+\.\d+/);
+  assert.match(sp.runSync('npx', ['--version']).stdout.trim(), /^\d+\.\d+\.\d+/);
+  rmTree(base);
+});

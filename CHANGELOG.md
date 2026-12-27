@@ -2,6 +2,28 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.21.2] - 2026-12-27
+
+Robustness and polish patch, with the npm/README page rebuilt as a real landing page and the full manual moved to `docs/reference.md` (EN) and `docs/reference.tr.md` (TR). Five product fixes, all found while dogfooding the machine pairing on a real Windows↔repository setup; tests total 605 (604 passing on Windows — also with an 8.3 short temp path like the CI runners — and 598 passing on Linux; the rest are platform-only skips).
+
+### Fixed
+
+- **`npm` and `npx` resolve to their `.cmd` shims on Windows again.** Node ships extensionless POSIX shims named `npm`/`npx` next to `npm.cmd`/`npx.cmd`; a directory earlier on `PATH` that holds such a shim could win over the real `npm.cmd`, which the shell-less spawner then could not execute — breaking the CLI self-update lookup of `check`, `apply`, and `mcp test --live` for `npx`-based servers (regression since 1.20.0). `resolveExecutable()` now searches every `PATH` directory for the `PATHEXT` variants (`.cmd`, `.exe`, …) before it falls back to the bare name.
+- **A partially re-checked out repository no longer fails `machine push --apply`.** Switching an in-place hub from `core.autocrlf=true` to byte-exact files re-checks out the tracked files. When git cannot rewrite some of them — for example files inside a folder that belongs to another application and is not writable — the command used to stop with `byteExactFailed` and skip `.gitattributes`. It now rebuilds the index from `HEAD`, counts the files that still differ and continues: `.gitattributes` is created and those files are committed with their current bytes, with a warning that lists them. When nothing actually differs any more, the step is reported as done.
+- **`machine` report titles follow the language.** The section titles (`To install`, `To update`, `Only here`, `Differs — needs a decision`, `Newer here`, `Agents`, `MCP servers`, `OS notes`, `Missing local env`, …) were hard-coded bilingual strings with Turkish first in both languages; they are now translated like the rest of the output (`en` / `tr`), and "Agents" is no longer rendered as "Ekip üyeleri" in Turkish.
+- **Report hints name the command that does the job.** "Only here" now suggests `wisehub machine push --apply` (which publishes this machine's content) instead of "commit it … then `machine save` and push"; "Newer here" suggests `machine push --apply` here followed by `machine pull` on the named other computer.
+- **`sync` no longer prints every successful action twice** (regression since 1.20.0: the executor and the final summary both printed the `✓` lines).
+
+### Changed
+
+- **Landing-page README (EN/TR) and a separate reference.** `README.md` / `README.tr.md` are now a focused landing page: a hero image and a terminal image of the real `machine pull` report (`docs/assets/`), quick start, report walkthrough, what syncs and what never does, safe-by-default, feature and command tables, supported tools, FAQ — about 16 KB each instead of 155 KB. The complete manual moved verbatim to `docs/reference.md` / `docs/reference.tr.md`. Why: on the npm package page the shields.io badges were broken (their dynamic `npm/*` endpoints time out through the image proxy), all 107 in-page `#links` were dead (npm gives headings no id), and the quick-start blocks and the pairing diagram overflowed the column. The README now has no in-page anchors, code lines of at most 72 columns, no shields.io dependency, and images with absolute `raw.githubusercontent.com` URLs; a new `test/docs-links.test.js` keeps it that way and checks that both languages stay structurally identical and that every command the README shows exists in the CLI spec.
+- **Quick start:** the second computer now uses `machine pull --repo <hub-url>` — the flow that prints the full report and also works on a machine that has no hub yet. `init <hub-url>` stays documented for team and Git-backed hubs (there, content arrives by `git pull`, so the report lists no skills to install).
+- **Shorter report lines:** in the human and markdown output, paths under the home directory are shown as `~` (`~/.wise-skill-hub/repos/you-ai-hub` instead of `/Users/<name>/…`), so a pasted report no longer contains the user name. `--json` output is unchanged.
+
+### Known limitations
+
+- The registry's own `readme` field (what `npm show wisehub readme` and some mirror sites display) is still taken from `README.tr.md`: npm always packs every root-level `README*` file, so both READMEs ship in the tarball and the registry picks the Turkish one. The npm website itself renders `README.md`. Changing this needs the Turkish README to be renamed or moved.
+
 ## [1.21.1] - 2026-12-27
 
 Docs, tests and a Windows robustness patch release. The npm/README page now opens with a landing section (shields.io badges, promise headline, what/why, two-part quick start, pair-devices diagram, what syncs vs. never does, at-a-glance features, a sample `machine pull` report, safe-by-default box, documentation TOC) in both READMEs; the full reference stays below it. `package.json` description and keywords updated. One behavior change — recursive removals now retry transient Windows file locks (see Fixed); tests total 598 (597 passing, 1 skipped).

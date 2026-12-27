@@ -1,0 +1,153 @@
+<!doctype html>
+<!--
+  Source of docs/assets/hero.png (English) and docs/assets/hero.tr.png (Turkish, open with #tr).
+  Rendered in a browser at a 800 x 340 CSS-pixel viewport with device scale factor 2.
+  Keep the wording in sync with the first lines of README.md / README.tr.md.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>wisehub</title>
+<style>
+  html, body { margin: 0; background: #0b1224; }
+  .hero {
+    position: relative; width: 800px; height: 340px; overflow: hidden; box-sizing: border-box;
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    color: #e8eefb;
+    background:
+      radial-gradient(620px 380px at 100% 0%, rgba(45, 212, 191, .17), transparent 62%),
+      radial-gradient(520px 360px at 0% 100%, rgba(99, 102, 241, .22), transparent 62%),
+      linear-gradient(135deg, #0b1224 0%, #121d3a 100%);
+  }
+  .dots {
+    position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(255, 255, 255, .09) 1.1px, transparent 1.1px);
+    background-size: 22px 22px;
+    -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, .9), rgba(0, 0, 0, .2));
+    mask-image: linear-gradient(90deg, rgba(0, 0, 0, .9), rgba(0, 0, 0, .2));
+  }
+  .text { position: absolute; left: 40px; top: 50px; width: 326px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .mark {
+    width: 42px; height: 42px; border-radius: 12px; flex: none;
+    background: linear-gradient(135deg, #2dd4bf, #6366f1);
+    display: grid; place-items: center; box-shadow: 0 8px 22px rgba(45, 212, 191, .35);
+  }
+  h1 { margin: 0; font-size: 42px; font-weight: 700; letter-spacing: -.6px; line-height: 1; }
+  .tag { margin: 16px 0 0; font-size: 20px; line-height: 1.38; font-weight: 600; color: #f3f7ff; }
+  .tag em { font-style: normal; color: #5eead4; }
+  .sub { margin: 10px 0 0; font-size: 14.5px; line-height: 1.5; color: #a9b8d6; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .pill {
+    font-size: 12.5px; font-weight: 600; padding: 5px 11px; border-radius: 999px; color: #dbe6fa;
+    background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .14); white-space: nowrap;
+  }
+  .pill.ok { color: #5eead4; border-color: rgba(94, 234, 212, .38); background: rgba(45, 212, 191, .1); }
+  .diagram { position: absolute; right: 22px; top: 28px; }
+  /* language switch: the default is English; #tr shows Turkish */
+  .i18n-tr { display: none; }
+  html.tr .i18n-en { display: none; }
+  html.tr .i18n-tr { display: block; }
+  html.tr svg .i18n-tr { display: inline; }
+  html.tr svg .i18n-en { display: none; }
+</style>
+</head>
+<body>
+<div class="hero">
+  <div class="dots"></div>
+
+  <div class="text">
+    <div class="brand">
+      <div class="mark">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#08111f" stroke-width="2" stroke-linecap="round">
+          <path d="M12 12 12 5.4M12 12 6.6 17.6M12 12l5.4 5.6"/>
+          <circle cx="12" cy="12" r="2.7" fill="#08111f" stroke="none"/>
+          <circle cx="12" cy="4.4" r="2" fill="#08111f" stroke="none"/><circle cx="5.6" cy="18.4" r="2" fill="#08111f" stroke="none"/><circle cx="18.4" cy="18.4" r="2" fill="#08111f" stroke="none"/>
+        </svg>
+      </div>
+      <h1>wisehub</h1>
+    </div>
+    <p class="tag i18n-en">Your AI coding environment, <em>ready on every computer.</em></p>
+    <p class="tag i18n-tr">AI kodlama ortamınız <em>her bilgisayarda hazır.</em></p>
+    <p class="sub i18n-en">Skills, agents, MCP servers and setups stay the same on every machine you work on — through a Git repository you own.</p>
+    <p class="sub i18n-tr">Skill'ler, agent'lar, MCP sunucuları ve setup'lar çalıştığınız her makinede aynı kalır — size ait bir Git deposu üzerinden.</p>
+    <div class="pills">
+      <span class="pill ok i18n-en">0 dependencies</span>
+      <span class="pill ok i18n-tr">0 bağımlılık</span>
+      <span class="pill">Node.js ≥ 22</span>
+      <span class="pill">Windows · macOS · Linux</span>
+      <span class="pill">MIT</span>
+    </div>
+  </div>
+
+  <svg class="diagram" width="420" height="284" viewBox="0 0 420 284" fill="none" xmlns="http://www.w3.org/2000/svg" font-family="'Segoe UI Variable Text','Segoe UI','Helvetica Neue',Arial,sans-serif">
+    <defs>
+      <linearGradient id="wire" x1="124" y1="0" x2="246" y2="0" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#818cf8"/><stop offset="1" stop-color="#2dd4bf"/>
+      </linearGradient>
+      <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M0 0 8 4 0 8z" fill="#2dd4bf"/>
+      </marker>
+      <marker id="arrowBack" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M0 0 8 4 0 8z" fill="#818cf8"/>
+      </marker>
+    </defs>
+
+    <!-- wires: data flows both ways (arrowheads at both ends) -->
+    <g stroke="url(#wire)" stroke-width="2" fill="none">
+      <path d="M127 48C176 48 176 142 238 142" marker-start="url(#arrowBack)" marker-end="url(#arrow)"/>
+      <path d="M127 142H238" marker-start="url(#arrowBack)" marker-end="url(#arrow)"/>
+      <path d="M127 236C176 236 176 142 238 142" marker-start="url(#arrowBack)" marker-end="url(#arrow)"/>
+    </g>
+    <text x="176" y="37" text-anchor="middle" font-size="11.5" font-weight="600" fill="#5eead4">push</text>
+    <text x="176" y="259" text-anchor="middle" font-size="11.5" font-weight="600" fill="#a5b4fc">pull</text>
+
+    <!-- computers -->
+    <g font-size="14.5" font-weight="600" fill="#eef3ff">
+      <g>
+        <rect x="0" y="18" width="124" height="60" rx="12" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.14)"/>
+        <g transform="translate(13,37)" stroke="#cbd5e1" stroke-width="1.6" stroke-linecap="round"><rect x="0" y="0" width="22" height="14" rx="2.5"/><path d="M-3 18h28"/></g>
+        <text x="46" y="45">Windows 1</text>
+      </g>
+      <g>
+        <rect x="0" y="112" width="124" height="60" rx="12" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.14)"/>
+        <g transform="translate(13,131)" stroke="#cbd5e1" stroke-width="1.6" stroke-linecap="round"><rect x="0" y="0" width="22" height="14" rx="2.5"/><path d="M-3 18h28"/></g>
+        <text x="46" y="139">Mac</text>
+      </g>
+      <g>
+        <rect x="0" y="206" width="124" height="60" rx="12" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.14)"/>
+        <g transform="translate(13,225)" stroke="#cbd5e1" stroke-width="1.6" stroke-linecap="round"><rect x="0" y="0" width="22" height="14" rx="2.5"/><path d="M-3 18h28"/></g>
+        <text x="46" y="233">Linux PC</text>
+      </g>
+    </g>
+    <g font-size="11" fill="#93a4c6">
+      <text x="46" y="62" class="i18n-en">94 skills · 2 MCP</text><text x="46" y="62" class="i18n-tr">94 skill · 2 MCP</text>
+      <text x="46" y="156" class="i18n-en">91 skills · 2 MCP</text><text x="46" y="156" class="i18n-tr">91 skill · 2 MCP</text>
+      <text x="46" y="250" class="i18n-en">40 skills</text><text x="46" y="250" class="i18n-tr">40 skill</text>
+    </g>
+
+    <!-- hub -->
+    <rect x="246" y="62" width="174" height="160" rx="16" fill="rgba(45,212,191,.07)" stroke="rgba(94,234,212,.45)" stroke-width="1.4"/>
+    <text x="262" y="90" font-size="16" font-weight="700" fill="#f3f7ff"><tspan class="i18n-en">Git hub repository</tspan><tspan class="i18n-tr">Git hub deposu</tspan></text>
+    <text x="262" y="108" font-size="11.5" fill="#93a4c6"><tspan class="i18n-en">yours — plain Git</tspan><tspan class="i18n-tr">size ait — düz Git</tspan></text>
+    <g font-size="11.5" fill="#dbe6fa">
+      <rect x="262" y="120" width="68" height="22" rx="6" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.14)"/><text x="296" y="135" text-anchor="middle">skills/</text>
+      <rect x="336" y="120" width="68" height="22" rx="6" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.14)"/><text x="370" y="135" text-anchor="middle">agents/</text>
+      <rect x="262" y="148" width="68" height="22" rx="6" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.14)"/><text x="296" y="163" text-anchor="middle">mcp/</text>
+      <rect x="336" y="148" width="68" height="22" rx="6" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.14)"/><text x="370" y="163" text-anchor="middle">setups/</text>
+    </g>
+    <path d="M262 182H404" stroke="rgba(255,255,255,.12)"/>
+    <text x="262" y="200" font-size="11.5" fill="#cbd5e1">machines/&lt;name&gt;.json</text>
+    <text x="262" y="214" font-size="11" fill="#93a4c6"><tspan class="i18n-en">names · versions · hashes</tspan><tspan class="i18n-tr">adlar · sürümler · hash'ler</tspan></text>
+
+    <!-- no secrets -->
+    <g transform="translate(248,240)" stroke="#fbbf24" stroke-width="1.5" stroke-linecap="round"><rect x="0" y="6" width="14" height="10" rx="2.5"/><path d="M3.5 6V4a3.5 3.5 0 0 1 7 0v2"/></g>
+    <text x="270" y="250" font-size="12.5" font-weight="700" fill="#fcd34d"><tspan class="i18n-en">No secrets travel</tspan><tspan class="i18n-tr">Secret taşınmaz</tspan></text>
+    <text x="270" y="266" font-size="11.5" fill="#c9b27a"><tspan class="i18n-en">tokens stay on each machine</tspan><tspan class="i18n-tr">token'lar makinede kalır</tspan></text>
+  </svg>
+</div>
+<script>
+  if (location.hash === '#tr') { document.documentElement.classList.add('tr'); document.documentElement.lang = 'tr'; }
+</script>
+</body>
+</html>

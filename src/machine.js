@@ -120,8 +120,21 @@ function langOf(resolved) {
   return (resolved && resolved.config && resolved.config.lang) || 'en';
 }
 
-function makeCtx(lang) {
-  return { lang, T: (key, params) => t(lang, key, params || {}) };
+// ctx: dil + sunum yardımcıları. `home` verilirse sunumdaki yollar ona göre `~` ile kısaltılır (JSON etkilenmez).
+function makeCtx(lang, home) {
+  return { lang, home: home || null, T: (key, params) => t(lang, key, params || {}) };
+}
+
+// İnsan/markdown çıktısında ev dizininin altındaki yollar `~` ile gösterilir: satır kısalır ve kopyalanan
+// raporda kullanıcı adı okunmaz. Ev dizininin altında olmayan (veya taşıma sırasında belirsizleşen) yollar olduğu gibi kalır.
+function displayPath(p, home) {
+  const s = String(p == null ? '' : p);
+  const base = home || os.homedir();
+  if (!base) return s;
+  const rel = path.relative(base, s);
+  if (rel === '') return '~';
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return s;
+  return `~${path.sep}${rel}`;
 }
 
 /** Skill adı güvenli mi? (başka makineden gelen durum dosyasından yol oluşturmadan önce). */
@@ -660,7 +673,7 @@ function buildSections(ctx, plan, { extras = true } = {}) {
     S.install.map((s) => T('machine.compare.installLine', {
       name: s.name,
       version: versionLabel(ctx, s.version),
-      availability: s.available ? T('machine.compare.available', { source: plan.sourceDir }) : T('machine.compare.unavailable'),
+      availability: s.available ? T('machine.compare.available', { source: displayPath(plan.sourceDir, ctx.home) }) : T('machine.compare.unavailable'),
     })),
     T('machine.hint.install', { target }),
   );
@@ -672,7 +685,7 @@ function buildSections(ctx, plan, { extras = true } = {}) {
   add(
     T('machine.section.ahead', { count: S.ahead.length }),
     S.ahead.map((s) => T('machine.compare.aheadLine', { name: s.name, here: versionLabel(ctx, s.here.version), there: versionLabel(ctx, s.there.version) })),
-    T('machine.hint.ahead'),
+    T('machine.hint.ahead', { target }),
   );
   add(
     T('machine.section.conflict', { count: S.conflict.length }),
@@ -769,7 +782,7 @@ function fail(ctx, err, { json, log, errLog }) {
 function cmdMachineSave({
   resolved, name = null, apply = true, json = false, log = console.log, err = console.error, dir = null, now = new Date(),
 } = {}) {
-  const ctx = makeCtx(langOf(resolved));
+  const ctx = makeCtx(langOf(resolved), resolved && resolved.paths && resolved.paths.home);
   const { T } = ctx;
   try {
     const picked = resolveMachineName(name, resolved);
@@ -813,7 +826,7 @@ function cmdMachineSave({
 // --- komut: list ---
 
 function cmdMachineList({ resolved, dirs = null, json = false, log = console.log } = {}) {
-  const ctx = makeCtx(langOf(resolved));
+  const ctx = makeCtx(langOf(resolved), resolved && resolved.paths && resolved.paths.home);
   const { T } = ctx;
   const searchDirs = dirs ? normalizeDirs(dirs, resolved.paths.hubRoot) : defaultSourceDirs(resolved);
   const { states, warnings } = listMachineStates({ dirs: searchDirs });
@@ -879,7 +892,7 @@ async function cmdMachineCompare({
   resolved, target = null, dirs = null, sourceDir = null, checkUpstream = false, json = false, md = null,
   log = console.log, err = console.error, fetchImpl = undefined, env = process.env,
 } = {}) {
-  const ctx = makeCtx(langOf(resolved));
+  const ctx = makeCtx(langOf(resolved), resolved && resolved.paths && resolved.paths.home);
   const { T } = ctx;
   try {
     const source = resolveSourceArgs(resolved, { dirs, sourceDir });
@@ -1167,7 +1180,7 @@ async function cmdMachineSync({
   log = console.log, err = console.error, syncImpl = null, now = new Date(),
   exclude = null, allowInsecure = false, env = process.env, printExtras = true,
 } = {}) {
-  const ctx = makeCtx(langOf(resolved));
+  const ctx = makeCtx(langOf(resolved), resolved && resolved.paths && resolved.paths.home);
   const { T } = ctx;
   try {
     if (target === ALL_TARGET) {
@@ -1278,7 +1291,7 @@ async function cmdMachinePull({
   log = console.log, err = console.error, now = new Date(), gitImpl = machineRepo.defaultGitImpl,
   syncImpl = null, env = process.env,
 } = {}) {
-  const ctx = makeCtx(langOf(resolved));
+  const ctx = makeCtx(langOf(resolved), resolved && resolved.paths && resolved.paths.home);
   const { T } = ctx;
   const fail = (code, text, extra = {}) => {
     if (text) err(text);
@@ -1303,7 +1316,7 @@ async function cmdMachinePull({
     if (!json) {
       log(T('machine.pull.repoLine', {
         mode: T(`machine.pull.mode.${source.mode}`),
-        dir: view.dir,
+        dir: displayPath(view.dir, ctx.home),
         action: T(`machine.pull.action.${view.action || (source.mode === 'hub' ? 'none' : 'up-to-date')}`),
       }));
     }
@@ -1390,6 +1403,7 @@ module.exports = {
   localMachineSlug,
   planMachineCompare,
   buildSections,
+  displayPath,
   renderCompareMd,
   planMachineSync,
   executeMachineSync,

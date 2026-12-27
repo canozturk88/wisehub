@@ -180,11 +180,15 @@ test('machine.exclude: config doğrulaması (ECONFIG), hub.json\'dan gelmez; com
     const sections = machine.buildSections(ctx, merged);
     const ex = sections.find((s) => s.title.startsWith('Excluded on this machine'));
     assert.ok(ex, 'excluded bölümü');
-    assert.equal(ex.title, 'Excluded on this machine / Bu makinede hariç (3)');
+    assert.equal(ex.title, 'Excluded on this machine (3)');
     assert.deepEqual(ex.lines, ['  s  (here + there)', '  s2  (here + there)', '  z  (there)']);
     assert.ok(ex.hint.includes('machine.exclude'));
     assert.equal(machine.buildSections(ctx, merged, { extras: false }).some((s) => s.title.startsWith('Excluded')), false);
     assert.ok(machine.renderCompareMd(ctx, merged).includes('- s  (here + there)'));
+    // Türkçe: bölüm başlığı da Türkçe (çift dilli sabit metin değil)
+    const trCtx = { lang: 'tr', T: (k, p) => t('tr', k, p || {}) };
+    const exTr = machine.buildSections(trCtx, merged).find((s) => s.title.startsWith('Bu makinede hariç tutulanlar'));
+    assert.ok(exTr, 'Türkçe excluded başlığı');
     // compare --json: excluded alanı; ekler boşken de kararlı şekil.
     writeJson(path.join(resolved.paths.hubRoot, 'machines', 'windows-1.json'), other);
     const c = collector();
@@ -199,7 +203,7 @@ test('machine.exclude: config doğrulaması (ECONFIG), hub.json\'dan gelmez; com
     const h = collector();
     await machine.cmdMachineCompare({ resolved, json: false, log: h.log, err: h.err });
     const text = h.text();
-    assert.ok(text.includes('Excluded on this machine / Bu makinede hariç (1)'), text);
+    assert.ok(text.includes('Excluded on this machine (1)'), text);
     assert.ok(text.includes('  s2  (here + there)'), text);
   } finally {
     rm(home);
@@ -260,7 +264,7 @@ test('cmdMachineSync + güvenlik kapısı: evil blocked-security ile atlanır (a
     const h = collector();
     assert.equal(await machine.cmdMachineSync({ ...opts, json: false, log: h.log, err: h.err }), 0);
     const text = h.text();
-    for (const needle of ['install  good  (missing here)', 'skip   evil  (blocked by the security scan', 'Missing local env / Eksik yerel değişkenler (1)', '  EXTRAS_DB_PASSWORD  (used by: db)', 'Preview only — nothing was changed']) {
+    for (const needle of ['install  good  (missing here)', 'skip   evil  (blocked by the security scan', 'Missing local env (1)', '  EXTRAS_DB_PASSWORD  (used by: db)', 'Preview only — nothing was changed']) {
       assert.ok(text.includes(needle), `${needle} yok:\n${text}`);
     }
     assert.ok(!text.includes('Security scan:'), 'bulgu varken "tarandı, bulgu yok" satırı yok');

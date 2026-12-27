@@ -89,6 +89,24 @@ test('cmdSync: config kökünde link kurar; dry-run yazmaz; ikinci çalıştırm
   assert.equal(fs.readFileSync(path.join(home, '.claude', 'skills', 'k1', 'SKILL.md'), 'utf8'), 'K');
 });
 
+test('cmdSync (insan çıktısı): her başarılı eylem satırı yalnız bir kez yazılır; sonuç özeti tek satır', () => {
+  const home = tmpdir();
+  const company = path.join(home, 'company');
+  mkSkill(path.join(company, 'skills'), 'k1', 'K');
+  mkSkill(path.join(company, 'skills'), 'k2', 'K2');
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: company } }));
+  const r = resolveConfig({ homeDir: home });
+  const lines = [];
+  assert.equal(cmdSync({ resolved: r, log: (m) => lines.push(m) }), 0);
+  const done = lines.filter((m) => /^\s*✓ /.test(m));
+  assert.equal(done.length, 2, `2 eylem → 2 satır:\n${lines.join('\n')}`);
+  assert.equal(new Set(done).size, 2, 'aynı eylem satırı iki kez yazılmaz');
+  assert.ok(done.some((m) => m.includes('claude/k1')) && done.some((m) => m.includes('claude/k2')), lines.join('\n'));
+  assert.equal(lines.filter((m) => /^Done:/.test(m)).length, 1, lines.join('\n'));
+});
+
 test('cmdReport: kolonlar etkin harness\'lardan gelir (label başlık, id hücre)', () => {
   const home = tmpdir();
   const company = path.join(home, 'company');

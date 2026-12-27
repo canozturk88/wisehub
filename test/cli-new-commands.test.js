@@ -650,16 +650,20 @@ test('1.21 machine save → list → compare → push (yerinde: önizleme yazmaz
   const humanCmp = run(envB, 'machine', 'compare');
   assert.equal(humanCmp.status, 0, humanCmp.stderr);
   for (const needle of [
-    'Security scan — incoming skills / Güvenlik taraması — gelen skill\'ler (2)', 'evil  BLOCKED: 1 high-severity finding',
-    'Missing local env / Eksik yerel değişkenler (1)', `  ${unset}  (used by: demo-mcp)`,
+    'Security scan — incoming skills (2)', 'evil  BLOCKED: 1 high-severity finding',
+    'Missing local env (1)', `  ${unset}  (used by: demo-mcp)`,
   ]) {
     assert.ok(humanCmp.stdout.includes(needle), `${needle} yok:\n${humanCmp.stdout}`);
   }
+  assert.ok(!humanCmp.stdout.includes('Güvenlik taraması'), 'İngilizce raporda Türkçe bölüm başlığı yok');
+  // sunumda kaynak yolu ev dizinine göre `~` ile kısaltılır (kopyalanan raporda kullanıcı adı okunmaz)
+  assert.ok(humanCmp.stdout.includes('ready to install from ' + path.join('~', '.wise-skill-hub', 'repos')), humanCmp.stdout);
+  assert.ok(!humanCmp.stdout.includes('ready to install from ' + B.home), humanCmp.stdout);
   const mdFile = path.join(B.home, 'compare.md');
   const cmpMd = run(envB, 'machine', 'compare', '--md', mdFile);
   assert.equal(cmpMd.status, 0, cmpMd.stderr);
   const md = fs.readFileSync(mdFile, 'utf8');
-  assert.ok(md.includes('## Missing local env / Eksik yerel değişkenler (1)') && md.includes(`- ${unset}  (used by: demo-mcp)`), md);
+  assert.ok(md.includes('## Missing local env (1)') && md.includes(`- ${unset}  (used by: demo-mcp)`), md);
 
   // machine sync önizleme: hiçbir şey yazmaz; evil blocked-security, good eylem
   const prevSync = run(envB, 'machine', 'sync', '--json');
@@ -710,7 +714,7 @@ test('1.21 machine save → list → compare → push (yerinde: önizleme yazmaz
   assert.deepEqual(exCmp.excluded, [{ name: 'evil', here: true, there: true }]);
   assert.deepEqual(exCmp.skills.same.map((s) => s.name), ['good']);
   const exHuman = run(envB, 'machine', 'compare');
-  assert.ok(exHuman.stdout.includes('Excluded on this machine / Bu makinede hariç (1)'), exHuman.stdout);
+  assert.ok(exHuman.stdout.includes('Excluded on this machine (1)'), exHuman.stdout);
   assert.ok(exHuman.stdout.includes('  evil  (here + there)'), exHuman.stdout);
   // MCP tanımları machine sync ile taşınmaz (tasarım): fark bölümü kalır, "her şey eşleşiyor" yazılmaz.
   assert.ok(exHuman.stdout.includes('only on Windows 1: demo-mcp'), exHuman.stdout);
