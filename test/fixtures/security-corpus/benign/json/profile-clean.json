@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "frontend",
+  "description": "Frontend profile",
+  "tags": ["react"],
+  "setups": ["web"],
+  "skills": ["alpha"],
+  "agents": [],
+  "mcp": []
+}

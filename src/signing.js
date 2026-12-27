@@ -137,6 +137,8 @@ function fileDigest(file) {
   }
 }
 
+// Katalog özeti: skills, agents, mcp, setups, profiles ve (varsa) hooks. hooks/ doğrudan kod çalıştıran tek hub
+// içeriği olduğundan imzaya dahildir; hooks yoksa anahtar atlanır (eski imzalarla bayt bayt aynı özet).
 function buildCatalogSummary({ resolved = resolveConfig() } = {}) {
   const paths = (resolved && resolved.paths) || {};
   const skills = listSkillDirsSafe(paths.skillsDir)
@@ -149,6 +151,8 @@ function buildCatalogSummary({ resolved = resolveConfig() } = {}) {
     .map((entry) => ({ name: entry.name, sha256: fileDigest(entry.full) }));
   const profiles = listRegularFiles(paths.profilesDir, '.json')
     .map((entry) => ({ name: entry.name, sha256: fileDigest(entry.full) }));
+  const hooks = listRegularFiles(paths.hooksDir, '.json')
+    .map((entry) => ({ name: entry.name, sha256: fileDigest(entry.full) }));
 
   let metadata = { present: false, sha256: null };
   if (typeof paths.catalogFile === 'string' && paths.catalogFile) {
@@ -157,10 +161,12 @@ function buildCatalogSummary({ resolved = resolveConfig() } = {}) {
       metadata = { present: true, sha256: (!st.isSymbolicLink() && st.isFile()) ? fileDigest(paths.catalogFile) : null };
     }
   }
+  const items = { skills, agents, mcp, setups, profiles };
+  if (hooks.length > 0) items.hooks = hooks;
   return {
     version: 1,
     metadata,
-    items: { skills, agents, mcp, setups, profiles },
+    items,
   };
 }
 
@@ -176,6 +182,7 @@ function summaryCounts(summary) {
     mcp: Array.isArray(items.mcp) ? items.mcp.length : 0,
     setups: Array.isArray(items.setups) ? items.setups.length : 0,
     profiles: Array.isArray(items.profiles) ? items.profiles.length : 0,
+    hooks: Array.isArray(items.hooks) ? items.hooks.length : 0,
   };
 }
 
@@ -789,16 +796,21 @@ function cmdRegistrySign({ apply = false, resolved = resolveConfig(), json = fal
     return 1;
   }
   if (json) log(JSON.stringify(res, null, 2));
-  else if (!apply) {
-    log(t(lang, 'registry.sign.previewLine', {
-      summarySha: res.summary.sha256,
-      lock: res.lock.present ? `, hub.lock.json (${res.lock.sha256.slice(0, 12)}…)` : '',
-      keyId: res.keyId,
-    }));
-    log(t(lang, 'registry.sign.preview'));
-  } else {
-    log(t(lang, 'registry.sign.done', { signaturesFile: res.signaturesFile, keyId: res.keyId }));
-    if (res.backup) log(t(lang, 'registry.sign.backupLine', { backup: res.backup }));
+  else {
+    const itemsLine = t(lang, 'registry.sign.itemsLine', res.summary.items);
+    if (!apply) {
+      log(t(lang, 'registry.sign.previewLine', {
+        summarySha: res.summary.sha256,
+        lock: res.lock.present ? `, hub.lock.json (${res.lock.sha256.slice(0, 12)}…)` : '',
+        keyId: res.keyId,
+      }));
+      log(itemsLine);
+      log(t(lang, 'registry.sign.preview'));
+    } else {
+      log(t(lang, 'registry.sign.done', { signaturesFile: res.signaturesFile, keyId: res.keyId }));
+      log(itemsLine);
+      if (res.backup) log(t(lang, 'registry.sign.backupLine', { backup: res.backup }));
+    }
   }
   return 0;
 }
@@ -822,6 +834,7 @@ module.exports = {
   SIGNATURE_NAMES,
   buildCatalogSummary,
   catalogSummaryDigest,
+  summaryCounts,
   parsePublicKey,
   loadTrustedKeys,
   saveTrustedKeys,

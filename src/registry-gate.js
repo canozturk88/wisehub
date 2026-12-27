@@ -1,12 +1,14 @@
 'use strict';
-// wisehub — registry CI kapısı: catalog metadata + doctor + security + eval + deps + lock.
+// wisehub — registry CI kapısı: catalog metadata + doctor + security + hooks + eval + deps + lock.
 // Salt-okunur, çevrimdışı; CI'da 0/1 çıkış kodu üretir. Bulgu mesajları/secret değerleri yazdırılmaz.
+// Güvenlik taraması setups/, profiles/ ve hub.json (updates.*) değerlerini de kapsar (bkz. security.js).
 const { resolveConfig } = require('./config.js');
 const { loadCatalogMetadata } = require('./catalog-meta.js');
 const { collectCatalogData } = require('./site.js');
 const { collectProfiles } = require('./profiles.js');
 const { runDoctor } = require('./doctor.js');
 const { scanSecurity } = require('./security.js');
+const { collectHookDefinitions } = require('./hooks.js');
 const { evaluateSkills, parseMinScore } = require('./eval.js');
 const { checkDeps } = require('./deps.js');
 const { readHubLock, computeOutdated } = require('./versioning.js');
@@ -59,6 +61,13 @@ function runRegistryGate({ resolved = resolveConfig(), strict = false, minScore 
   if (security.summary.high > 0) failures.push('security-high');
   if (strict && security.summary.medium > 0) failures.push('security-medium');
 
+  // Hook tanımları: çalışma dizinine bağlı göreli komut yolu reddedilir (hooks install --allow-relative olmadan kurulamaz).
+  const hookRelative = collectHookDefinitions({ resolved })
+    .filter((entry) => entry && entry.valid && entry.hook && entry.hook.relativeCommand)
+    .map((entry) => entry.name);
+  const hooksOk = hookRelative.length === 0;
+  if (!hooksOk) failures.push('hooks-relative-command');
+
   const evalRes = evaluateSkills({ resolved });
   const threshold = minScore === null || minScore === undefined ? null : minScore;
   const below = threshold === null
@@ -110,6 +119,10 @@ function runRegistryGate({ resolved = resolveConfig(), strict = false, minScore 
         medium: security.summary.medium,
         low: security.summary.low,
         filesScanned: security.summary.filesScanned,
+      },
+      hooks: {
+        ok: hooksOk,
+        relative: hookRelative,
       },
       eval: {
         ok: evalOk,
@@ -166,6 +179,7 @@ function cmdRegistryGate({
       ['catalog', c.catalog.ok, ` (${c.catalog.status}${c.catalog.error ? `: ${c.catalog.error}` : ''}${c.catalog.orphans.length ? `, orphans ${c.catalog.orphans.length}` : ''})`],
       ['doctor', c.doctor.ok, ` (${c.doctor.grade} ${c.doctor.score}, errors ${c.doctor.errors}, warnings ${c.doctor.warnings})`],
       ['security', c.security.ok, ` (high ${c.security.high}, medium ${c.security.medium}, low ${c.security.low})`],
+      ['hooks', c.hooks.ok, c.hooks.ok ? ' (ok)' : ` (relative: ${c.hooks.relative.join(', ')})`],
       ['eval', c.eval.ok, ` (avg ${c.eval.average}${c.eval.minScore === null ? '' : `, min ${c.eval.minScore}`}${c.eval.below.length ? `, below ${c.eval.below.length}` : ''})`],
       ['deps', c.deps.ok, ` (errors ${c.deps.errors}, warnings ${c.deps.warnings})`],
       ['lock', c.lock.ok, ` (${c.lock.present ? (c.lock.valid ? (c.lock.outdated ? 'outdated' : 'valid') : 'invalid') : 'missing'})`],

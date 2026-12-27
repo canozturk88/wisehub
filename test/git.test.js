@@ -11,14 +11,14 @@ function resolvedFor(home, company) {
   return resolveConfig({ homeDir: home });
 }
 
-test('gitClone/gitPull: doğru argümanlar + hata yayını', () => {
+test('gitClone/gitPull: doğru argümanlar (-- ile), hata yayını', () => {
   const calls = [];
   const okImpl = (args) => { calls.push(args); return { status: 0, stdout: 'ok', stderr: '' }; };
   const r = gitClone('https://x/y.git', '/tmp/d', { gitImpl: okImpl });
   assert.equal(r.ok, true);
-  assert.deepEqual(calls[0], ['clone', 'https://x/y.git', '/tmp/d']);
+  assert.deepEqual(calls[0], ['clone', '--', 'https://x/y.git', '/tmp/d'], "konum argümanları '--' ile ayrılır");
   gitClone('https://x/y.git', '/tmp/d2', { branch: 'dev', gitImpl: okImpl });
-  assert.deepEqual(calls[1].slice(0, 3), ['clone', '--branch', 'dev']);
+  assert.deepEqual(calls[1], ['clone', '--branch', 'dev', '--', 'https://x/y.git', '/tmp/d2']);
   calls.length = 0;
   gitPull('/tmp/d', { gitImpl: okImpl });
   assert.deepEqual(calls[0], ['-C', '/tmp/d', 'pull', '--ff-only']);
@@ -26,6 +26,23 @@ test('gitClone/gitPull: doğru argümanlar + hata yayını', () => {
   assert.equal(bad.ok, false);
   assert.equal(bad.status, 128);
   assert.match(bad.stderr, /repo yok/);
+});
+
+test('gitClone: seçenek gibi görünen URL, ext:: transport ve kötü dal reddedilir; git hiç çalıştırılmaz', () => {
+  let ran = 0;
+  const impl = (args) => { ran++; return { status: 0, stdout: '', stderr: '' }; };
+  for (const url of ['--upload-pack=evil', '-u', 'ext::sh -c touch /tmp/pwned', 'EXT::sh -c x', '  -x']) {
+    const r = gitClone(url, '/tmp/d', { gitImpl: impl, lang: 'en' });
+    assert.equal(r.ok, false, url);
+    assert.equal(r.status, null);
+    assert.ok(typeof r.stderr === 'string' && r.stderr.length > 0, 'net hata mesajı');
+    assert.equal(r.stdout, '');
+  }
+  assert.equal(gitClone('', '/tmp/d', { gitImpl: impl }).ok, false);
+  assert.equal(gitClone('https://ok/repo.git', '/tmp/d', { branch: '--evil', gitImpl: impl }).error, 'unsafe-branch');
+  assert.equal(gitClone('https://ok/repo.git', '/tmp/d', { gitImpl: impl }).error, undefined);
+  assert.equal(ran, 1, 'yalnız güvenli çağrı git\'e gider');
+  assert.match(gitClone('-x', '/tmp/d', { gitImpl: impl, lang: 'tr' }).stderr, /reddedildi/);
 });
 
 test('cmdHubPull: hata → 1 ve sync çağrılmaz; başarı → sync; noSync → sync yok', () => {

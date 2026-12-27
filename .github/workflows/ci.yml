@@ -41,3 +41,27 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+
+  package:
+    name: package contents
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm pack --dry-run --json > pack.json
+      - name: Required files ship; tests and working notes stay out
+        run: |
+          node -e "
+          const files = require('./pack.json')[0].files.map((f) => f.path);
+          const need = ['wisehub.js', 'src/safe-write.js', 'src/spawn.js', 'src/marketplace.js', 'skill/wisehub/SKILL.md', 'docs/templates/hub-pr-ci.yml'];
+          const missing = need.filter((n) => !files.includes(n));
+          const leaked = files.filter((f) => f.startsWith('test/') || f.startsWith('docs/reviews/'));
+          if (missing.length || leaked.length) {
+            console.error('missing:', missing, 'leaked:', leaked);
+            process.exit(1);
+          }
+          console.log('package ok:', files.length, 'files');
+          "

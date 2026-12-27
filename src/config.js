@@ -21,6 +21,11 @@ const os = require('os');
  * @property {string|null} [skillsDir]
  * @property {string|null} [agentsDir]
  * @property {Object|null} [mcp]
+ * @property {boolean} [canonical]  Kanonik mod: harness hub klasörünü doğrudan okur, link kurulmaz.
+ */
+
+/**
+ * @typedef {{ skills?: string[], exclude?: string[] }} SkillSetDef
  */
 
 /**
@@ -34,6 +39,8 @@ const os = require('os');
  * @property {string[]} defaultSetups
  * @property {'tr'|'en'} lang
  * @property {boolean} stats
+ * @property {Record<string, SkillSetDef>} sets
+ * @property {string|null} activeSet
  */
 
 /**
@@ -85,6 +92,28 @@ function configError(message) {
 
 function cloneLegacyUpdates() {
   return Object.fromEntries(Object.entries(LEGACY_UPDATES).map(([k, v]) => [k, { ...v }]));
+}
+
+// Varsayılan dil (hiçbir katman lang belirtmediyse): sistem yerel ayarı Türkçe ise 'tr', değilse 'en'.
+// Sıra: LC_ALL → LC_MESSAGES → LANG → Intl yerel ayarı. Açık config (user > hub.json) her zaman kazanır.
+function detectLocaleLang({ env = process.env } = {}) {
+  const e = env && typeof env === 'object' ? env : {};
+  let tag = '';
+  for (const key of ['LC_ALL', 'LC_MESSAGES', 'LANG']) {
+    const value = e[key];
+    if (typeof value === 'string' && value.trim()) {
+      tag = value.trim();
+      break;
+    }
+  }
+  if (!tag) {
+    try {
+      tag = Intl.DateTimeFormat().resolvedOptions().locale || '';
+    } catch {
+      tag = '';
+    }
+  }
+  return /^tr(?:[-_.@]|$)/i.test(tag) ? 'tr' : 'en';
 }
 
 // Baştaki ~ / ~/ / ~\ → homeDir; diğerleri aynen (boşluk/Unicode korunur).
@@ -152,6 +181,54 @@ function uniqueStrings(values) {
   return out;
 }
 
+function isGlobStringList(v) {
+  return Array.isArray(v) && v.every((s) => typeof s === 'string' && s.trim() !== '');
+}
+
+// Skill setleri (F02): sets = { "<name>": { "skills": ["bmad-*"], "exclude": ["*-test"] } }.
+// Yalnız bilinen alanların türü doğrulanır; kötü tür → ECONFIG. skillSets yalnız dizelerden oluşan listelerdir.
+function normalizeSkillSets(raw, where) {
+  if (raw === undefined || raw === null) return {};
+  if (!isPlainObject(raw)) {
+    throw configError(`Geçersiz config alanı "sets" (${where}): nesne bekleniyor`);
+  }
+  const out = {};
+  for (const [name, def] of Object.entries(raw)) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) {
+      throw configError(`Geçersiz skill seti adı "${name}" (${where})`);
+    }
+    if (!isPlainObject(def)) {
+      throw configError(`Geçersiz skill seti "${name}" (${where}): nesne bekleniyor`);
+    }
+    const set = {};
+    if (def.skills !== undefined && def.skills !== null) {
+      if (!isGlobStringList(def.skills)) {
+        throw configError(`Geçersiz skill seti "${name}.skills" (${where}): dizge dizisi bekleniyor`);
+      }
+      set.skills = [...def.skills];
+    }
+    if (def.exclude !== undefined && def.exclude !== null) {
+      if (!isGlobStringList(def.exclude)) {
+        throw configError(`Geçersiz skill seti "${name}.exclude" (${where}): dizge dizisi bekleniyor`);
+      }
+      set.exclude = [...def.exclude];
+    }
+    out[name] = set;
+  }
+  return out;
+}
+
+// harnesses.<id>.canonical: true|false (kanonik mod — harness hub klasörünü doğrudan okur). Kötü tür → ECONFIG.
+function validateHarnessOverrides(harnesses, where) {
+  if (!isPlainObject(harnesses)) return;
+  for (const [id, override] of Object.entries(harnesses)) {
+    if (!isPlainObject(override) || override.canonical === undefined) continue;
+    if (typeof override.canonical !== 'boolean') {
+      throw configError(`Geçersiz config alanı "harnesses.${id}.canonical" (${where}): true veya false olmalı`);
+    }
+  }
+}
+
 function mergeSetupSources(hubSources, userSources) {
   const out = [];
   const seenNames = new Set();
@@ -170,7 +247,7 @@ function mergeSetupSources(hubSources, userSources) {
   return out;
 }
 
-function mergeConfig({ legacy, hubConfig, userConfig, homeDir = os.homedir() }) {
+function mergeConfig({ legacy, hubConfig, userConfig, homeDir = os.homedir(), env = process.env }) {
   if (legacy === true) {
     return {
       version: 1,
@@ -180,8 +257,11 @@ function mergeConfig({ legacy, hubConfig, userConfig, homeDir = os.homedir() }) 
       updates: cloneLegacyUpdates(),
       setupSources: [],
       defaultSetups: [],
-      lang: 'tr',
+      // Config yokken sabit Türkçe yerine sistem yerel ayarı (Türkçe sistemlerde davranış değişmez).
+      lang: detectLocaleLang({ env }),
       stats: false,
+      sets: {},
+      activeSet: null,
     };
   }
   const user = isPlainObject(userConfig) ? userConfig : {};
@@ -196,6 +276,16 @@ function mergeConfig({ legacy, hubConfig, userConfig, homeDir = os.homedir() }) 
   const userProtected = Array.isArray(user.protected) ? user.protected : [];
   const hubUpdates = isPlainObject(hub?.updates) ? hub.updates : {};
   const userUpdates = isPlainObject(user.updates) ? user.updates : {};
+  // Skill setleri: hub.json tanımlar, kullanıcı config'i ekler/aynı adda ezer. activeSet yalnız kullanıcı config'inden.
+  const sets = { ...normalizeSkillSets(hub?.sets, 'hub.json'), ...normalizeSkillSets(user.sets, 'config.json') };
+  let activeSet = null;
+  if (user.activeSet !== undefined && user.activeSet !== null) {
+    if (typeof user.activeSet !== 'string' || user.activeSet.trim() === '') {
+      throw configError(`Geçersiz config alanı "activeSet" (config.json): dizge veya null olmalı`);
+    }
+    activeSet = user.activeSet.trim();
+  }
+  validateHarnessOverrides(user.harnesses, 'config.json');
   return {
     version: 1,
     hub: {
@@ -211,6 +301,8 @@ function mergeConfig({ legacy, hubConfig, userConfig, homeDir = os.homedir() }) 
     lang,
     // Opt-in local usage/install counters are only enabled by the local user config (never by hub.json).
     stats: user.stats === true,
+    sets,
+    activeSet,
   };
 }
 
@@ -282,6 +374,8 @@ module.exports = {
   expandHome,
   loadJsonFile,
   configPaths,
+  detectLocaleLang,
+  normalizeSkillSets,
   mergeConfig,
   resolveConfig,
   resolveConfigFromUser,

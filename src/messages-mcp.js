@@ -1,0 +1,61 @@
+'use strict';
+// Mesaj parçası: MCP (doctor --live, unpinned-package, harness biçim kontrolleri, mcp remove).
+// Ana tablo src/messages.js; buradaki anahtarlar otomatik birleşir (ana tablo kazanır).
+module.exports = {
+  en: {
+    // --- mcp doctor issues ---
+    'mcp.issue.mcp.unpinned-package': 'Package "{package}" is not pinned to an exact version; prefer name@1.2.3 (supply-chain hardening).',
+    'mcp.issue.mcp.invalid-args': 'Invalid "{field}": must be an array of strings.',
+    'mcp.issue.mcp.invalid-env': 'Invalid "{field}": must be an object with string values.',
+    'mcp.issue.mcp.invalid-headers': 'Invalid "{field}": must be an object with string values.',
+    'mcp.issue.mcp.unsupported-transport': 'Transport "{type}" is not supported by wisehub probes (use "http"/Streamable HTTP or "stdio"); live checks are skipped.',
+    'mcp.issue.mcp.live-ok': 'Live probe OK: {tools} tool(s) in {durationMs} ms.',
+    // --- mcp remove ---
+    'mcp.remove.error.invalid': 'Invalid MCP definition "{name}": {detail}',
+    'mcp.remove.error.unknownHarness': 'Unknown harness: {id}',
+    'mcp.remove.nothing': 'Nothing to remove for "{name}": no harness config contains it.',
+    'mcp.remove.line.remove': '✓ remove     {name} from {harness}  ({file})',
+    'mcp.remove.line.removed': '✓ removed    {name} from {harness}  ({file}, backup: {backup})',
+    'mcp.remove.line.skip-modified': '• skip       {name} in {harness}: entry differs from the hub definition ({keys})',
+    'mcp.remove.line.skip-env-missing': '• skip       {name} in {harness}: missing env {vars} (cannot compare with the installed entry)',
+    'mcp.remove.line.skip-link': '• skip       {name} in {harness}: config is a symlink or not a regular file ({file})',
+    'mcp.remove.line.skip-unsafe': '• skip       {name} in {harness}: cannot rewrite safely ({error})',
+    'mcp.remove.line.absent': '- absent     {name} in {harness}',
+    'mcp.remove.line.unsupported': '- unsupported {harness}: harness has no MCP config',
+    'mcp.remove.line.invalid-config': '✗ invalid    {harness}: {file}: {error} (not touched)',
+    'mcp.remove.line.hub-definition': '✓ remove     hub definition {file}',
+    'mcp.remove.line.hub-definition-removed': '✓ removed    hub definition {file} (backup: {backup})',
+    'mcp.remove.line.failed': '✗ failed     {harness}: {file}: {error}',
+    'mcp.remove.preview': 'Preview only - nothing was changed. Apply with: wisehub mcp remove {name} --apply',
+    'mcp.remove.applied': 'Applied MCP removal: {removed} removed, {failed} failed, {skipped} skipped. Backups: {backupDir}',
+    'mcp.remove.hubKept': 'Hub definition kept (catalog edit): {file}',
+  },
+  tr: {
+    // --- mcp doctor issues ---
+    'mcp.issue.mcp.unpinned-package': '"{package}" paketi tam sürüme sabitlenmemiş; ad@1.2.3 tercih edin (tedarik zinciri sertleştirmesi).',
+    'mcp.issue.mcp.invalid-args': 'Geçersiz "{field}": string dizisi olmalı.',
+    'mcp.issue.mcp.invalid-env': 'Geçersiz "{field}": string değerli nesne olmalı.',
+    'mcp.issue.mcp.invalid-headers': 'Geçersiz "{field}": string değerli nesne olmalı.',
+    'mcp.issue.mcp.unsupported-transport': '"{type}" taşıma biçimi wisehub probu tarafından desteklenmiyor ("http"/Streamable HTTP ya da "stdio" kullanın); canlı kontroller atlanır.',
+    'mcp.issue.mcp.live-ok': 'Canlı prob başarılı: {tools} araç, {durationMs} ms.',
+    // --- mcp remove ---
+    'mcp.remove.error.invalid': 'Geçersiz MCP tanımı "{name}": {detail}',
+    'mcp.remove.error.unknownHarness': 'Bilinmeyen harness: {id}',
+    'mcp.remove.nothing': '"{name}" için kaldırılacak bir şey yok: hiçbir harness config\'i içermiyor.',
+    'mcp.remove.line.remove': '✓ kaldır     {name} — {harness}  ({file})',
+    'mcp.remove.line.removed': '✓ kaldırıldı {name} — {harness}  ({file}, yedek: {backup})',
+    'mcp.remove.line.skip-modified': '• atla       {name} — {harness}: girdi hub tanımından farklı ({keys})',
+    'mcp.remove.line.skip-env-missing': '• atla       {name} — {harness}: eksik env {vars} (kurulu girdiyle karşılaştırılamaz)',
+    'mcp.remove.line.skip-link': '• atla       {name} — {harness}: config bir symlink ya da normal dosya değil ({file})',
+    'mcp.remove.line.skip-unsafe': '• atla       {name} — {harness}: güvenli yeniden yazılamaz ({error})',
+    'mcp.remove.line.absent': '- yok        {name} — {harness}',
+    'mcp.remove.line.unsupported': '- desteklenmiyor {harness}: harness\'in MCP config\'i yok',
+    'mcp.remove.line.invalid-config': '✗ geçersiz   {harness}: {file}: {error} (dokunulmadı)',
+    'mcp.remove.line.hub-definition': '✓ kaldır     hub tanımı {file}',
+    'mcp.remove.line.hub-definition-removed': '✓ kaldırıldı hub tanımı {file} (yedek: {backup})',
+    'mcp.remove.line.failed': '✗ başarısız  {harness}: {file}: {error}',
+    'mcp.remove.preview': 'Yalnız önizleme - hiçbir şey değişmedi. Uygulamak için: wisehub mcp remove {name} --apply',
+    'mcp.remove.applied': 'MCP kaldırma uygulandı: {removed} kaldırıldı, {failed} başarısız, {skipped} atlandı. Yedekler: {backupDir}',
+    'mcp.remove.hubKept': 'Hub tanımı korundu (katalog düzenlemesi): {file}',
+  },
+};

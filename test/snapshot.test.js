@@ -342,3 +342,77 @@ test('snapshot restore: --apply yazma hatası failed action olarak raporlanır (
   assert.equal(res.backupDir, null);
   assert.equal(fs.readFileSync(path.join(hub, 'agents', 'a.md'), 'utf8'), 'v2\n');
 });
+
+// --- 1.20 (H19): dosya modu korunumu, snapshot prune, tek geçiş manifest listesi ---
+
+test('snapshot mode: manifest dosya başına mode taşır; geri yüklemede chmod (Windows dışı); mode\'suz v1 manifest okunur', { skip: false }, () => {
+  const { resolved, hub, home } = mkHub({ 'skills/alpha/scripts/run.sh': '#!/bin/sh\necho run\n' });
+  const script = path.join(hub, 'skills', 'alpha', 'scripts', 'run.sh');
+  if (process.platform !== 'win32') fs.chmodSync(script, 0o755);
+  const files = require('../src/snapshot.js').collectHubFiles(hub);
+  const entry = files.find((f) => f.path === 'skills/alpha/scripts/run.sh');
+  assert.equal(Number.isInteger(entry.mode), true);
+  const snap = createSnapshot({ resolved, now: NOW });
+  const mEntry = snap.files.find((f) => f.path === 'skills/alpha/scripts/run.sh');
+  assert.equal(typeof mEntry.mode, 'number');
+  if (process.platform === 'win32') {
+    assert.ok(mEntry.mode <= 0o777);
+    return;
+  }
+  assert.equal(mEntry.mode, 0o755);
+  assert.equal(fs.statSync(path.join(resolved.paths.snapshotsDir, snap.id, 'content', 'skills', 'alpha', 'scripts', 'run.sh')).mode & 0o777, 0o755, 'snapshot kopyası modu taşır');
+  fs.chmodSync(script, 0o644);
+  const bk = path.join(home, 'bk-mode');
+  const res = restoreSnapshot({ resolved, id: snap.id, apply: true, backupDir: bk });
+  assert.equal(res.summary.failed, 0);
+  assert.equal(fs.statSync(script).mode & 0o777, 0o644, 'içerik aynı → unchanged, chmod yok');
+  fs.rmSync(script);
+  restoreSnapshot({ resolved, id: snap.id, apply: true, backupDir: bk });
+  assert.equal(fs.statSync(script).mode & 0o777, 0o755, 'geri yüklenen dosya modu 0755');
+  // Eski v1 manifest (mode alanı yok) hâlâ geçerli; geçersiz mode reddedilir.
+  const legacyDir = path.join(resolved.paths.snapshotsDir, '20251201-000000');
+  fs.mkdirSync(path.join(legacyDir, 'content', 'skills', 'x'), { recursive: true });
+  fs.writeFileSync(path.join(legacyDir, 'content', 'skills', 'x', 'SKILL.md'), 'x\n');
+  const legacyManifest = { version: 1, id: '20251201-000000', createdAt: NOW.toISOString(), label: null, summary: { files: 1, bytes: 2, skills: 1 }, files: [{ path: 'skills/x/SKILL.md', size: 2, sha256: sha(Buffer.from('x\n')) }] };
+  fs.writeFileSync(path.join(legacyDir, 'manifest.json'), JSON.stringify(legacyManifest));
+  assert.equal(require('../wisehub.js').loadManifest(resolved, '20251201-000000').files[0].mode, undefined);
+  assert.equal(restoreSnapshot({ resolved, id: '20251201-000000', apply: true, backupDir: bk }).summary.failed, 0);
+  fs.writeFileSync(path.join(legacyDir, 'manifest.json'), JSON.stringify({ ...legacyManifest, files: [{ ...legacyManifest.files[0], mode: 0o1777 }] }));
+  assert.throws(() => require('../wisehub.js').loadManifest(resolved, '20251201-000000'), (e) => e.code === 'SNAPSHOT_INVALID');
+});
+
+test('snapshot prune: önizleme silmez, --apply en yeni n\'i korur; geçersiz --keep → 1; listSnapshotManifests tek geçiş', () => {
+  const { resolved, home } = mkHub({ 'agents/a.md': 'v1\n' });
+  const ids = ['2026-12-20T10:00:00.000Z', '2026-12-21T10:00:00.000Z', '2026-12-22T10:00:00.000Z', '2026-12-23T10:00:00.000Z']
+    .map((iso) => createSnapshot({ resolved, now: new Date(iso) }).id);
+  const manifests = require('../src/snapshot.js').listSnapshotManifests({ resolved });
+  assert.deepEqual(manifests.map((m) => m.id), [...ids].reverse());
+  assert.ok(Array.isArray(manifests[0].files), 'tam manifest döner');
+  const { pruneSnapshots, cmdSnapshotPrune } = require('../src/snapshot.js');
+  const preview = pruneSnapshots({ resolved, keep: 2 });
+  assert.equal(preview.applied, false);
+  assert.deepEqual(preview.wouldRemove, [ids[1], ids[0]], 'silinecekler yeni→eski');
+  assert.deepEqual(preview.kept, [ids[3], ids[2]]);
+  assert.deepEqual(listSnapshots({ resolved }).map((s) => s.id), [...ids].reverse(), 'önizleme silmez');
+  const human = [];
+  assert.equal(cmdSnapshotPrune({ keep: '2', resolved, log: (...a) => human.push(a.join(' ')) }), 0);
+  assert.ok(human.join('\n').includes('Preview only — nothing was deleted'));
+  assert.ok(human.join('\n').includes(ids[0]));
+  const j = [];
+  assert.equal(cmdSnapshotPrune({ keep: 2, apply: true, resolved, json: true, log: (...a) => j.push(a.join(' ')) }), 0);
+  const applied = JSON.parse(j.join('\n'));
+  assert.deepEqual(applied.removed, [ids[1], ids[0]]);
+  assert.deepEqual(listSnapshots({ resolved }).map((s) => s.id), [ids[3], ids[2]]);
+  assert.ok(!fs.existsSync(path.join(resolved.paths.snapshotsDir, ids[0])));
+  const nothing = [];
+  assert.equal(cmdSnapshotPrune({ keep: 5, resolved, log: (...a) => nothing.push(a.join(' ')) }), 0);
+  assert.ok(nothing.join('\n').includes('Nothing to prune'));
+  const errs = [];
+  assert.equal(cmdSnapshotPrune({ keep: 'abc', resolved, errorLog: (...a) => errs.push(a.join(' ')) }), 1);
+  assert.ok(errs.join('\n').includes('Invalid --keep value: abc'));
+  assert.equal(cmdSnapshotPrune({ resolved, errorLog: () => {} }), 1, 'keep yok → 1');
+  assert.deepEqual(pruneSnapshots({ resolved, keep: 1.5 }), { ok: false, error: 'invalid-keep', keep: 1.5 });
+  assert.equal(pruneSnapshots({ resolved, keep: 0, apply: true }).kept.length, 0);
+  assert.deepEqual(listSnapshots({ resolved }), []);
+  assert.ok(home);
+});

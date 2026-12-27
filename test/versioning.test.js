@@ -321,7 +321,8 @@ test('outdated --upstream: katalog koleksiyon güncellemesi exit 1 + JSON collec
   const parsed = JSON.parse(logs.join('\n'));
   assert.equal(parsed.upstream.collections.length, 1);
   assert.equal(parsed.upstream.collections[0].status, 'outdated');
-  assert.equal(parsed.upstream.collections[0].localVersion, '7.2.1');
+  // 1.20 (collection slice): skill sürümü bmod.toml'dan önce SKILL.md frontmatter'ından okunur → 1.0.0.
+  assert.equal(parsed.upstream.collections[0].localVersion, '1.0.0');
   assert.equal(parsed.upstream.collections[0].latestTag, 'v7.3.0');
   assert.equal(parsed.upstream.summary.collectionsChecked, 1);
   assert.equal(parsed.upstream.summary.collectionsOutdated, 1);

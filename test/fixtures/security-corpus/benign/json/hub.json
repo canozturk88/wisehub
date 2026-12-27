@@ -1,0 +1,5 @@
+{
+  "updates": {
+    "my-tool": { "kind": "npm", "pkg": "some-tool", "versionFile": "~/.some-tool/version.toml", "cmd": "npx some-tool@latest install" }
+  }
+}

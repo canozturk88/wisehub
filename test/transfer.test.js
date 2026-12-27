@@ -74,3 +74,117 @@ test('import-hub: protectedNames parametresi verilen seti kullanır', () => {
   assert.ok(!fs.existsSync(path.join(hub2, 'gizli')), 'protectedNames içindeki kopyalanmadı');
   assert.ok(fs.existsSync(path.join(hub2, 'normal', 'SKILL.md')), 'diğer kalem kopyalandı');
 });
+
+// --- 1.20 (H20): symlink reddi, bütünlük manifesti, --json, --no-verify ---
+
+const { cmdExportHub: exportHub, cmdImportHub: importHub } = require('../wisehub.js');
+const { buildManifest, MANIFEST_NAME } = require('../src/transfer.js');
+const crypto = require('crypto');
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+function mkLink(target, link) { fs.mkdirSync(path.dirname(link), { recursive: true }); fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir'); }
+
+test('export-hub --json: arşive .wisehub-manifest.json yazılır (sha256+size), geçici dosyalar temizlenir', () => {
+  const root = tmpdir(); const hub = path.join(root, 'hub'); mkSkill(hub, 'A', 'a'); mkSkill(hub, 'B', 'b');
+  fs.writeFileSync(path.join(root, 'lock.json'), JSON.stringify({ skills: { A: {} } }));
+  let manifestAtTar = null;
+  const tarImpl = (args) => {
+    if (args.includes('--force-local')) return { status: 1, stdout: '', stderr: 'no force-local' };
+    manifestAtTar = JSON.parse(fs.readFileSync(path.join(hub, MANIFEST_NAME), 'utf8'));
+    fs.writeFileSync(args[1], 'fake');
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  const out = [];
+  const code = exportHub({ hubDir: hub, lockFile: path.join(root, 'lock.json'), out: path.join(root, 'e.tar.gz'), tarImpl, json: true, lang: 'en', log: (...a) => out.push(a.join(' ')) });
+  assert.equal(code, 0);
+  const parsed = JSON.parse(out.join('\n'));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.skills, 2);
+  assert.equal(parsed.lockIncluded, true);
+  assert.equal(parsed.manifest.version, 1);
+  assert.deepEqual(manifestAtTar.files.map((f) => f.path), ['.skill-lock-export.json', 'A/SKILL.md', 'B/SKILL.md']);
+  assert.equal(manifestAtTar.files[1].sha256, sha('a'));
+  assert.equal(manifestAtTar.files[1].size, 1);
+  assert.ok(!fs.existsSync(path.join(hub, MANIFEST_NAME)) && !fs.existsSync(path.join(hub, '.skill-lock-export.json')), 'geçici dosyalar silindi');
+  assert.deepEqual(buildManifest(hub).files.map((f) => f.path), ['A/SKILL.md', 'B/SKILL.md']);
+});
+
+function extractTree(tree, { manifest = null, lock = null } = {}) {
+  return (args) => {
+    if (args.includes('--force-local')) return { status: 1, stdout: '', stderr: 'no force-local' };
+    const target = args[args.indexOf('-C') + 1];
+    for (const [rel, content] of Object.entries(tree)) {
+      if (content && typeof content === 'object' && typeof content.link === 'string') { mkLink(content.link, path.join(target, 'hub', rel)); continue; }
+      fs.mkdirSync(path.dirname(path.join(target, 'hub', rel)), { recursive: true });
+      fs.writeFileSync(path.join(target, 'hub', rel), content);
+    }
+    if (manifest) fs.writeFileSync(path.join(target, 'hub', MANIFEST_NAME), JSON.stringify(manifest));
+    if (lock) fs.writeFileSync(path.join(target, 'hub', '.skill-lock-export.json'), JSON.stringify(lock));
+    return { status: 0, stdout: '', stderr: '' };
+  };
+}
+
+test('import-hub: arşivdeki symlink → skipped-symlink (skill içe aktarılmaz), üst girdi symlink ise archive reddedilir, .git atlanır', () => {
+  const root = tmpdir(); const file = path.join(root, 'x.tar.gz'); fs.writeFileSync(file, 'x');
+  const hub2 = path.join(root, 'hub2');
+  const tree = { 'ok/SKILL.md': 'ok', 'bad/SKILL.md': 'bad', 'bad/link': { link: path.join(root, 'elsewhere') }, '.git/HEAD': 'ref' };
+  fs.mkdirSync(path.join(root, 'elsewhere'), { recursive: true });
+  const out = [];
+  const code = importHub(file, { apply: true, hubDir: hub2, lockFile: path.join(root, 'lock.json'), backupDir: path.join(root, 'bk'), tarImpl: extractTree(tree), syncImpl: () => 0, lang: 'en', log: (...a) => out.push(a.join(' ')) });
+  assert.equal(code, 0);
+  assert.ok(fs.existsSync(path.join(hub2, 'ok', 'SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(hub2, 'bad')), 'symlink içeren skill içe aktarılmadı');
+  assert.ok(!fs.existsSync(path.join(hub2, '.git')), '.git skill değil');
+  const text = out.join('\n');
+  assert.ok(text.includes('skipped-symlink: 1'), text);
+  assert.ok(text.includes('symlink/non-regular entries in the archive were not imported (skipped-symlink): bad'));
+  assert.ok(text.includes('no integrity manifest'), 'manifest yok → uyarı');
+  const j = [];
+  const topTar = (args) => {
+    if (args.includes('--force-local')) return { status: 1, stdout: '', stderr: '' };
+    const target = args[args.indexOf('-C') + 1];
+    mkLink(path.join(root, 'elsewhere'), path.join(target, 'hub'));
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  assert.equal(importHub(file, { apply: true, hubDir: path.join(root, 'hub3'), lockFile: path.join(root, 'l.json'), tarImpl: topTar, syncImpl: () => 0, lang: 'en', log: () => {}, errorLog: (...a) => j.push(a.join(' ')) }), 1);
+  assert.ok(j.join('\n').includes('Top-level archive entry is a symlink'));
+  assert.ok(!fs.existsSync(path.join(root, 'hub3')));
+});
+
+test('import-hub bütünlük: manifest eşleşirse verified; uyuşmazlıkta reddedilir (--no-verify ile devam); --json çıktı', () => {
+  const root = tmpdir(); const file = path.join(root, 'x.tar.gz'); fs.writeFileSync(file, 'x');
+  const tree = { 'A/SKILL.md': 'aaa', 'B/SKILL.md': 'bbb' };
+  const good = { version: 1, generatedAt: '2026-12-26T00:00:00.000Z', files: [
+    { path: 'A/SKILL.md', sha256: sha('aaa'), size: 3 }, { path: 'B/SKILL.md', sha256: sha('bbb'), size: 3 },
+  ] };
+  const hub2 = path.join(root, 'hub2');
+  const okJ = [];
+  assert.equal(importHub(file, { apply: false, hubDir: hub2, lockFile: path.join(root, 'l.json'), tarImpl: extractTree(tree, { manifest: good }), syncImpl: () => 0, json: true, lang: 'en', log: (...a) => okJ.push(a.join(' ')) }), 0);
+  const okParsed = JSON.parse(okJ.join('\n'));
+  assert.equal(okParsed.applied, false);
+  assert.equal(okParsed.integrity.status, 'verified');
+  assert.equal(okParsed.integrity.files, 2);
+  assert.deepEqual(okParsed.missing, ['A', 'B']);
+  const tampered = { ...good, files: [{ path: 'A/SKILL.md', sha256: sha('xxx'), size: 3 }, good.files[1]] };
+  const badOut = [];
+  const code = importHub(file, { apply: true, hubDir: hub2, lockFile: path.join(root, 'l.json'), backupDir: path.join(root, 'bk'), tarImpl: extractTree(tree, { manifest: tampered }), syncImpl: () => 0, lang: 'en', log: (...a) => badOut.push(a.join(' ')) });
+  assert.equal(code, 1, 'uyuşmazlık → reddedilir');
+  assert.ok(badOut.join('\n').includes('Integrity verification failed: 1 problem(s)'));
+  assert.ok(badOut.join('\n').includes('A/SKILL.md: hash'));
+  assert.ok(!fs.existsSync(hub2), 'ret durumunda hiçbir şey yazılmaz');
+  const noVerify = [];
+  assert.equal(importHub(file, { apply: true, hubDir: hub2, lockFile: path.join(root, 'l.json'), backupDir: path.join(root, 'bk'), tarImpl: extractTree(tree, { manifest: tampered }), syncImpl: () => 0, noVerify: true, json: true, lang: 'en', log: (...a) => noVerify.push(a.join(' ')) }), 0);
+  const nv = JSON.parse(noVerify.join('\n'));
+  assert.equal(nv.integrity.status, 'mismatch');
+  assert.deepEqual(nv.imported, ['A', 'B']);
+  assert.ok(fs.existsSync(path.join(hub2, 'A', 'SKILL.md')));
+  const missingEntry = { ...good, files: [...good.files, { path: 'C/SKILL.md', sha256: sha('c'), size: 1 }] };
+  const mOut = [];
+  assert.equal(importHub(file, { apply: true, hubDir: path.join(root, 'hub9'), lockFile: path.join(root, 'l.json'), tarImpl: extractTree(tree, { manifest: missingEntry }), syncImpl: () => 0, lang: 'en', log: (...a) => mOut.push(a.join(' ')) }), 1);
+  assert.ok(mOut.join('\n').includes('C/SKILL.md: missing'));
+  const badJson = [];
+  assert.equal(importHub(file, { apply: true, hubDir: path.join(root, 'hub9'), lockFile: path.join(root, 'l.json'), tarImpl: (args) => { const r = extractTree(tree)(args); if (r.status === 0) fs.writeFileSync(path.join(args[args.indexOf('-C') + 1], 'hub', MANIFEST_NAME), '{ bozuk'); return r; }, syncImpl: () => 0, json: true, lang: 'en', log: (...a) => badJson.push(a.join(' ')) }), 1);
+  assert.equal(JSON.parse(badJson.join('\n')).integrity.problems[0].reason, 'invalid-json');
+  const usage = [];
+  assert.equal(importHub(undefined, { lang: 'en', errorLog: (...a) => usage.push(a.join(' ')) }), 1);
+  assert.ok(usage.join('\n').includes('Usage: wisehub import-hub <file> [--apply]'));
+});

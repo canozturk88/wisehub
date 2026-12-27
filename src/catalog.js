@@ -33,6 +33,15 @@ const SCOPE_TO_TYPE = {
   mcp: 'mcp',
   setup: 'setups',
 };
+// Görüntüleme durumları: catalog.json girdi doğrulaması (CATALOG_STATUSES) değişmez; `unknown` yalnız
+// metadata dosyası okunamadığında/geçersiz olduğunda kullanılan görüntü durumudur (fail-open yerine).
+const UNKNOWN_STATUS = 'unknown';
+const DISPLAY_STATUSES = [...CATALOG_STATUSES, UNKNOWN_STATUS];
+// metadata.status → öğe varsayılan durumu. ok/missing → approved (bugünkü davranış); diğerleri → unknown.
+function fallbackStatusFor(metadataResult) {
+  const status = metadataResult && typeof metadataResult.status === 'string' ? metadataResult.status : 'missing';
+  return status === 'ok' || status === 'missing' ? DEFAULT_STATUS : UNKNOWN_STATUS;
+}
 
 function compareStrings(a, b) {
   if (a < b) return -1;
@@ -116,19 +125,21 @@ function buildCatalog({ resolved, items, metadataResult } = {}) {
 
   const metaKeys = Object.keys(metaItems).sort(compareStrings);
   const orphans = metaKeys.filter((key) => !existingKeys.has(key));
+  const metadataStatus = metadataResult && typeof metadataResult.status === 'string' ? metadataResult.status : 'missing';
   const metadataSummary = {
     file: CATALOG_META_FILE,
-    status: metadataResult && typeof metadataResult.status === 'string' ? metadataResult.status : 'missing',
+    status: metadataStatus,
     error: metadataResult && metadataResult.error ? metadataResult.error : null,
     count: metaKeys.length,
     applied: metaKeys.length - orphans.length,
     orphans,
   };
+  const fallbackStatus = fallbackStatusFor(metadataResult);
 
   const entries = new Map();
   for (const entry of existing) {
     const meta = metaItems[entry.key] && typeof metaItems[entry.key] === 'object' ? metaItems[entry.key] : {};
-    const status = CATALOG_STATUSES.includes(meta.status) ? meta.status : DEFAULT_STATUS;
+    const status = CATALOG_STATUSES.includes(meta.status) ? meta.status : fallbackStatus;
     entries.set(entry.key, {
       metadata: { ...meta, status },
       badges: {},
@@ -304,11 +315,11 @@ function buildCatalog({ resolved, items, metadataResult } = {}) {
   }
 
   const statusCounts = {};
-  for (const status of CATALOG_STATUSES) statusCounts[status] = 0;
+  for (const status of DISPLAY_STATUSES) statusCounts[status] = 0;
   const catalogItems = {};
   for (const entry of existing) {
     const value = entries.get(entry.key);
-    const status = CATALOG_STATUSES.includes(value.metadata.status) ? value.metadata.status : DEFAULT_STATUS;
+    const status = DISPLAY_STATUSES.includes(value.metadata.status) ? value.metadata.status : fallbackStatus;
     statusCounts[status] += 1;
     catalogItems[entry.key] = value;
   }
@@ -396,7 +407,7 @@ function normalizeSearchParams(input) {
   if (statusRaw !== undefined && statusRaw !== null && String(statusRaw).trim() !== '') {
     if (typeof statusRaw !== 'string') return { ok: false, field: 'status' };
     const normalized = statusRaw.trim().toLowerCase();
-    if (!CATALOG_STATUSES.includes(normalized)) return { ok: false, field: 'status' };
+    if (!DISPLAY_STATUSES.includes(normalized)) return { ok: false, field: 'status' };
     status = normalized;
   }
 
@@ -474,7 +485,7 @@ function searchCatalog(registry, rawParams) {
         ? catalogEntry.metadata
         : { status: DEFAULT_STATUS };
       const badges = catalogEntry && catalogEntry.badges ? catalogEntry.badges : {};
-      const status = CATALOG_STATUSES.includes(metadata.status) ? metadata.status : DEFAULT_STATUS;
+      const status = DISPLAY_STATUSES.includes(metadata.status) ? metadata.status : DEFAULT_STATUS;
       if (p.status && status !== p.status) continue;
       const tags = combinedTags(item, metadata);
       if (p.tag && !tags.includes(p.tag)) continue;
@@ -543,6 +554,8 @@ function searchCatalog(registry, rawParams) {
 module.exports = {
   ITEM_TYPES,
   SINGULAR_TYPES,
+  UNKNOWN_STATUS,
+  DISPLAY_STATUSES,
   buildCatalog,
   searchCatalog,
   normalizeSearchParams,

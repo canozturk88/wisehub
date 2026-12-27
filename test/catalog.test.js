@@ -7,8 +7,11 @@ const os = require('os');
 const {
   resolveConfig, buildRegistry, searchCatalog, validateCatalogMetadata, loadCatalogMetadata,
   cmdLock, collectHubFiles, createSnapshot, cmdRegistryIndex, cmdRegistryAudit,
-  appendAuditEntry, readAuditLog, parseAuditLimit,
+  appendAuditEntry, readAuditLog, parseAuditLimit, CATALOG_STATUSES,
 } = require('../wisehub.js');
+// Yeni dışa aktarımlar (facade'e eklenmesi bekleniyor; bkz. docs/reviews/notes/registry.md)
+const auditMod = require('../src/audit.js');
+const catalogMod = require('../src/catalog.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cat-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -188,7 +191,7 @@ test('buildRegistry katalog metadata + güven rozetleri + durum + arama/filtre',
   assert.equal(registry.catalog.metadata.count, 5);
   assert.equal(registry.catalog.metadata.applied, 4);
   assert.deepEqual(registry.catalog.metadata.orphans, ['skills/ghost']);
-  assert.deepEqual(registry.catalog.statusCounts, { approved: 4, draft: 1, deprecated: 0, quarantined: 1 });
+  assert.deepEqual(registry.catalog.statusCounts, { approved: 4, draft: 1, deprecated: 0, quarantined: 1, unknown: 0 });
 
   const alphaEntry = registry.catalog.items['skills/alpha'];
   assert.deepEqual(alphaEntry.metadata, {
@@ -334,9 +337,12 @@ test('catalog.json snapshot kapsamında + registry index/audit + audit log güve
   }), true);
   let audit = readAuditLog({ resolved, limit: 10 });
   assert.equal(audit.total, 1);
-  assert.deepEqual(audit.entries[0], {
-    ts: now.toISOString(), event: 'publish', type: 'setup', name: 'web', status: 201, outcome: 'created',
+  // Zincir alanları (prev, hash) geri okunur; diğer alanlar eskisi gibi.
+  assert.deepEqual({ ...audit.entries[0], prev: null, hash: 'x' }, {
+    ts: now.toISOString(), event: 'publish', type: 'setup', name: 'web', status: 201, outcome: 'created', prev: null, hash: 'x',
   });
+  assert.equal(audit.entries[0].prev, null);
+  assert.match(audit.entries[0].hash, /^[0-9a-f]{64}$/);
   assert.ok(!JSON.stringify(audit).includes('never-log-this'));
 
   fs.appendFileSync(auditFile, 'not-json\n' + JSON.stringify({ ts: now.toISOString(), event: 'publish', outcome: 'second' }) + '\n');
@@ -382,4 +388,254 @@ test('catalog.json snapshot kapsamında + registry index/audit + audit log güve
     assert.equal(fs.readFileSync(outside, 'utf8'), 'keep\n');
     assert.deepEqual(readAuditLog({ resolved }).entries, []);
   }
+});
+
+test('catalog fail-open düzeltmesi: geçersiz catalog.json → öğe durumu unknown (karantina dahil), search?status=unknown çalışır', () => {
+  const { home, hub, resolved } = mkHub();
+  write(path.join(hub, 'skills', 'alpha', 'SKILL.md'), '---\nname: alpha\ndescription: Alpha skill\n---\nBody\n');
+  write(path.join(hub, 'skills', 'beta', 'SKILL.md'), '---\nname: beta\ndescription: Beta\n---\nBody\n');
+  writeJson(resolved.paths.catalogFile, { version: 1, items: { 'skills/beta': { status: 'quarantined' }, 'skills/alpha': { status: 'approved' } } });
+  const now = new Date('2026-12-25T10:00:00.000Z');
+  let registry = buildRegistry({ resolved, now });
+  assert.equal(registry.catalog.items['skills/beta'].metadata.status, 'quarantined');
+  assert.equal(registry.catalog.items['skills/alpha'].metadata.status, 'approved');
+
+  // metadata ok ama öğe için kayıt yok → approved (varsayılan bugünkü gibi)
+  write(path.join(hub, 'agents', 'rev.md'), '---\nname: rev\ndescription: Rev\n---\nBody\n');
+  registry = buildRegistry({ resolved, now });
+  assert.equal(registry.catalog.items['agents/rev'].metadata.status, 'approved');
+
+  // Dosya bozuk: karantina dahil hiçbir durum güvenilmez → unknown (eski davranış: hepsi approved'a düşerdi)
+  write(resolved.paths.catalogFile, '{bozuk');
+  registry = buildRegistry({ resolved, now });
+  assert.equal(registry.catalog.metadata.status, 'invalid');
+  assert.equal(registry.catalog.metadata.error, 'invalid-json');
+  assert.deepEqual(Object.keys(registry.catalog.items), ['skills/alpha', 'skills/beta', 'agents/rev']);
+  for (const key of Object.keys(registry.catalog.items)) {
+    assert.equal(registry.catalog.items[key].metadata.status, 'unknown', key);
+  }
+  assert.deepEqual(registry.catalog.statusCounts, { approved: 0, draft: 0, deprecated: 0, quarantined: 0, unknown: 3 });
+  const found = searchCatalog(registry, { status: 'unknown' });
+  assert.equal(found.ok, true);
+  assert.deepEqual(found.items.map((x) => `${x.type}/${x.name}`).sort(), ['agents/rev', 'skills/alpha', 'skills/beta']);
+  assert.equal(found.filters.status, 'unknown');
+  assert.equal(found.items[0].metadata.status, 'unknown');
+  assert.equal(searchCatalog(registry, { status: 'approved' }).total, 0);
+  assert.equal(searchCatalog(registry, { status: 'quarantined' }).total, 0);
+
+  // Geçersiz şema / unsafe: yine unknown
+  writeJson(resolved.paths.catalogFile, { version: 2, items: {} });
+  assert.equal(buildRegistry({ resolved, now }).catalog.items['skills/beta'].metadata.status, 'unknown');
+  writeJson(resolved.paths.catalogFile, { version: 1, items: { 'skills/beta': { notes: `ghp_${'A'.repeat(24)}` } } });
+  registry = buildRegistry({ resolved, now });
+  assert.equal(registry.catalog.metadata.status, 'invalid');
+  assert.equal(registry.catalog.items['skills/beta'].metadata.status, 'unknown');
+
+  // missing → approved varsayılanı korunur
+  fs.rmSync(resolved.paths.catalogFile, { force: true });
+  registry = buildRegistry({ resolved, now });
+  assert.equal(registry.catalog.metadata.status, 'missing');
+  assert.equal(registry.catalog.items['skills/beta'].metadata.status, 'approved');
+  assert.deepEqual(registry.catalog.statusCounts, { approved: 3, draft: 0, deprecated: 0, quarantined: 0, unknown: 0 });
+
+  // Girdi doğrulaması değişmedi: catalog.json'da unknown geçerli değil; arama filtresi olarak geçerli
+  assert.equal(validateCatalogMetadata({ version: 1, items: { 'skills/beta': { status: 'unknown' } } }).error, 'invalid-field');
+  assert.deepEqual([...CATALOG_STATUSES], ['approved', 'draft', 'deprecated', 'quarantined']);
+  assert.equal(catalogMod.UNKNOWN_STATUS, 'unknown');
+  assert.deepEqual([...catalogMod.DISPLAY_STATUSES], ['approved', 'draft', 'deprecated', 'quarantined', 'unknown']);
+  assert.deepEqual(searchCatalog(registry, { status: 'nope' }), { ok: false, field: 'status' });
+  assert.equal(searchCatalog(registry, { status: 'APPROVED' }).total, 3, 'büyük/küçük harf duyarsız');
+  assert.ok(home && hub);
+});
+
+test('audit hash zinciri: yazım/doğrulama, değişiklik/silme tespiti, eski satırlar, actor opsiyonel, registry audit --verify', () => {
+  const { resolved } = mkHub();
+  const auditFile = resolved.paths.auditLogFile;
+  const now = new Date('2026-12-25T10:00:00.000Z');
+  assert.deepEqual(auditMod.verifyAuditLog({ resolved }), { ok: true, lines: 0, verified: 0, broken: null, legacy: 0, anchored: false, status: 'missing' });
+
+  // Eski format (hash'siz) satır: okunur, legacy sayılır, zincir ondan sonra yeniden başlar
+  fs.mkdirSync(path.dirname(auditFile), { recursive: true });
+  fs.appendFileSync(auditFile, JSON.stringify({ ts: now.toISOString(), event: 'publish', outcome: 'legacy' }) + '\n');
+  const state = {};
+  assert.equal(appendAuditEntry({ resolved, entry: { ts: now.toISOString(), event: 'publish', type: 'setup', name: 'a', status: 201, outcome: 'created' }, state }), true);
+  assert.equal(state.rotated, false);
+  assert.equal(appendAuditEntry({ resolved, entry: { ts: now.toISOString(), event: 'publish', type: 'setup', name: 'b', status: 200, outcome: 'unchanged' } }), true);
+  assert.equal(appendAuditEntry({ resolved, entry: { ts: now.toISOString(), event: 'queue', id: 'sub-20261225-100000-00000001', status: 'approved', outcome: 'approved' }, actor: 'reviewer@example.test' }), true);
+  // actor yalnız açıkça verilince yazılır: entry.actor yok sayılır; geçersiz actor (kontrol karakteri) yazılmaz
+  assert.equal(appendAuditEntry({ resolved, entry: { ts: now.toISOString(), event: 'publish', outcome: 'x', actor: 'sneaky' } }), true);
+  assert.equal(appendAuditEntry({ resolved, entry: { ts: now.toISOString(), event: 'publish', outcome: 'y' }, actor: 'bad\nactor' }), true);
+  const lines = fs.readFileSync(auditFile, 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  assert.equal(lines.length, 6);
+  assert.equal(lines[0].hash, undefined);
+  assert.equal(lines[1].prev, null);
+  assert.match(lines[1].hash, /^[0-9a-f]{64}$/);
+  assert.equal(lines[2].prev, lines[1].hash);
+  assert.equal(lines[3].prev, lines[2].hash);
+  assert.equal(lines[3].actor, 'reviewer@example.test');
+  assert.equal(lines[4].actor, undefined, 'entry.actor yok sayılır');
+  assert.equal(lines[5].actor, undefined, 'geçersiz actor yazılmaz');
+  assert.equal(lines[5].prev, lines[4].hash);
+  // hash = sha256(prev + '\n' + JSON.stringify(gövde))
+  const { createHash } = require('node:crypto');
+  const body = { ...lines[2] };
+  delete body.prev;
+  delete body.hash;
+  assert.equal(lines[2].hash, createHash('sha256').update(`${lines[1].hash}\n${JSON.stringify(body)}`).digest('hex'));
+
+  let v = auditMod.verifyAuditLog({ resolved });
+  assert.deepEqual(v, { ok: true, lines: 6, verified: 5, broken: null, legacy: 1, anchored: false, status: 'ok' });
+  const read = readAuditLog({ resolved });
+  assert.equal(read.total, 6);
+  assert.equal(read.entries[3].actor, 'reviewer@example.test');
+  assert.equal(read.rotated, 0);
+  assert.equal(read.capped, false);
+  assert.equal(auditMod.auditState({ resolved }).rotated, 0);
+
+  // Değişiklik: outcome düzenlendi → hash-mismatch, ilk kırık halka (dosya/satır/sebep) raporlanır
+  const tampered = lines.slice();
+  tampered[2] = { ...tampered[2], outcome: 'deleted' };
+  fs.writeFileSync(auditFile, tampered.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  v = auditMod.verifyAuditLog({ resolved });
+  assert.equal(v.ok, false);
+  assert.equal(v.status, 'invalid');
+  assert.equal(v.broken.reason, 'hash-mismatch');
+  assert.equal(v.broken.line, 3);
+  assert.equal(path.basename(v.broken.file), 'registry-audit.jsonl');
+  // Silme: bir satır eksik → sonraki satırda prev-mismatch
+  const deleted = lines.slice();
+  deleted.splice(2, 1);
+  fs.writeFileSync(auditFile, deleted.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  v = auditMod.verifyAuditLog({ resolved });
+  assert.equal(v.ok, false);
+  assert.equal(v.broken.reason, 'prev-mismatch');
+  assert.equal(v.broken.line, 3);
+  // Bozuk JSON satırı (sağlam dosyanın sonuna)
+  fs.writeFileSync(auditFile, lines.map((l) => JSON.stringify(l)).join('\n') + '\nnot-json\n');
+  v = auditMod.verifyAuditLog({ resolved });
+  assert.equal(v.ok, false);
+  assert.equal(v.broken.reason, 'invalid-json');
+  assert.equal(v.broken.line, 7);
+  // prev'i olan ama hash'i olmayan satır
+  fs.writeFileSync(auditFile, JSON.stringify({ ts: now.toISOString(), event: 'publish', prev: 'ab'.repeat(32) }) + '\n');
+  assert.equal(auditMod.verifyAuditLog({ resolved }).broken.reason, 'missing-hash');
+
+  // registry audit --verify: JSON + insan çıktısı; zincir tamamsa 0, kırıksa 1
+  fs.writeFileSync(auditFile, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const okJson = [];
+  assert.equal(cmdRegistryAudit({ resolved, json: true, verify: true, log: (...a) => okJson.push(a.join(' ')) }), 0);
+  const parsed = JSON.parse(okJson.join('\n'));
+  assert.equal(parsed.verify.ok, true);
+  assert.equal(parsed.verify.verified, 5);
+  assert.equal(parsed.verify.legacy, 1);
+  assert.equal(parsed.file, 'registry-audit.jsonl');
+  assert.equal(parsed.rotated, 0);
+  assert.equal(parsed.capped, false);
+  assert.equal(parsed.total, 6);
+  assert.equal(typeof parsed.size, 'number');
+  const okHuman = [];
+  assert.equal(cmdRegistryAudit({ resolved, verify: true, log: (...a) => okHuman.push(a.join(' ')) }), 0);
+  assert.ok(okHuman.join('\n').includes('Audit chain OK: 5 chained line(s) verified'));
+  assert.ok(okHuman.join('\n').includes('Audit log: registry-audit.jsonl'));
+  assert.ok(!okHuman.join('\n').includes('reviewer@example.test'), 'audit listesi kimlik yazmaz');
+  // verify olmadan da state satırı var
+  const plainHuman = [];
+  assert.equal(cmdRegistryAudit({ resolved, log: (...a) => plainHuman.push(a.join(' ')) }), 0);
+  assert.ok(plainHuman.join('\n').includes('Audit log: registry-audit.jsonl'));
+  tampered[2] = { ...lines[2], outcome: 'deleted' };
+  fs.writeFileSync(auditFile, tampered.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const badJson = [];
+  assert.equal(cmdRegistryAudit({ resolved, json: true, verify: true, log: (...a) => badJson.push(a.join(' ')) }), 1);
+  assert.equal(JSON.parse(badJson.join('\n')).verify.broken.reason, 'hash-mismatch');
+  const badErr = [];
+  const badHuman = [];
+  assert.equal(cmdRegistryAudit({ resolved, verify: true, log: (...a) => badHuman.push(a.join(' ')), errorLog: (...a) => badErr.push(a.join(' ')) }), 1);
+  assert.ok(badErr.join('\n').includes('Audit chain BROKEN at registry-audit.jsonl line 3: hash-mismatch'), badErr.join('\n'));
+  // TR metinler
+  const trResolved = { ...resolved, config: { ...resolved.config, lang: 'tr' } };
+  const trHuman = [];
+  const trErr = [];
+  assert.equal(cmdRegistryAudit({ resolved: trResolved, verify: true, log: (...a) => trHuman.push(a.join(' ')), errorLog: (...a) => trErr.push(a.join(' ')) }), 1);
+  assert.ok(trErr.join('\n').includes('Denetim zinciri KIRIK'));
+  fs.writeFileSync(auditFile, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const trOk = [];
+  assert.equal(cmdRegistryAudit({ resolved: trResolved, verify: true, log: (...a) => trOk.push(a.join(' ')) }), 0);
+  assert.ok(trOk.join('\n').includes('Denetim zinciri TAMAM'));
+});
+
+test('audit döndürme: 512 KB sınırında kayıp yok, .1/.2/.3 korunur (en eskisi düşer), zincir döndürme boyunca sürer', () => {
+  const { resolved } = mkHub();
+  const auditFile = resolved.paths.auditLogFile;
+  const now = new Date('2026-12-25T10:00:00.000Z');
+  const big = 'o'.repeat(7800);
+  let rotations = 0;
+  const appendMany = (from, to) => {
+    for (let i = from; i < to; i += 1) {
+      const state = {};
+      assert.equal(appendAuditEntry({ resolved, entry: { ts: now.toISOString(), event: 'publish', name: `n${i}`, outcome: big }, state }), true);
+      if (state.rotated) rotations += 1;
+    }
+  };
+  // ~8 KB/satır → dosya başına ~65 satır. 250 satır = 3 döndürme, hiçbir dosya düşmez.
+  appendMany(0, 250);
+  assert.equal(rotations, 3);
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(auditFile)).filter((n) => n.startsWith('registry-audit')).sort(),
+    ['registry-audit.1.jsonl', 'registry-audit.2.jsonl', 'registry-audit.3.jsonl', 'registry-audit.jsonl'],
+  );
+  let st = auditMod.auditState({ resolved });
+  assert.equal(st.rotated, 3);
+  assert.equal(st.files.length, 4);
+  assert.equal(st.capped, false);
+  assert.ok(st.size > 3 * auditMod.MAX_AUDIT_BYTES);
+  for (const f of st.files) assert.ok(fs.statSync(f).size <= auditMod.MAX_AUDIT_BYTES, path.basename(f));
+  let read = readAuditLog({ resolved, limit: auditMod.AUDIT_LIMIT_MAX });
+  assert.equal(read.total, 250, 'hiçbir kayıt kaybolmaz');
+  assert.equal(read.rotated, 3);
+  assert.equal(read.entries.length, auditMod.AUDIT_LIMIT_MAX, 'entries penceresi limit ile sınırlı');
+  assert.equal(read.entries[read.entries.length - 1].name, 'n249');
+  // En eski döndürülmüş dosya zincirin başını (prev: null) hâlâ taşır
+  const oldestRows = fs.readFileSync(path.join(path.dirname(auditFile), 'registry-audit.3.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(oldestRows[0].name, 'n0');
+  assert.equal(oldestRows[0].prev, null);
+  let v = auditMod.verifyAuditLog({ resolved });
+  assert.equal(v.ok, true);
+  assert.equal(v.verified, 250);
+  assert.equal(v.anchored, false, 'zincirin başı hâlâ mevcut');
+  assert.equal(v.broken, null);
+  // 4. döndürme: en eski dosya düşer; zincir sürer, ilk kullanılabilir halka bağlı (anchored)
+  appendMany(250, 300);
+  assert.equal(rotations, 4);
+  read = readAuditLog({ resolved, limit: auditMod.AUDIT_LIMIT_MAX });
+  assert.ok(read.total >= 200 && read.total < 300, `en eski dosya düştü: ${read.total}`);
+  v = auditMod.verifyAuditLog({ resolved });
+  assert.equal(v.ok, true);
+  assert.equal(v.anchored, true, 'ilk kullanılabilir satır düşen dosyaya bağlı');
+  assert.equal(v.verified, read.total);
+  // Döndürülmüş dosyada değişiklik de yakalanır
+  const oldest = path.join(path.dirname(auditFile), 'registry-audit.3.jsonl');
+  const rows = fs.readFileSync(oldest, 'utf8').trim().split('\n');
+  assert.notEqual(JSON.parse(rows[0]).name, 'n0', 'n0 dosyası düştü');
+  assert.match(JSON.parse(rows[0]).prev, /^[0-9a-f]{64}$/);
+  const o = JSON.parse(rows[1]);
+  o.outcome = 'x';
+  rows[1] = JSON.stringify(o);
+  fs.writeFileSync(oldest, rows.join('\n') + '\n');
+  const v2 = auditMod.verifyAuditLog({ resolved });
+  assert.equal(v2.ok, false);
+  assert.equal(path.basename(v2.broken.file), 'registry-audit.3.jsonl');
+  assert.equal(v2.broken.line, 2);
+  assert.equal(v2.broken.reason, 'hash-mismatch');
+  // CLI state
+  const out = [];
+  assert.equal(cmdRegistryAudit({ resolved, json: true, limit: 5, log: (...a) => out.push(a.join(' ')) }), 0);
+  const j = JSON.parse(out.join('\n'));
+  assert.equal(j.rotated, 3);
+  assert.equal(j.capped, false);
+  assert.equal(j.total, read.total);
+  assert.equal(j.entries.length, 5);
+  const human = [];
+  assert.equal(cmdRegistryAudit({ resolved, limit: 2, log: (...a) => human.push(a.join(' ')) }), 0);
+  assert.ok(human.join('\n').includes('3 rotated'));
+  assert.ok(human.join('\n').includes('capped: false'));
 });

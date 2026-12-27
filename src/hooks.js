@@ -1,16 +1,20 @@
 'use strict';
 // wisehub — hub hook definitions (hooks/*.json) and managed hook installation.
 // Zero dependencies, Node >= 22. Preview by default; symlink targets are never written.
+// Trust rules: relative (CWD-dependent) commands are refused unless allowRelative; --apply verifies
+// hub.signatures.json when present; backups never overwrite; every apply is journaled for `backup undo`.
 const fs = require('fs');
 const path = require('path');
 const { resolveConfig } = require('./config.js');
 const { resolveHarnesses } = require('./harnesses.js');
 const { isValidName } = require('./setups.js');
+const { backupFile, writeJsonAtomic, appendJournal } = require('./safe-write.js');
 const { t } = require('./messages.js');
 
 const HOOKS_STATE_VERSION = 1;
 const HOOK_DEF_KEYS = ['name', 'description', 'event', 'matcher', 'command', 'timeout', 'harnesses'];
 const MAX_HOOK_FILE_BYTES = 64 * 1024;
+const SIGNATURES_FILE = 'hub.signatures.json';
 
 const HOOK_EVENTS = [
   'SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
@@ -141,6 +145,41 @@ const ADAPTERS = {
 
 const MANAGED_HARNESS_IDS = Object.keys(ADAPTERS);
 
+// --- Göreli komut kuralı -------------------------------------------------------------
+// Hook komutu çalışma dizininden (proje kökü) çözülür; `node guard.js` gibi göreli yollar belirsiz yerden
+// kod çalıştırır. Yalnız mutlak, URL, ~ veya ortam değişkenine bağlı yollar kabul edilir.
+const SCRIPT_EXT_RE = /\.(?:[cm]?js|ts|sh|py|ps1|rb|bat|cmd)$/i;
+const ABSOLUTE_PATH_RE = /^(?:[A-Za-z]:[\\/]|\/|\\\\)/;
+const URL_RE = /^[a-z][a-z0-9+.-]*:\/\/\S/i;
+const ENV_ANCHORED_RE = /^(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%|~)(?:[\\/]|$)/;
+
+// Kabuk parçasını yol adayı olarak normalleştirir: gruplama operatörleri, tırnaklar, `--opt=value` / `KEY=value`.
+function normalizeCommandToken(raw) {
+  let tok = String(raw).trim();
+  if (!tok) return '';
+  tok = tok.replace(/^[({<&|;]+/, '').replace(/[)}&|;>]+$/, '');
+  if (tok.length >= 2 && ((tok.startsWith('"') && tok.endsWith('"')) || (tok.startsWith("'") && tok.endsWith("'")))) {
+    tok = tok.slice(1, -1);
+  }
+  const eq = tok.indexOf('=');
+  if (eq > 0 && eq < tok.length - 1) tok = tok.slice(eq + 1);
+  return tok.trim();
+}
+
+function isRelativePathRef(tok) {
+  if (!tok) return false;
+  if (/^\.{1,2}[\\/]/.test(tok)) return true;
+  if (URL_RE.test(tok) || ABSOLUTE_PATH_RE.test(tok) || ENV_ANCHORED_RE.test(tok)) return false;
+  if (/[\\/]/.test(tok)) return true;
+  return SCRIPT_EXT_RE.test(tok);
+}
+
+// Komutun herhangi bir boşlukla ayrılmış parçası göreli dosya referansı mı?
+function hasRelativeCommand(command) {
+  if (typeof command !== 'string' || command.trim() === '') return false;
+  return command.split(/\s+/).some((raw) => isRelativePathRef(normalizeCommandToken(raw)));
+}
+
 function validateHookDefinition(raw, expectedName) {
   const fail = (error) => ({ ok: false, error });
   if (!isPlainObject(raw)) return fail('Hook definition must be a JSON object');
@@ -192,6 +231,7 @@ function validateHookDefinition(raw, expectedName) {
     event: raw.event,
     command: raw.command.trim(),
   };
+  hook.relativeCommand = hasRelativeCommand(hook.command);
   if (raw.matcher !== undefined) hook.matcher = raw.matcher.trim();
   if (raw.timeout !== undefined) hook.timeout = raw.timeout;
   if (harnesses !== undefined) hook.harnesses = harnesses;
@@ -376,6 +416,46 @@ function findExactEntry(config, event, entry) {
   return config.hooks[event].some((item) => deepEqual(item, entry));
 }
 
+// --- Kullanıcı tarafından düzenlenmiş kayıt tespiti (hooks remove dürüst raporu) ----------------------
+// State'teki kayıt config'te birebir yoksa ama aynı event'te "benzer" bir kayıt varsa kullanıcı komutu/matcher'ı
+// düzenlemiş demektir: kayda dokunulmaz ve elle kaldırma istenir. Benzerlik: hook adını taşıyan yol parçası
+// ya da kayıtlı komutla paylaşılan anlamlı bir belirteç (yorumlayıcı adları hariç).
+const RUNNER_TOKENS = new Set([
+  'node', 'nodejs', 'python', 'python3', 'python.exe', 'bash', 'sh', 'zsh', 'dash', 'npx', 'pnpm', 'yarn',
+  'deno', 'bun', 'ruby', 'pwsh', 'powershell', 'cmd', 'cmd.exe', 'exec', 'sudo', 'env',
+]);
+
+function entryCommands(entry) {
+  if (!isPlainObject(entry)) return [];
+  if (Array.isArray(entry.hooks)) {
+    return entry.hooks
+      .map((handler) => (isPlainObject(handler) && typeof handler.command === 'string' ? handler.command : null))
+      .filter((cmd) => cmd !== null);
+  }
+  return typeof entry.command === 'string' ? [entry.command] : [];
+}
+
+function meaningfulTokens(commands) {
+  return commands.join(' ').split(/\s+/)
+    .map(normalizeCommandToken)
+    .filter((tok) => tok && !tok.startsWith('-') && !RUNNER_TOKENS.has(tok.toLowerCase()));
+}
+
+function isEditedManagedEntry(item, recorded, name) {
+  if (!isPlainObject(item) || !isPlainObject(recorded)) return false;
+  if (deepEqual(item, recorded)) return false;
+  const reference = new Set(meaningfulTokens(entryCommands(recorded)));
+  const tokens = meaningfulTokens(entryCommands(item));
+  if (tokens.length === 0) return false;
+  const mentionsName = tokens.some((tok) => tok.includes(name) && /[./\\]/.test(tok));
+  return mentionsName || tokens.some((tok) => reference.has(tok));
+}
+
+function editedEntryCount(config, event, recorded, name) {
+  if (!isPlainObject(config.hooks) || !Array.isArray(config.hooks[event])) return 0;
+  return config.hooks[event].filter((item) => isEditedManagedEntry(item, recorded, name)).length;
+}
+
 function selectHarnesses({ resolved, harnessIds = null }) {
   const all = resolveHarnesses({
     config: resolved.config,
@@ -438,6 +518,7 @@ function publicAction(action) {
   if (action.file !== undefined) out.file = action.file;
   if (action.error !== undefined) out.error = action.error;
   if (action.reason !== undefined) out.reason = action.reason;
+  if (action.count !== undefined) out.count = action.count;
   if (action.backup === true) out.backup = true;
   return out;
 }
@@ -447,6 +528,7 @@ function buildHooksPlan({
   names = [],
   harnessIds = null,
   mode = 'install',
+  allowRelative = false,
 } = {}) {
   const selectedHarnesses = selectHarnesses({ resolved, harnessIds });
   if (!selectedHarnesses.ok) return { ok: false, ...selectedHarnesses };
@@ -489,6 +571,11 @@ function buildHooksPlan({
     const picked = selectHookDefinitions({ entries, names });
     if (!picked.ok) return { ok: false, ...picked };
     const defs = picked.hooks;
+    // Göreli komut yolu: önizleme ve --apply reddeder (yalnız allowRelative ile kurulur).
+    if (!allowRelative) {
+      const relative = defs.filter((def) => def.relativeCommand).map((def) => def.name);
+      if (relative.length > 0) return { ok: false, code: 'relative-command', names: relative };
+    }
     for (const h of selectedHarnesses.harnesses) {
       const adapter = ADAPTERS[h.id];
       const applicable = defs.filter((def) => !def.harnesses || def.harnesses.includes(h.id));
@@ -706,9 +793,17 @@ function buildHooksPlan({
             file: cfgState.file, config: cloneValue(cfgState.config), backup, stateRemove,
           });
         } else {
-          actions.push({
-            kind: 'hooks-absent', harness: h.id, name, event, file: cfgState.file, stateRemove,
-          });
+          // Birebir kayıt yok: kullanıcı düzenlemişse dokunulmaz (hooks-edited, çıkış 1); yoksa yalnız eski state temizlenir.
+          const edited = editedEntryCount(cfgState.config, event, stateRec.entry, name);
+          if (edited > 0) {
+            actions.push({
+              kind: 'hooks-edited', harness: h.id, name, event, file: cfgState.file, count: edited,
+            });
+          } else {
+            actions.push({
+              kind: 'hooks-absent', harness: h.id, name, event, file: cfgState.file, stateRemove,
+            });
+          }
         }
         continue;
       }
@@ -743,21 +838,40 @@ function buildHooksPlan({
   return { ok: true, mode: 'remove', actions, stateFile: stateRead.file, hookNames: candidateNames, entries };
 }
 
-function applyHooksPlan(plan, { resolved = resolveConfig(), log = () => {}, backupDir } = {}) {
+// Üst dizin gerçek yolu (ör. `~/.claude` symlink ise hedef dizin); dosyanın kendisi symlink ise yazılmaz.
+function realDirOf(file) {
+  try {
+    return fs.realpathSync(path.dirname(file));
+  } catch {
+    return null;
+  }
+}
+
+// Atomik JSON yazma: üst dizin gerçek yola çözülür, hedef symlink/non-regular ise safe-write reddeder.
+function writeJsonAtomicAt(file, value) {
+  const dir = realDirOf(file);
+  return writeJsonAtomic(dir ? path.join(dir, path.basename(file)) : file, value);
+}
+
+function applyHooksPlan(plan, { resolved = resolveConfig(), log = () => {}, backupDir, now = new Date() } = {}) {
   const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
   const done = [];
   const failed = [];
   const skipped = [];
+  const clearedStale = [];
   const actions = plan && Array.isArray(plan.actions) ? plan.actions : [];
   const stateRead = readState(resolved);
   if (!stateRead.ok) {
     const action = { kind: 'hooks-state-invalid', file: stateRead.file, error: stateRead.error };
     failed.push(action);
-    return { done, failed, skipped, stateFile: stateRead.file, stateWritten: false };
+    return { done, failed, skipped, clearedStale, stateFile: stateRead.file, stateWritten: false, journal: { ok: false, error: 'state-invalid' } };
   }
   const originalState = cloneValue(stateRead.state);
   const state = cloneValue(stateRead.state);
   const backupRoot = backupDir || resolved.paths.backupDir;
+  const journalEntries = [];
+  const created = [];
+  const journalCommand = plan && plan.mode === 'remove' ? 'hooks remove' : 'hooks install';
   const emit = (icon, action, detail = '') => {
     log(t(lang, 'hooks.action', {
       icon,
@@ -766,11 +880,6 @@ function applyHooksPlan(plan, { resolved = resolveConfig(), log = () => {}, back
       name: action.name || '',
       detail,
     }));
-  };
-  const detailOf = (a) => {
-    if (a.error) return `: ${a.error}`;
-    if (a.reason) return `: ${a.reason}`;
-    return '';
   };
 
   for (const action of actions) {
@@ -784,7 +893,13 @@ function applyHooksPlan(plan, { resolved = resolveConfig(), log = () => {}, back
     }
     if (action.kind === 'hooks-config-invalid') {
       failed.push(action);
-      emit('✗', action, detailOf(action));
+      emit('✗', action, actionDetail(action, lang));
+      continue;
+    }
+    if (action.kind === 'hooks-edited') {
+      // Kullanıcı tarafından düzenlenmiş kayda dokunulmaz: başarısız sayılır (çıkış 1), state korunur.
+      failed.push(action);
+      emit('✗', action, actionDetail(action, lang));
       continue;
     }
     if (action.kind === 'hooks-identical') {
@@ -796,8 +911,10 @@ function applyHooksPlan(plan, { resolved = resolveConfig(), log = () => {}, back
     if (action.kind === 'hooks-absent') {
       if (action.stateRemove) {
         removeStateEntry(state, action.stateRemove.harness, action.stateRemove.name);
+        clearedStale.push(`${action.stateRemove.harness}/${action.stateRemove.name}`);
       }
       skipped.push(action);
+      emit('ℹ', action, actionDetail(action, lang));
       continue;
     }
     if (action.kind === 'hooks-add' || action.kind === 'hooks-update' || action.kind === 'hooks-remove') {
@@ -808,13 +925,17 @@ function applyHooksPlan(plan, { resolved = resolveConfig(), log = () => {}, back
         continue;
       }
       try {
-        if (action.backup && action.file && fs.existsSync(action.file)) {
-          const backupFile = path.join(backupRoot, 'hooks', action.harness, path.basename(action.file));
-          fs.mkdirSync(path.dirname(backupFile), { recursive: true });
-          fs.copyFileSync(action.file, backupFile);
+        const existed = !!lstatOrNull(action.file);
+        if (action.backup && action.file) {
+          // Aynı gün yedeklerin üzerine yazılmaz: settings.json → settings.1.json → …
+          const backed = backupFile(action.file, {
+            backupDir: backupRoot,
+            segments: ['hooks', action.harness, path.basename(action.file)],
+          });
+          if (backed.backup) journalEntries.push({ original: action.file, backup: backed.backup });
         }
-        fs.mkdirSync(path.dirname(action.file), { recursive: true });
-        fs.writeFileSync(action.file, JSON.stringify(action.config, null, 2) + '\n', 'utf8');
+        writeJsonAtomicAt(action.file, action.config);
+        if (!existed) created.push(action.file);
         done.push(action);
         if (action.stateSet) setStateEntry(state, action.stateSet.harness, action.stateSet.name, action.stateSet);
         if (action.stateRemove) removeStateEntry(state, action.stateRemove.harness, action.stateRemove.name);
@@ -838,18 +959,42 @@ function applyHooksPlan(plan, { resolved = resolveConfig(), log = () => {}, back
       if (existingStateStat && (existingStateStat.isSymbolicLink() || !existingStateStat.isFile())) {
         throw new Error('state file is a symlink or non-regular file');
       }
+      if (existingStateStat) {
+        const backed = backupFile(stateFile, {
+          backupDir: backupRoot,
+          segments: ['hooks', 'state', path.basename(stateFile)],
+        });
+        if (backed.backup) journalEntries.push({ original: stateFile, backup: backed.backup });
+      }
       if (installedCount === 0) {
         if (existingStateStat) fs.unlinkSync(stateFile);
       } else {
-        fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-        fs.writeFileSync(stateFile, JSON.stringify({ version: HOOKS_STATE_VERSION, installed: state.installed }, null, 2) + '\n', 'utf8');
+        writeJsonAtomicAt(stateFile, { version: HOOKS_STATE_VERSION, installed: state.installed });
+        if (!existingStateStat) created.push(stateFile);
       }
       stateWritten = true;
     } catch (e) {
       failed.push({ kind: 'hooks-state-write-failed', file: stateFile, error: e && e.message ? e.message : String(e) });
     }
   }
-  return { done, failed, skipped, stateFile: stateRead.file, stateWritten };
+
+  // Her uygulanan install/remove için tek geri alma kaydı (backup undo).
+  let journal = { ok: false, error: 'nothing-to-journal' };
+  if (done.length > 0 || clearedStale.length > 0) {
+    if (journalEntries.length > 0 || created.length > 0) {
+      journal = appendJournal({
+        backupDir: backupRoot,
+        command: journalCommand,
+        entries: journalEntries,
+        created,
+        now,
+        extra: { applied: done.length },
+      });
+    } else {
+      journal = { ok: false, error: 'nothing-to-journal' };
+    }
+  }
+  return { done, failed, skipped, clearedStale, stateFile: stateRead.file, stateWritten, journal };
 }
 
 function mapPlanError(lang, error) {
@@ -860,19 +1005,25 @@ function mapPlanError(lang, error) {
   if (error.code === 'unknown-harness') return t(lang, 'hooks.error.unknownHarness', { id: error.id });
   if (error.code === 'state-invalid') return t(lang, 'hooks.error.stateInvalid', { error: error.error });
   if (error.code === 'no-harness') return t(lang, 'hooks.error.noHarness');
+  if (error.code === 'relative-command') return t(lang, 'hooks.error.relativeCommand', { names: (error.names || []).join(', ') });
   return t(lang, 'hooks.error.generic');
 }
 
-function actionDetail(action) {
+function actionDetail(action, lang = 'en') {
   if (!action) return '';
   if (action.error) return `: ${action.error}`;
   if (action.reason) return `: ${action.reason}`;
   if (action.kind === 'hooks-identical') return ' (already installed)';
+  if (action.kind === 'hooks-edited') return `: ${t(lang, 'hooks.detail.edited', { file: action.file })}`;
+  if (action.kind === 'hooks-absent') {
+    return `: ${t(lang, action.stateRemove ? 'hooks.detail.absentStale' : 'hooks.detail.absent')}`;
+  }
   return '';
 }
 
 function iconOf(action) {
-  if (action.kind === 'hooks-config-invalid') return '✗';
+  if (action.kind === 'hooks-config-invalid' || action.kind === 'hooks-edited') return '✗';
+  if (action.kind === 'hooks-absent') return 'ℹ';
   return '•';
 }
 
@@ -882,8 +1033,29 @@ function logAction(action, lang, log) {
     kind: action.kind,
     harness: action.harness ? `[${action.harness}] ` : '',
     name: action.name || '',
-    detail: actionDetail(action),
+    detail: actionDetail(action, lang),
   }));
+}
+
+// <hubRoot>/hub.signatures.json varsa doğrular (verifyImpl test enjeksiyonu). Yoksa { present:false, ok:true }.
+// signing.js çağrı anında yüklenir: signing → versioning → doctor → hooks döngüsünü kırar.
+function hubSignatureState({ resolved = resolveConfig(), verifyImpl = null } = {}) {
+  const paths = (resolved && resolved.paths) || {};
+  const file = typeof paths.signaturesFile === 'string' && paths.signaturesFile
+    ? paths.signaturesFile
+    : path.join(paths.hubRoot || '.', SIGNATURES_FILE);
+  if (!lstatOrNull(file)) return { present: false, ok: true, errors: [], file };
+  // eslint-disable-next-line global-require
+  const verify = typeof verifyImpl === 'function' ? verifyImpl : require('./signing.js').verifyHubSignatures;
+  let res;
+  try {
+    res = verify({ resolved });
+  } catch {
+    res = { ok: false, errors: ['signature-invalid'] };
+  }
+  const ok = !!(res && res.ok);
+  const errors = res && Array.isArray(res.errors) && res.errors.length > 0 ? res.errors : (ok ? [] : ['signature-invalid']);
+  return { present: true, ok, errors, file };
 }
 
 function hasMutatingAction(plan) {
@@ -893,6 +1065,14 @@ function hasMutatingAction(plan) {
 function hasCodexAction(plan) {
   return (plan.actions || []).some((a) => a.harness === 'codex'
     && ['hooks-add', 'hooks-update', 'hooks-remove', 'hooks-identical'].includes(a.kind));
+}
+
+function hasEditedAction(plan) {
+  return (plan.actions || []).some((a) => a.kind === 'hooks-edited');
+}
+
+function relativeHookNames(entries) {
+  return entries.filter((e) => e.valid && e.hook && e.hook.relativeCommand).map((e) => e.name);
 }
 
 function cmdHooksList({ resolved = resolveConfig(), json = false, log = console.log } = {}) {
@@ -921,6 +1101,7 @@ function cmdHooksList({ resolved = resolveConfig(), json = false, log = console.
       timeout: hook.timeout !== undefined ? ` timeout: ${hook.timeout}s` : '',
       description: hook.description ? ` — ${hook.description}` : '',
     }));
+    if (hook.relativeCommand) log(t(lang, 'hooks.relativeWarning', { name: hook.name }));
   }
   return 0;
 }
@@ -1014,6 +1195,9 @@ function cmdHooksStatus({
       error: row.error ? ` (${row.error})` : '',
     }));
   }
+  for (const name of relativeHookNames(entries)) {
+    log(t(lang, 'hooks.relativeWarning', { name }));
+  }
   return hasInvalid ? 1 : 0;
 }
 
@@ -1021,17 +1205,32 @@ function cmdHooksInstall({
   names = [],
   harnessIds = null,
   apply = false,
+  allowRelative = false,
   resolved = resolveConfig(),
   json = false,
   log = console.log,
   errorLog = console.error,
+  verifyImpl = null,
+  now = new Date(),
 } = {}) {
   const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
-  const plan = buildHooksPlan({ resolved, names, harnessIds, mode: 'install' });
+  // hub.signatures.json varsa önce doğrulanır: başarısızsa --apply reddedilir (hook'lar doğrudan kod çalıştırır).
+  const signature = hubSignatureState({ resolved, verifyImpl });
+  const signatureField = signature.present ? { signature: { ok: signature.ok, errors: signature.errors } } : {};
+  if (apply && signature.present && !signature.ok) {
+    errorLog(t(lang, 'hooks.error.signatureInvalid', { errors: signature.errors.join(', ') }));
+    return 1;
+  }
+  const plan = buildHooksPlan({ resolved, names, harnessIds, mode: 'install', allowRelative });
   if (!plan.ok) {
     errorLog(mapPlanError(lang, plan));
     return 1;
   }
+  const warnSignature = () => {
+    if (signature.present && !signature.ok) {
+      log(t(lang, 'hooks.warn.signatureInvalid', { errors: signature.errors.join(', ') }));
+    }
+  };
   if (json) {
     if (!apply) {
       log(JSON.stringify({
@@ -1039,10 +1238,11 @@ function cmdHooksInstall({
         actions: plan.actions.map(publicAction),
         hooks: plan.hookNames,
         stateFile: plan.stateFile,
+        ...signatureField,
       }, null, 2));
       return 0;
     }
-    const res = applyHooksPlan(plan, { resolved, log: () => {} });
+    const res = applyHooksPlan(plan, { resolved, log: () => {}, now });
     log(JSON.stringify({
       applied: true,
       actions: plan.actions.map(publicAction),
@@ -1052,6 +1252,8 @@ function cmdHooksInstall({
       skipped: res.skipped.map(publicAction),
       stateFile: res.stateFile,
       stateWritten: res.stateWritten,
+      journal: { ok: res.journal.ok, error: res.journal.error || null },
+      ...signatureField,
     }, null, 2));
     return res.failed.length ? 1 : 0;
   }
@@ -1062,14 +1264,18 @@ function cmdHooksInstall({
   for (const action of plan.actions) logAction(action, lang, log);
   if (!hasMutatingAction(plan)) {
     log(t(lang, 'hooks.noChanges'));
-    if (!apply) return 0;
+    if (!apply) {
+      warnSignature();
+      return 0;
+    }
   }
   if (!apply) {
     log(t(lang, 'hooks.previewInstall'));
     if (hasCodexAction(plan)) log(t(lang, 'hooks.codexTrust'));
+    warnSignature();
     return 0;
   }
-  const res = applyHooksPlan(plan, { resolved, log });
+  const res = applyHooksPlan(plan, { resolved, log, now });
   log(t(lang, 'hooks.installApplied', {
     done: res.done.length,
     failed: res.failed.length,
@@ -1087,6 +1293,7 @@ function cmdHooksRemove({
   json = false,
   log = console.log,
   errorLog = console.error,
+  now = new Date(),
 } = {}) {
   const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
   const plan = buildHooksPlan({ resolved, names, harnessIds, mode: 'remove' });
@@ -1094,6 +1301,8 @@ function cmdHooksRemove({
     errorLog(mapPlanError(lang, plan));
     return 1;
   }
+  // Dürüst çıkış kodu: kullanıcı tarafından düzenlenmiş kayıt varsa (dokunulmaz) önizleme ve apply 1 döner.
+  const editedCount = plan.actions.filter((a) => a.kind === 'hooks-edited').length;
   if (json) {
     if (!apply) {
       log(JSON.stringify({
@@ -1101,10 +1310,11 @@ function cmdHooksRemove({
         actions: plan.actions.map(publicAction),
         hooks: plan.hookNames,
         stateFile: plan.stateFile,
+        edited: editedCount,
       }, null, 2));
-      return 0;
+      return editedCount > 0 ? 1 : 0;
     }
-    const res = applyHooksPlan(plan, { resolved, log: () => {} });
+    const res = applyHooksPlan(plan, { resolved, log: () => {}, now });
     log(JSON.stringify({
       applied: true,
       actions: plan.actions.map(publicAction),
@@ -1114,6 +1324,9 @@ function cmdHooksRemove({
       skipped: res.skipped.map(publicAction),
       stateFile: res.stateFile,
       stateWritten: res.stateWritten,
+      clearedStale: res.clearedStale,
+      edited: res.failed.filter((a) => a.kind === 'hooks-edited').length,
+      journal: { ok: res.journal.ok, error: res.journal.error || null },
     }, null, 2));
     return res.failed.length ? 1 : 0;
   }
@@ -1124,18 +1337,23 @@ function cmdHooksRemove({
   for (const action of plan.actions) logAction(action, lang, log);
   if (!hasMutatingAction(plan)) {
     log(t(lang, 'hooks.noChanges'));
-    if (!apply) return 0;
+    if (!apply) return hasEditedAction(plan) ? 1 : 0;
   }
   if (!apply) {
     log(t(lang, 'hooks.previewRemove'));
-    return 0;
+    return hasEditedAction(plan) ? 1 : 0;
   }
-  const res = applyHooksPlan(plan, { resolved, log });
+  const res = applyHooksPlan(plan, { resolved, log, now });
   log(t(lang, 'hooks.removeApplied', {
     done: res.done.length,
     failed: res.failed.length,
     skipped: res.skipped.length,
   }));
+  if (res.clearedStale.length > 0) {
+    log(t(lang, 'hooks.remove.staleState', { names: res.clearedStale.join(', ') }));
+  }
+  const editedApplied = res.failed.filter((a) => a.kind === 'hooks-edited').length;
+  if (editedApplied > 0) log(t(lang, 'hooks.remove.edited', { count: editedApplied }));
   return res.failed.length ? 1 : 0;
 }
 
@@ -1144,10 +1362,12 @@ module.exports = {
   HOOK_EVENTS,
   MANAGED_HARNESS_IDS,
   ADAPTERS,
+  hasRelativeCommand,
   validateHookDefinition,
   collectHookDefinitions,
   buildHooksPlan,
   applyHooksPlan,
+  hubSignatureState,
   cmdHooksList,
   cmdHooksStatus,
   cmdHooksInstall,

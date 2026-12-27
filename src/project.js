@@ -6,11 +6,12 @@ const path = require('path');
 const crypto = require('crypto');
 const { resolveConfig } = require('./config.js');
 const { isValidName, loadCatalog, findCatalogEntry } = require('./setups.js');
-const { buildInstallPlan, applyInstallPlan, FAILURE_KINDS, actionDetail, lockVerificationActions } = require('./setup-install.js');
+const { buildInstallPlan, applyInstallPlan, FAILURE_KINDS, actionDetail, lockVerificationActions, logWarnings } = require('./setup-install.js');
 const { cmdSync } = require('./sync.js');
 const { computeOutdated } = require('./versioning.js');
 const { collectProfiles, missingReferences, matchProfiles } = require('./profiles.js');
 const { TAG_VOCABULARY, detectProjectTags, buildRecommendations } = require('./scan.js');
+const { writeFileAtomic, backupFile, appendJournal } = require('./safe-write.js');
 const { t } = require('./messages.js');
 
 const PROJECT_PROFILE_VERSION = 1;
@@ -156,6 +157,7 @@ function buildProfileSetupPlans({ profile, resolved, env }) {
 }
 
 function logProjectSetupActions({ plan, lang, log }) {
+  logWarnings(plan.warnings, lang, log);
   for (const a of plan.actions) {
     log(t(lang, 'setup.action', {
       icon: FAILURE_KINDS.has(a.kind) ? '✗' : '•',
@@ -313,21 +315,23 @@ function cmdProjectApply({
   } else {
     const baseBackup = backupDir !== undefined ? backupDir : resolved.paths.backupDir;
     try {
-      if (baseStatExists(base) === false) fs.mkdirSync(base, { recursive: true });
-      const baseStat = fs.statSync(base);
-      if (!baseStat.isDirectory()) {
-        errorLog(t(lang, 'project.writeFailed', { message: 'project path is not a directory' }));
-        return 1;
+      // Ezmeyen yedek (projects/<hash>/profile.json → profile.1.json), atomik yazma, tek geri alma kaydı.
+      const hash = crypto.createHash('sha256').update(base).digest('hex').slice(0, 12);
+      let backupPath = null;
+      if (targetStat) {
+        const b = backupFile(target, { backupDir: baseBackup, segments: ['projects', hash, PROJECT_FILE] });
+        if (!b.backup) throw new Error(`backup-${b.status}: ${target}`);
+        backupPath = b.backup;
       }
-      if (targetStat && baseBackup) {
-        const hash = crypto.createHash('sha256').update(base).digest('hex').slice(0, 12);
-        const backupPath = path.join(baseBackup, 'projects', hash, PROJECT_FILE);
-        fs.mkdirSync(path.dirname(backupPath), { recursive: true });
-        fs.copyFileSync(target, backupPath);
-        result.backup = backupPath;
-      }
-      fs.mkdirSync(wiseDir, { recursive: true });
-      fs.writeFileSync(target, content);
+      writeFileAtomic(target, content, 'utf8');
+      result.backup = backupPath;
+      const journal = appendJournal({
+        backupDir: baseBackup, command: 'project apply',
+        entries: backupPath ? [{ original: target, backup: backupPath }] : [],
+        created: targetStat ? [] : [target],
+        extra: { profile: p.name, project: base },
+      });
+      if (journal.ok) result.journal = journal.id;
     } catch (err) {
       errorLog(t(lang, 'project.writeFailed', { message: err && err.message ? err.message : String(err) }));
       return 1;
@@ -392,10 +396,6 @@ function cmdProjectApply({
 
   if (json) log(JSON.stringify(result, null, 2));
   return exitCode;
-}
-
-function baseStatExists(p) {
-  return lstatOrNull(p) !== null;
 }
 
 function cmdProjectReport({ projectDir = '.', resolved = resolveConfig(), json = false, log = console.log } = {}) {

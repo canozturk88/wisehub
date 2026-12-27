@@ -7,6 +7,10 @@ const {
   loadJsonFile, mergeConfig, legacyPaths, LEGACY_PROTECTED, LEGACY_UPDATES,
 } = require('../wisehub.js');
 
+// Legacy modda (config yok) varsayılan dil sistem yerel ayarından gelir. Bu dosyadaki testler Türkçe
+// varsayımını içerdiğinden yerel ayar sabitlenir; böylece CI (en-US) ile yerel makine aynı sonucu verir.
+process.env.LC_ALL = 'tr_TR.UTF-8';
+
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-config-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
 

@@ -97,6 +97,17 @@ function deepClone(value) {
   return value;
 }
 
+// env / headers birer string haritası olmalı: Codex (ve Claude Code) sayı/boolean değerleri yükleyemez.
+function assertStringMap(field, value) {
+  if (value === undefined) return;
+  if (!isPlainObject(value)) throw invalidError(`MCP "${field}" alanı JSON nesnesi olmalı`);
+  for (const key of Object.keys(value)) {
+    if (typeof value[key] !== 'string') {
+      throw invalidError(`MCP "${field}" değerleri metin (string) olmalı: "${key}"`);
+    }
+  }
+}
+
 // Hub MCP server tanımını Codex config.toml alanlarına çevirir:
 // stdio -> command/args/env; HTTP -> url/http_headers.
 function toTomlMcpServer(server) {
@@ -108,12 +119,8 @@ function toTomlMcpServer(server) {
   if (server.args !== undefined && (!Array.isArray(server.args) || server.args.some((a) => typeof a !== 'string'))) {
     throw invalidError('MCP "args" alanı string dizisi olmalı');
   }
-  if (server.env !== undefined && !isPlainObject(server.env)) {
-    throw invalidError('MCP "env" alanı JSON nesnesi olmalı');
-  }
-  if (server.headers !== undefined && !isPlainObject(server.headers)) {
-    throw invalidError('MCP "headers" alanı JSON nesnesi olmalı');
-  }
+  assertStringMap('env', server.env);
+  assertStringMap('headers', server.headers);
 
   if (hasCommand) {
     const nonEmptyEnv = isPlainObject(server.env) && Object.keys(server.env).length > 0;
@@ -345,6 +352,26 @@ function assignPathChecked(obj, path, value, text, index) {
   assignKey(node, last, value);
 }
 
+// TOML tarih/saat: `1979-05-27T07:32:00Z`, `1979-05-27 07:32:00Z` (boşluklu), `07:32:00.999999`.
+const TOML_DATETIME_RE = /^\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})?)?$/;
+const TOML_TIME_RE = /^\d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
+// Sayısal alt çizgi yalnız rakamlar arasında olabilir: `1_000`, `0xdead_beef`; `1__0`, `_1`, `1_` geçersiz.
+function validUnderscores(raw) {
+  const body = raw.replace(/^[+-]/, '').replace(/^0[xob]/i, '');
+  return !body.startsWith('_') && !body.endsWith('_') && !body.includes('__');
+}
+
+// Boşlukla ayrılmış tarih-saat (`1979-05-27 07:32:00Z`) için saat kısmını da tüketip opak metin döndürür.
+function tryParseSpacedDatetime(text, i, j, end, raw) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+  if (j >= end || (text[j] !== ' ' && text[j] !== '\t')) return null;
+  if (!/^\d{2}:\d{2}/.test(text.slice(j + 1, j + 7))) return null;
+  let k = j + 1;
+  while (k < end && /[\d:.Zz+-]/.test(text[k])) k++;
+  const whole = text.slice(i, k);
+  return TOML_DATETIME_RE.test(whole) ? { value: whole, end: k } : null;
+}
+
 function parseBareValueAt(text, i, end) {
   let j = i;
   while (j < end) {
@@ -352,15 +379,21 @@ function parseBareValueAt(text, i, end) {
     if (ch === ',' || ch === ']' || ch === '}' || ch === '#' || ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') break;
     j++;
   }
-  const raw = text.slice(i, j);
+  let raw = text.slice(i, j);
   if (raw === '') throw syntaxError(text, i, 'expected value');
   if (raw === 'true') return { value: true, end: j };
   if (raw === 'false') return { value: false, end: j };
+  const spaced = tryParseSpacedDatetime(text, i, j, end, raw);
+  if (spaced) {
+    raw = spaced.value;
+    j = spaced.end;
+  }
   const cleaned = raw.replace(/_/g, '');
+  if (/_/.test(raw) && !validUnderscores(raw)) throw syntaxError(text, i, `invalid value ${JSON.stringify(raw)}`);
   if (/^[+-]?(?:0|[1-9]\d*)$/.test(cleaned)) return { value: Number(cleaned), end: j };
-  if (/^0x[0-9A-Fa-f]+$/.test(raw)) return { value: parseInt(raw.slice(2), 16), end: j };
-  if (/^0o[0-7]+$/.test(raw)) return { value: parseInt(raw.slice(2), 8), end: j };
-  if (/^0b[01]+$/.test(raw)) return { value: parseInt(raw.slice(2), 2), end: j };
+  if (/^0x[0-9A-Fa-f]+$/.test(cleaned)) return { value: parseInt(cleaned.slice(2), 16), end: j };
+  if (/^0o[0-7]+$/.test(cleaned)) return { value: parseInt(cleaned.slice(2), 8), end: j };
+  if (/^0b[01]+$/.test(cleaned)) return { value: parseInt(cleaned.slice(2), 2), end: j };
   if (/^[+-]?(?:\d+\.\d*|\d*\.\d+)(?:[eE][+-]?\d+)?$/.test(cleaned)
     || /^[+-]?\d+[eE][+-]?\d+$/.test(cleaned)) {
     return { value: Number(cleaned), end: j };
@@ -369,7 +402,7 @@ function parseBareValueAt(text, i, end) {
   if (raw === '-inf') return { value: -Infinity, end: j };
   if (raw === 'nan' || raw === '+nan' || raw === '-nan') return { value: NaN, end: j };
   // Tarih/saat benzeri TOML skalerlerini opak metin olarak koru (MCP alanlarında kullanılmaz).
-  if (/^\d{4}-\d{2}-\d{2}/.test(raw) || /^\d{2}:\d{2}:\d{2}/.test(raw)) return { value: raw, end: j };
+  if (TOML_DATETIME_RE.test(raw) || TOML_TIME_RE.test(raw)) return { value: raw, end: j };
   throw syntaxError(text, i, `invalid value ${JSON.stringify(raw)}`);
 }
 
@@ -517,8 +550,12 @@ function scanToml(text) {
           continue;
         }
         if (text.startsWith('"""', i)) {
+          // Kapanış tırnak koşusu: `"""a""""` = `a"` (kapanış + 1 tırnak), 3..5 geçerli; 6+ hata.
+          let run = 0;
+          while (text[i + run] === '"') run++;
+          if (run > 5) throw syntaxError(text, i, 'too many consecutive quotes in multiline string');
           ml = null;
-          i += 3;
+          i += run;
           continue;
         }
         i++;
@@ -526,8 +563,11 @@ function scanToml(text) {
       }
       if (ml === "'''") {
         if (text.startsWith("'''", i)) {
+          let run = 0;
+          while (text[i + run] === "'") run++;
+          if (run > 5) throw syntaxError(text, i, 'too many consecutive quotes in multiline string');
           ml = null;
-          i += 3;
+          i += run;
           continue;
         }
         i++;
@@ -635,10 +675,16 @@ function ensureObjectPath(root, path, text, index) {
   return node;
 }
 
+// PowerShell 5.1 `Out-File` dosyanın başına BOM (U+FEFF) yazar; TOML ayrıştırıcı için soyulur, yazarken korunur.
+function splitBom(text) {
+  return text.charCodeAt(0) === 0xfeff ? { bom: '\uFEFF', body: text.slice(1) } : { bom: '', body: text };
+}
+
 function parseTomlMcpServers(text, keyPath) {
   try {
     if (typeof text !== 'string') throw invalidError('TOML içeriği metin olmalı');
     validateKeyPathArg(keyPath);
+    text = splitBom(text).body;
     const scan = scanToml(text);
     const servers = {};
     const all = [scan.root, ...scan.tables];
@@ -724,14 +770,68 @@ function trimTrailingTrivia(text, start, end) {
   return cut;
 }
 
+// Tablo kaldırılırken sonunu hesapla: sondaki trivia korunur, ama öncesinde zaten boş satır varsa (ya da tablo
+// dosyanın başındaysa) izleyen tek boş satır da tüketilir — yoksa art arda ikiz boş satırlar kalır.
+function cutEndForRemoval(text, start, end, nl) {
+  const cut = trimTrailingTrivia(text, start, end);
+  const before = text.slice(0, start);
+  const after = text.slice(cut);
+  if ((before.endsWith(nl + nl) || start === 0) && after.startsWith(nl)) return cut + nl.length;
+  return cut;
+}
+
+// Codex'in stdio / streamable-HTTP taşıma biçimlerine özgü anahtarlar; hub taşıma biçimini değiştirdiyse
+// diğer biçimin kalıntıları bırakılmaz (Codex tabloyu yanlış taşıma olarak okurdu).
+const STDIO_TABLE_KEYS = ['command', 'args', 'env'];
+const HTTP_TABLE_KEYS = ['url', 'http_headers', 'env_http_headers', 'bearer_token_env_var'];
+
+// Anahtar koruyan birleşim: mevcut tablo + hub alanları (hub çakışan anahtarda kazanır; bilinmeyen kullanıcı
+// anahtarları — enabled, startup_timeout_sec, cwd, enabled_tools, … — korunur).
+function mergeTableFields(existing, serverFields) {
+  const out = deepClone(isPlainObject(existing) ? existing : {});
+  if (hasOwn(serverFields, 'command')) {
+    for (const key of HTTP_TABLE_KEYS) delete out[key];
+  }
+  if (hasOwn(serverFields, 'url')) {
+    for (const key of STDIO_TABLE_KEYS) delete out[key];
+  }
+  for (const key of Object.keys(serverFields)) assignKey(out, key, deepClone(serverFields[key]));
+  return out;
+}
+
+// inf/nan gibi sonlu olmayan sayılar TOML'de geçerlidir; birleşimde olduğu gibi yazılır.
+function formatTomlMergeValue(value) {
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    if (Number.isNaN(value)) return 'nan';
+    return value > 0 ? 'inf' : '-inf';
+  }
+  return serializeTomlValue(value);
+}
+
+function formatTomlMergedTableBlock(path, fields, newline = '\n') {
+  const lines = [`[${formatTomlTablePath(path)}]`];
+  for (const key of Object.keys(fields)) {
+    lines.push(`${formatTomlKey(key)} = ${formatTomlMergeValue(fields[key])}`);
+  }
+  return lines.join(newline) + newline;
+}
+
+/**
+ * Anahtar koruyan, yerinde birleşim. Sonuç: { status: added|changed|identical, content, preserved, kept }.
+ *   preserved: hub alanı olmayan, korunan kullanıcı anahtarları (sıralı)
+ *   kept:      mevcut tablo yerinde korundu mu (added için false)
+ */
 function mergeTomlMcpServer(existingText, keyPath, serverName, serverFields) {
   const text = existingText === undefined || existingText === null ? '' : existingText;
   if (typeof text !== 'string') throw invalidError('TOML içeriği metin olmalı');
   validateKeyPathArg(keyPath);
   if (typeof serverName !== 'string' || serverName === '') throw invalidError('MCP sunucu adı boş olamaz');
   if (!isPlainObject(serverFields)) throw invalidError('MCP server alanları nesne olmalı');
+  assertStringMap('env', serverFields.env);
+  assertStringMap('http_headers', serverFields.http_headers);
 
-  const scan = scanToml(text);
+  const { bom, body } = splitBom(text);
+  const scan = scanToml(body);
   const basePath = [...keyPath];
   const serverPath = [...basePath, serverName];
 
@@ -739,7 +839,7 @@ function mergeTomlMcpServer(existingText, keyPath, serverName, serverFields) {
   const ancestors = [scan.root, ...scan.tables].filter((sec) => startsWithKeys(basePath, sec.path));
   for (const sec of ancestors) {
     if (sec.array) throw invalidError(`MCP table cannot be an array of tables: [${sec.path.join('.')}]`);
-    const assignments = parseTomlAssignments(text, sec.contentStart, sec.end);
+    const assignments = parseTomlAssignments(body, sec.contentStart, sec.end);
     for (const a of assignments) {
       const full = [...sec.path, ...a.keyPath];
       if (!startsWithKeys(full, basePath)) continue;
@@ -758,28 +858,89 @@ function mergeTomlMcpServer(existingText, keyPath, serverName, serverFields) {
     if (sec.array) throw invalidError(`MCP table cannot be an array of tables: [${sec.path.join('.')}]`);
   }
 
-  const parsed = parseTomlMcpServers(text, keyPath);
+  const parsed = parseTomlMcpServers(body, keyPath);
   if (!parsed.ok) throw invalidError(parsed.error);
   const existing = hasOwn(parsed.servers, serverName) ? parsed.servers[serverName] : undefined;
-  if (targetTables.length > 0 && deepEqualValues(existing, serverFields)) {
-    return { status: 'identical', content: text };
-  }
   // Server yalnızca inline/dotted değilse yukarıdaki tarama zaten engeller.
   if (targetTables.length === 0 && existing !== undefined) {
     throw invalidError(`MCP server "${serverName}" is defined outside a [${formatTomlTablePath(serverPath)}] table; cannot rewrite safely`);
   }
 
-  const nl = text.includes('\r\n') ? '\r\n' : '\n';
-  let result = text;
+  const nl = body.includes('\r\n') ? '\r\n' : '\n';
+  if (targetTables.length === 0) {
+    // Yeni sunucu: dosya sonuna eklenir; mevcut içerik aynen kalır.
+    const base = body.replace(/[ \t\r\n]+$/, '');
+    const block = formatTomlTableBlock(serverPath, serverFields, nl);
+    const content = base.length === 0 ? block : base + nl + nl + block;
+    return { status: 'added', content: bom + content, preserved: [], kept: false };
+  }
+
+  const merged = mergeTableFields(existing, serverFields);
+  const preserved = Object.keys(merged).filter((key) => !hasOwn(serverFields, key)).sort();
+  if (deepEqualValues(existing, merged)) {
+    return { status: 'identical', content: text, preserved, kept: true };
+  }
+
+  // Değişiklik: tablo kendi konumunda yeniden yazılır; alt tablolar ([x.env] …) aynı tabloya içeri alınır.
+  // Tablo başlığından önceki yorumlar önceki bölümün parçası olduğundan olduğu gibi kalır; tabloyu izleyen
+  // boş/yorum satırları (sonraki tabloya ait trivia) yerinde korunur.
+  const main = targetTables.find((sec) => sec.path.length === serverPath.length) || targetTables[0];
+  const block = formatTomlMergedTableBlock(serverPath, merged, nl);
+  const edits = targetTables
+    .map((sec) => ({
+      start: sec.headerStart,
+      end: sec === main ? trimTrailingTrivia(body, sec.headerStart, sec.end) : cutEndForRemoval(body, sec.headerStart, sec.end, nl),
+      block: sec === main ? block : '',
+    }))
+    .sort((a, b) => b.start - a.start);
+  let result = body;
+  for (const edit of edits) {
+    result = result.slice(0, edit.start) + edit.block + result.slice(edit.end);
+  }
+  return { status: 'changed', content: bom + result, preserved, kept: true };
+}
+
+/**
+ * `[keyPath.<serverName>]` tablosunu (ve alt tablolarını) yerinden kaldırır.
+ * Sonuç: { status: removed|absent, content }. Inline/dotted tanımlıysa güvenli yeniden yazılamaz → EINVALID.
+ */
+function removeTomlMcpServer(existingText, keyPath, serverName) {
+  const text = existingText === undefined || existingText === null ? '' : existingText;
+  if (typeof text !== 'string') throw invalidError('TOML içeriği metin olmalı');
+  validateKeyPathArg(keyPath);
+  if (typeof serverName !== 'string' || serverName === '') throw invalidError('MCP sunucu adı boş olamaz');
+
+  const { bom, body } = splitBom(text);
+  const scan = scanToml(body);
+  const serverPath = [...keyPath, serverName];
+  const parsed = parseTomlMcpServers(body, keyPath);
+  if (!parsed.ok) throw invalidError(parsed.error);
+  const targetTables = scan.tables.filter((sec) => startsWithKeys(sec.path, serverPath));
+  for (const sec of targetTables) {
+    if (sec.array) throw invalidError(`MCP table cannot be an array of tables: [${sec.path.join('.')}]`);
+  }
+  if (targetTables.length === 0) {
+    if (hasOwn(parsed.servers, serverName)) {
+      throw invalidError(`MCP server "${serverName}" is defined outside a [${formatTomlTablePath(serverPath)}] table; cannot rewrite safely`);
+    }
+    return { status: 'absent', content: text };
+  }
+
+  const nl = body.includes('\r\n') ? '\r\n' : '\n';
+  let result = body;
+  let reachedEof = false;
   const spans = targetTables.slice().sort((a, b) => b.headerStart - a.headerStart);
   for (const span of spans) {
-    const removeEnd = trimTrailingTrivia(result, span.headerStart, span.end);
+    if (span.end >= result.length) reachedEof = true;
+    const removeEnd = cutEndForRemoval(result, span.headerStart, span.end, nl);
     result = result.slice(0, span.headerStart) + result.slice(removeEnd);
   }
-  const base = result.replace(/[ \t\r\n]+$/, '');
-  const block = formatTomlTableBlock(serverPath, serverFields, nl);
-  const content = base.length === 0 ? block : base + nl + nl + block;
-  return { status: targetTables.length === 0 ? 'added' : 'changed', content };
+  if (reachedEof) {
+    // Dosya sonundaki tablo kaldırıldı: sarkan boşlukları toparla, tek satır sonu bırak.
+    const trimmed = result.replace(/[ \t\r\n]+$/, '');
+    result = trimmed.length === 0 ? '' : trimmed + nl;
+  }
+  return { status: 'removed', content: bom + result };
 }
 
 function readTomlMcpConfig(file, keyPath) {
@@ -810,4 +971,5 @@ module.exports = {
   parseTomlMcpServers,
   readTomlMcpConfig,
   mergeTomlMcpServer,
+  removeTomlMcpServer,
 };

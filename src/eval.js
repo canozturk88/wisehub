@@ -4,31 +4,67 @@
 const fs = require('fs');
 const path = require('path');
 const { resolveConfig } = require('./config.js');
-const { parseSkillFrontmatter } = require('./doctor.js');
+const { parseSkillFrontmatter, stripCode } = require('./doctor.js');
 const { scanSecurity } = require('./security.js');
 const { isValidName } = require('./setups.js');
 const { t } = require('./messages.js');
 
 const MAX_EVAL_BYTES = 1024 * 1024;
 
+// Düz yazı (prose): fenced code blokları (çit uzunluğuna duyarlı) ve satır içi kod ayıklanmış gövde.
+// Yapı/dokümantasyon/netlik kontrolleri bu görünümde çalışır; böylece bir bash bloğundaki "# yorum"
+// başlık, YAML'deki "- öge" liste sayılmaz. Kodun varlığını ölçen kontroller (structure.code,
+// documentation.command) ve toplam boyutu ölçen clarity.concise ham gövdeyi kullanır.
+// documentation.description-alignment (5 puan) eklenirken toplam 100'de kalması için
+// documentation.example 2, documentation.command 3 puana indirildi (documentation toplamı 20).
+const ALIGNMENT_THRESHOLD = 0.3;
+// Açıklama-gövde hizalaması ve çakışma tespiti için ortak stopword listesi (en + tr).
+const STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'when', 'use', 'using', 'used', 'your', 'you', 'are', 'not',
+  'into', 'onto', 'how', 'what', 'which', 'will', 'can', 'all', 'any', 'per', 'via', 'its', 'his', 'her', 'their',
+  've', 'ile', 'için', 'bu', 'bir', 'da', 'de', 'şu', 'her', 'veya', 'ya', 'gibi', 'olan', 'olarak', 'daha', 'en',
+  'çok', 'az', 'tarafından', 'kadar', 'sonra', 'önce', 'göre',
+]);
+
+// Küçük harf, harf/rakam dizisi token'ları (Türkçe karakterler dahil); stopword ve < 3 karakterlikler atılır.
+function tokenizeWords(text) {
+  const matches = String(text || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  return matches.filter((w) => w.length >= 3 && !STOPWORDS.has(w));
+}
+
+// Açıklamadaki anahtar kelimelerin gövdede geçme oranı (0-1). Açıklamada ölçülebilir token yoksa 1 (cezalandırılmaz).
+// Eşleşme: birebir token ya da (>= 4 karakter) birinin diğeriyle başlaması (test/tests gibi çekimler için).
+function descriptionAlignment(description, prose) {
+  const desc = tokenizeWords(description);
+  if (desc.length === 0) return 1;
+  const words = tokenizeWords(prose);
+  const hit = (tok) => words.some((w) => w === tok
+    || (tok.length >= 4 && w.startsWith(tok))
+    || (w.length >= 4 && tok.startsWith(w)));
+  return desc.filter(hit).length / desc.length;
+}
+
 const CHECKS = [
   { id: 'metadata.frontmatter', dimension: 'metadata', points: 10, test: ({ fm }) => !!(fm && fm.ok && fm.fields.name && fm.fields.description) },
   { id: 'metadata.name-match', dimension: 'metadata', points: 5, test: ({ name, fm }) => !!(fm && fm.ok && fm.fields.name === name) },
   { id: 'metadata.description-length', dimension: 'metadata', points: 5, test: ({ fm }) => { const d = fm && fm.ok && fm.fields.description ? fm.fields.description.trim() : ''; return d.length >= 40 && d.length <= 1024; } },
   { id: 'metadata.name-format', dimension: 'metadata', points: 5, test: ({ name }) => isValidName(name) },
-  { id: 'structure.body', dimension: 'structure', points: 5, test: ({ body }) => body.trim().length >= 100 },
-  { id: 'structure.heading', dimension: 'structure', points: 5, test: ({ body }) => /^#{1,6}\s+\S/m.test(body) },
-  { id: 'structure.list', dimension: 'structure', points: 5, test: ({ body }) => /^\s*(?:[-*+]|\d+\.)\s+\S/m.test(body) },
+  { id: 'structure.body', dimension: 'structure', points: 5, test: ({ prose }) => prose.trim().length >= 100 },
+  { id: 'structure.heading', dimension: 'structure', points: 5, test: ({ prose }) => /^#{1,6}\s+\S/m.test(prose) },
+  { id: 'structure.list', dimension: 'structure', points: 5, test: ({ prose }) => /^\s*(?:[-*+]|\d+\.)\s+\S/m.test(prose) },
   { id: 'structure.code', dimension: 'structure', points: 5, test: ({ body }) => (body.match(/```/g) || []).length >= 2 },
-  { id: 'structure.body-size', dimension: 'structure', points: 5, test: ({ body }) => body.trim().length >= 300 && body.length <= 30000 },
-  { id: 'documentation.sections', dimension: 'documentation', points: 5, test: ({ body }) => (body.match(/^#{1,6}\s+\S/gm) || []).length >= 2 },
-  { id: 'documentation.example', dimension: 'documentation', points: 5, test: ({ body }) => /example|usage|örnek|kullanım/i.test(body) },
-  { id: 'documentation.command', dimension: 'documentation', points: 5, test: ({ body }) => /`[^`\n]+`/.test(body) || /!?\[[^\]]*\]\([^)]+\)/.test(body) },
-  { id: 'documentation.no-placeholders', dimension: 'documentation', points: 5, test: ({ body }) => !/\b(?:TODO|FIXME|TBD)\b/.test(body) },
+  { id: 'structure.body-size', dimension: 'structure', points: 5, test: ({ prose }) => prose.trim().length >= 300 && prose.length <= 30000 },
+  { id: 'documentation.sections', dimension: 'documentation', points: 5, test: ({ prose }) => (prose.match(/^#{1,6}\s+\S/gm) || []).length >= 2 },
+  { id: 'documentation.example', dimension: 'documentation', points: 2, test: ({ prose }) => /example|usage|örnek|kullanım/i.test(prose) },
+  { id: 'documentation.command', dimension: 'documentation', points: 3, test: ({ body }) => /`[^`\n]+`/.test(body) || /!?\[[^\]]*\]\([^)]+\)/.test(body) },
+  // Yer tutucu yalnız skill'in kendi düz yazısında satır başındaki görev işareti sayılır (TODO:/FIXME:);
+  // kod bloğundaki ya da satır içi koddaki TODO (ör. "# TODO: implement") göz ardı edilir.
+  { id: 'documentation.no-placeholders', dimension: 'documentation', points: 5, test: ({ prose }) => !/^[ \t]*(?:[-*+][ \t]+)?(?:TODO|FIXME):/m.test(prose) },
+  { id: 'documentation.description-alignment', dimension: 'documentation', points: 5, test: ({ fm, prose }) => descriptionAlignment(fm && fm.ok ? fm.fields.description : '', prose) >= ALIGNMENT_THRESHOLD },
   { id: 'safety.high', dimension: 'safety', points: 12, test: ({ findings }) => !findings.some((f) => f.severity === 'high') },
   { id: 'safety.medium', dimension: 'safety', points: 6, test: ({ findings }) => !findings.some((f) => f.severity === 'medium') },
   { id: 'safety.low', dimension: 'safety', points: 2, test: ({ findings }) => !findings.some((f) => f.severity === 'low') },
-  { id: 'clarity.no-long-line', dimension: 'clarity', points: 5, test: ({ body }) => !body.split(/\r?\n/).some((line) => line.length > 1000) },
+  { id: 'clarity.no-long-line', dimension: 'clarity', points: 5, test: ({ prose }) => !prose.split(/\r?\n/).some((line) => line.length > 1000) },
   { id: 'clarity.concise', dimension: 'clarity', points: 5, test: ({ body }) => body.length <= 15000 },
 ];
 
@@ -88,7 +124,7 @@ function evaluateSkill({ name, skillsDir, findings }) {
   const text = read.text || '';
   const fm = read.text === null ? { ok: false, fields: {}, body: '', error: read.error } : parseSkillFrontmatter(text);
   const body = read.text === null ? '' : (fm.body || '');
-  const ctx = { name, fm, body, findings: findings || [] };
+  const ctx = { name, fm, body, prose: stripCode(body), findings: findings || [] };
   const checks = [];
   const dimensions = {};
   for (const dim of DIMENSIONS) dimensions[dim] = 0;
@@ -757,6 +793,10 @@ module.exports = {
   MAX_EVAL_BYTES,
   CHECKS,
   SCENARIO_FILE,
+  ALIGNMENT_THRESHOLD,
+  STOPWORDS,
+  tokenizeWords,
+  descriptionAlignment,
   evaluateSkills,
   gradeFor,
   parseMinScore,

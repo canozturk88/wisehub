@@ -1,6 +1,6 @@
 {
   "name": "wisehub",
-  "version": "1.19.2",
+  "version": "1.20.0",
   "description": "wisehub — Hub-based skill/agent/MCP setup sync, catalog and update checker for coding agent harnesses (Claude Code, opencode, pi, Codex, Cursor, Copilot)",
   "license": "MIT",
   "repository": {
@@ -33,6 +33,7 @@
     "wisehub.js",
     "src/",
     "skill/",
+    "docs/templates/",
     "README.md",
     "README.tr.md",
     "CHANGELOG.md",

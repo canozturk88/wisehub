@@ -5,11 +5,14 @@ const fs = require('fs');
 const path = require('path');
 const { validateSetup, isValidName } = require('./setups.js');
 const { validateProfile } = require('./profiles.js');
-const { SECURITY_PATTERNS } = require('./security.js');
+const { SECURITY_PATTERNS, isLiteralSecret } = require('./security.js');
 
 const SUBMISSION_TYPES = ['setup', 'profile'];
 const MAX_SUBMISSION_BYTES = 64 * 1024;
-const TEXT_PATTERNS = SECURITY_PATTERNS.filter((p) => p.scope === 'text');
+// Tüm 'text' kapsamlı desenler (yıkıcı komut, uzak kod, encoded komut, hardcoded secret, URL...) + yapısal literal secret.
+// secret-env-read (düşük öncelikli danışma) yalnız talimat dokümanları içindir; JSON payload'larında (tarayıcının
+// mcp/setups/profiles yolu gibi) uygulanmaz — `${API_TOKEN}` placeholder'ı doğru uygulamadır.
+const TEXT_PATTERNS = SECURITY_PATTERNS.filter((p) => p.scope === 'text' && p.code !== 'security.secret-env-read');
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
 
 function isPlainObject(v) {
@@ -54,31 +57,39 @@ function validateSubmission(raw, { type = null } = {}) {
   return { ok: true, type: 'profile', normalized: validated.profile };
 }
 
-function scanStringValue(value, field, findings, seen) {
+// Tek string değer: tüm text desenleri + alan adına göre literal secret. Bulguya değer asla yazılmaz.
+function scanStringValue(value, field, key, findings, seen) {
+  const push = (severity, code) => {
+    const dedup = `${field}\0${code}`;
+    if (seen.has(dedup)) return;
+    seen.add(dedup);
+    findings.push({ severity, code, field: field || '(value)' });
+  };
   for (const pattern of TEXT_PATTERNS) {
-    if (!pattern.regex.test(value)) continue;
-    const key = `${field}\0${pattern.code}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    findings.push({ severity: pattern.severity, code: pattern.code, field: field || '(value)' });
+    if (pattern.regex.test(value)) push(pattern.severity, pattern.code);
   }
+  if (isLiteralSecret(key, value)) push('medium', 'security.hardcoded-secret');
 }
 
+// Normalize edilmiş payload'un TÜM string değerlerini (iç içe dizi/nesne dahil) tarar.
+// Sonuç: { ok, high, medium, low, findings:[{severity, code, field}], scanned }.
 function scanSubmission(payload) {
   const findings = [];
   const seen = new Set();
-  const walk = (value, field) => {
+  let scanned = 0;
+  const walk = (value, field, key) => {
     if (typeof value === 'string') {
-      scanStringValue(value, field, findings, seen);
+      scanned += 1;
+      scanStringValue(value, field, key, findings, seen);
     } else if (Array.isArray(value)) {
-      value.forEach((item, index) => walk(item, `${field}[${index}]`));
+      value.forEach((item, index) => walk(item, `${field}[${index}]`, key));
     } else if (isPlainObject(value)) {
-      for (const key of Object.keys(value)) {
-        walk(value[key], field ? `${field}.${key}` : key);
+      for (const k of Object.keys(value)) {
+        walk(value[k], field ? `${field}.${k}` : k, k);
       }
     }
   };
-  walk(payload, '');
+  walk(payload, '', null);
   findings.sort((a, b) =>
     (SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])
     || compareStrings(a.field, b.field)
@@ -92,6 +103,7 @@ function scanSubmission(payload) {
     high: summary.high,
     medium: summary.medium,
     low: summary.low,
+    scanned,
     findings,
   };
 }

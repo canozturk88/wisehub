@@ -207,3 +207,29 @@ test('history: limit/ref doğrulama, ambiguous, not-found, bozuk limit', () => {
   assert.ok(badLimit.err.includes('--limit') || badLimit.err.includes('0'));
   assert.ok(home && hub);
 });
+
+test('getItemHistory: 50+ snapshot\'ta tarama sessizce kesilmez — snapshotsTruncated/scanned/total raporlanır', () => {
+  const { home, hub, resolved } = mkHub();
+  for (let i = 0; i < 52; i += 1) {
+    createSnapshot({ resolved, label: i === 51 ? 'newest' : null, now: new Date(Date.UTC(2026, 11, 1, 0, 0, 0) + i * 60000) });
+  }
+  const emptyGit = () => ({ status: 0, stdout: '', stderr: '' });
+  const h = getItemHistory({ resolved, item: 'skills/alpha', gitImpl: emptyGit });
+  assert.equal(h.ok, true);
+  assert.equal(h.snapshotsTotal, 52);
+  assert.equal(h.snapshotsScanned, 50);
+  assert.equal(h.snapshotsTruncated, true);
+  assert.equal(h.snapshots.length, 50, 'yalnız taranan 50');
+  assert.equal(h.snapshots[0].label, 'newest', 'en yeni önce');
+  const human = run(cmdRegistryHistory, { item: 'skills/alpha', resolved, gitImpl: emptyGit });
+  assert.equal(human.code, 0);
+  assert.ok(human.out.includes('2 more snapshot(s) exist; scanned the newest 50'), human.out);
+  const few = mkHub();
+  createSnapshot({ resolved: few.resolved, now: new Date('2026-12-20T10:00:00.000Z') });
+  const h2 = getItemHistory({ resolved: few.resolved, item: 'skills/alpha', gitImpl: emptyGit });
+  assert.equal(h2.snapshotsTruncated, false);
+  assert.equal(h2.snapshotsScanned, 1);
+  assert.equal(h2.snapshotsTotal, 1);
+  assert.ok(!run(cmdRegistryHistory, { item: 'skills/alpha', resolved: few.resolved, gitImpl: emptyGit }).out.includes('more snapshot'));
+  assert.ok(home && hub);
+});

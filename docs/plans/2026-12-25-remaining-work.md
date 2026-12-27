@@ -1,7 +1,7 @@
 # wisehub — Kalan İşler / Sonraki Oturum Planı
 
 **Tarih:** 2026-12-25
-**Sürüm:** 1.19.2 (npm + GitHub Release + Pages yayında)
+**Sürüm:** 1.19.2 (npm + GitHub Release + Pages yayında) · **Dal:** `work/1.20-review-followups` → 1.20.0 hazır (552 test: 551 geçiyor, 1 atlandı; bkz. `docs/reviews/2026-12-25-design-review.md`)
 
 ## Mevcut Durum (özet)
 
@@ -30,7 +30,7 @@
 
 Bunlar BMAD v7.3.0 arşivinde yok; kullanıcı onayıyla temizlenebilir/migrate edilebilir:
 
-- [ ] `bmad-ingest` → v7.3.0’da **`bmad-distill`** olarak yeniden adlandırılmış (aynı iş: transcript/thread/not çıkarma). Eski `bmad-ingest` kaldırılıp `bmad-distill` eklenebilir. `collection update` şu an yalnız var olan skill’leri güncelliyor, yeni skill eklemiyor.
+- [ ] `bmad-ingest` → v7.3.0’da **`bmad-distill`** olarak yeniden adlandırılmış (aynı iş: transcript/thread/not çıkarma). Eski `bmad-ingest` kaldırılıp `bmad-distill` eklenebilir. 1.20.0 ile `collection update <ad> --add-new` arşivde yerelde olmayan skill’leri de ekler (`status: 'draft'` katalog girdisiyle); yeniden adlanma için `staleness`/`suggestions` ipuçları raporlanır.
 - [ ] 10 × `bmad-cis-*` (eski v6 Creative Intelligence Suite kalıntıları; v7.3.0 core deposunda yok):
   - `bmad-cis-agent-brainstorming-coach`
   - `bmad-cis-agent-creative-problem-solver`
@@ -65,7 +65,7 @@ Public repo/kaynak adresi bulunamadı; net URL verilirse `catalog.json`’a ekle
 - [ ] Dashboard’a **token/2FA korumalı Apply butonu** eklemek; şu an dashboard salt-okunur, apply CLI’dan:
   `wisehub collection update "<ad>" --apply`
 - [ ] `collection update` akışına **alias / sourcePath** eşlemesi eklemek: `~/.agents/skills/wise-skill-hub` klasörü repo’daki `skill/wisehub` ile eşleşmiyor (şu an her sürümde elle eşitleniyor). Örn. `catalog.json` `sourcePath` alanı veya eşleme tablosu.
-- [ ] `collection update`’e **yeni skill ekleme** desteği (ör. `bmad-distill`) veya ayrı bir `collection add` akışı.
+- [x] `collection update`’e **yeni skill ekleme** desteği (ör. `bmad-distill`) veya ayrı bir `collection add` akışı. → 1.20.0: `collection update --add-new` ve `collection add <owner/repo>` (önizleme + yedekli/günlüklü apply); geri alma `collection update --restore`.
 - [ ] `npm` paketinde `0.0.0-stage` placeholder versiyonu görünüyor (npm staged publishing ilk yayında otomatik oluşturdu); `latest` doğru `1.19.2`. Sorun değil, gerekirse npm desteğiyle temizlenebilir.
 - [ ] Ara sürümler için (1.17.2–1.19.1) ayrı GitHub Release açılmadı; sadece `v1.19.2` Latest olarak açıldı. Tarihsel istenirse eklenebilir.
 

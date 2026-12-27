@@ -77,8 +77,10 @@ function mkHome() {
   writeJson(path.join(hub, 'mcp', 'pgbot.json'), {
     command: 'npx', args: ['-y', 'pkg'], description: 'Postgres MCP', env: { API_TOKEN: '${API_TOKEN}' },
   });
+  // Hook komutu mutlak yol: göreli komutlar (çalışma dizinine bağlı) `hooks install` tarafından reddedilir.
   writeJson(path.join(hub, 'hooks', 'guard.json'), {
-    name: 'guard', description: 'Guard shell', event: 'PreToolUse', matcher: 'Bash', command: 'node guard.js', timeout: 10,
+    name: 'guard', description: 'Guard shell', event: 'PreToolUse', matcher: 'Bash',
+    command: `node "${path.join(hub, 'hooks', 'guard.js')}"`, timeout: 10,
   });
   writeJson(path.join(hub, 'setups', 'web.json'), {
     name: 'web', description: 'Web setup', recommendedBy: 'ali', tags: ['react', 'node'], skills: ['alpha'], agents: [], mcp: [],
@@ -101,6 +103,8 @@ function runCli(args, home, opts = {}) {
     ...process.env,
     HOME: home,
     USERPROFILE: home,
+    // Sabit locale: çıktı dili yalnız config `lang`'e (fixture'larda 'en') bağlı kalır.
+    LC_ALL: 'en_US.UTF-8',
     WSH_GUARD_ALLOW: allowed.join(path.delimiter),
     WSH_GUARD_LOG: guardLog,
     NODE_OPTIONS: `--require "${GUARD}"`,
@@ -223,19 +227,25 @@ test('safety: mutasyon komutları yalnız geçici HOME içinde çalışır; yede
     'changed\n'
   );
 
-  // profile create --apply yalnız yeni profil dosyası ekler
+  // profile create --apply yeni profil dosyası + geri alma günlüğünü (journal.jsonl) ekler; başka şey değişmez
   let before = treeState(home);
   const profCreate = runCli(['profile', 'create', 'newprof', project, '--apply', '--json'], home);
   assert.equal(profCreate.status, 0, profCreate.stderr);
   let diff = diffState(before, treeState(home));
-  assert.deepEqual(diff, { added: ['hub/profiles/newprof.json'], removed: [], changed: [] });
+  // 1.20 (backup/safe-write): uygulanan değişiklikler günün yedek klasörüne journal kaydı bırakır (backup undo için).
+  assert.deepEqual(diff.removed, []);
+  assert.deepEqual(diff.changed, []);
+  assert.deepEqual(diff.added.filter((f) => !/^wise-skill-hub-backup-\d{4}-\d{2}-\d{2}\/journal\.jsonl$/.test(f)), ['hub/profiles/newprof.json']);
+  assert.equal(diff.added.length, 2, diff.added.join(', '));
 
-  // project apply --apply yalnız .wise/profile.json ekler
+  // project apply --apply yalnız .wise/profile.json ekler (1.20: + günün geri alma günlüğüne bir kayıt)
   before = treeState(home);
   const projApply = runCli(['project', 'apply', 'frontend', project, '--apply', '--json'], home);
   assert.equal(projApply.status, 0, projApply.stderr);
   diff = diffState(before, treeState(home));
-  assert.deepEqual(diff, { added: ['project/.wise', 'project/.wise/profile.json'], removed: [], changed: [] });
+  assert.deepEqual(diff.added, ['project/.wise', 'project/.wise/profile.json']);
+  assert.deepEqual(diff.removed, []);
+  assert.deepEqual(diff.changed.filter((f) => !/^wise-skill-hub-backup-\d{4}-\d{2}-\d{2}\/journal\.jsonl$/.test(f)), []);
 
   // lock --apply yalnız hub.lock.json ekler
   before = treeState(home);
@@ -244,10 +254,13 @@ test('safety: mutasyon komutları yalnız geçici HOME içinde çalışır; yede
   diff = diffState(before, treeState(home));
   assert.deepEqual(diff, { added: ['hub/hub.lock.json'], removed: [], changed: [] });
 
-  // sync: kopya→link dönüşümü + eksik link + protected atlama + yedek
+  // sync: kopya→link dönüşümü + eksik link + protected atlama + drift kopyasına dokunmama
   fs.cpSync(path.join(hub, 'skills', 'alpha'), path.join(home, '.claude', 'skills', 'alpha'), { recursive: true });
   fs.cpSync(path.join(hub, 'skills', 'keep'), path.join(home, '.claude', 'skills', 'keep'), { recursive: true });
   write(path.join(hub, 'skills', 'gamma', 'SKILL.md'), '---\nname: gamma\ndescription: Gamma\n---\nBody\n');
+  // drift kopyası: hub'daki alpha ile AYNI ad, FARKLI içerik → asla üzerine yazılmaz/yedeklenmez
+  write(path.join(hub, 'skills', 'driftme', 'SKILL.md'), 'hub surumu\n');
+  write(path.join(home, '.claude', 'skills', 'driftme', 'SKILL.md'), 'ajan surumu\n');
   const syncRes = runCli(['sync'], home);
   assert.equal(syncRes.status, 0, syncRes.stderr);
   const alphaLink = fs.lstatSync(path.join(home, '.claude', 'skills', 'alpha'));
@@ -256,8 +269,12 @@ test('safety: mutasyon komutları yalnız geçici HOME içinde çalışır; yede
   const keepEntry = fs.lstatSync(path.join(home, '.claude', 'skills', 'keep'));
   assert.equal(keepEntry.isSymbolicLink(), false, 'protected hedefe dokunulmamalı');
   assert.equal(keepEntry.isDirectory(), true);
+  const driftEntry = fs.lstatSync(path.join(home, '.claude', 'skills', 'driftme'));
+  assert.equal(driftEntry.isSymbolicLink(), false, 'drift kopyası linke çevrilmemeli');
+  assert.equal(fs.readFileSync(path.join(home, '.claude', 'skills', 'driftme', 'SKILL.md'), 'utf8'), 'ajan surumu\n', 'drift kopyası olduğu gibi kalmalı');
   const backupDir = path.join(home, `wise-skill-hub-backup-${new Date().toISOString().slice(0, 10)}`);
-  assert.ok(fs.existsSync(path.join(backupDir, 'claude', 'alpha', 'SKILL.md')), 'convert yedeği alınmalı');
+  assert.ok(!fs.existsSync(path.join(backupDir, 'claude', 'alpha')), 'özdeş kopya convert edilirken yedek alınmamalı (kaybedilecek şey yok)');
+  assert.ok(!fs.existsSync(path.join(backupDir, 'claude', 'driftme')), 'drift kopyası yedeklenmemeli (dokunulmaz)');
 
   assert.deepEqual(treeState(canary), canaryBefore, 'canary dizini değişmemeli');
 });

@@ -1,0 +1,9 @@
+{
+  "name": "web",
+  "description": "Web setup",
+  "recommendedBy": "ali",
+  "tags": ["node"],
+  "skills": ["alpha"],
+  "agents": [],
+  "mcp": []
+}

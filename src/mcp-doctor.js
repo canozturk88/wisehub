@@ -1,6 +1,7 @@
 'use strict';
-// wisehub — MCP doctor statik motoru + mcp list/doctor komutları.
-// Statik varsayılan: ağa çıkmaz, süreç başlatmaz. Sıfır bağımlılık, Node >= 22.
+// wisehub — MCP doctor statik motoru + mcp list/doctor/test komutları.
+// Statik varsayılan: ağa çıkmaz, süreç başlatmaz. `--live` açıkça istenirse statik sağlıklı sunucular
+// sınırlı eşzamanlılıkla yoklanır. Sıfır bağımlılık, Node >= 22.
 const fs = require('fs');
 const path = require('path');
 const { resolveConfig, loadJsonFile } = require('./config.js');
@@ -9,12 +10,27 @@ const { stripMcpDef, expandMcpEnv, readMcpConfig } = require('./mcp.js');
 const { readTomlMcpConfig } = require('./toml.js');
 const { probeMcpServer } = require('./mcp-probe.js');
 const { redactServerSecrets } = require('./redact.js');
+const { resolveExecutable: spawnResolveExecutable } = require('./spawn.js');
 const { readSetupFile, isValidName } = require('./setups.js');
 const { t } = require('./messages.js');
 
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
 const SEVERITY_RANK = { error: 0, warn: 1, info: 2 };
 const STATUS_RANK = { failed: 0, warning: 1, healthy: 2 };
+const DEFAULT_LIVE_TIMEOUT_MS = 10000;
+const DEFAULT_LIVE_CONCURRENCY = 3;
+// Tam sürüm: 1.2.3, 1.2.3-beta.1, 1.2.3+build; aralık/latest/etiket sabitlenmiş sayılmaz.
+const EXACT_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+// `@scope/name@ver`, `name@ver`, `name`
+const PACKAGE_SPEC_RE = /^(@[^/@\s]+\/[^/@\s]+|[^@\s]+)(?:@([^@\s]+))?$/;
+// Yer tutucu sözdizimleri: `${VAR}` (düz), `${VAR:-varsayılan}` (Claude Code), `${env:VAR}` (Cursor).
+const ANY_PLACEHOLDER_RE = /\$\{[^}]+\}/;
+const CURSOR_PLACEHOLDER_RE = /\$\{env:([A-Za-z_][A-Za-z0-9_]*)(:-[^}]*)?\}/g;
+const PLACEHOLDER_NAME_RES = [
+  /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g,
+  /\$\{env:([A-Za-z_][A-Za-z0-9_]*)(?::[-?][^}]*)?\}/g,
+  /\$\{([A-Za-z_][A-Za-z0-9_]*):[-?][^}]*\}/g,
+];
 
 function isPlainObject(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -58,11 +74,9 @@ function existingExecutable(candidate, platform) {
   return candidate;
 }
 
-function resolveExecutable(command, { env = process.env, platform = process.platform } = {}) {
-  if (typeof command !== 'string') return null;
-  const cmd = command.trim();
-  if (cmd === '') return null;
-  const safeEnv = env && typeof env === 'object' ? env : {};
+// spawn.resolveExecutable büyük/küçük harf duyarsız arama yapmaz (Windows FS'i bunu zaten sağlar); enjekte
+// edilen win32 platformu + büyük/küçük harf duyarlı FS (CI) için eski davranış yedek olarak kalır.
+function resolveExecutableCaseInsensitive(cmd, safeEnv, platform) {
   const isWin = platform === 'win32';
   const exts = isWin ? pathextExtensions(safeEnv) : [];
 
@@ -108,6 +122,41 @@ function resolveExecutable(command, { env = process.env, platform = process.plat
     }
   }
   return null;
+}
+
+// Çözümleme sonuçları çalışma boyunca hatırlanır (env nesnesi + platform + komut başına): PATH taraması
+// dosya istatistiği pahalıdır ve doctor aynı komutu birçok sunucu için sorar.
+const resolveCache = new WeakMap();
+
+/**
+ * Komutu PATH × PATHEXT üzerinden bulur (spawn.resolveExecutable'e delege eder; tam yol ya da null).
+ * Sözleşme deps.js için aynı kalır: string | null.
+ */
+function resolveExecutable(command, { env = process.env, platform = process.platform } = {}) {
+  if (typeof command !== 'string') return null;
+  const cmd = command.trim();
+  if (cmd === '') return null;
+  const safeEnv = env && typeof env === 'object' ? env : {};
+  const cacheKey = `${platform}\u0000${cmd}`;
+  let byCommand = resolveCache.get(safeEnv);
+  if (!byCommand) {
+    byCommand = new Map();
+    resolveCache.set(safeEnv, byCommand);
+  }
+  if (byCommand.has(cacheKey)) return byCommand.get(cacheKey);
+  let found = null;
+  try {
+    found = spawnResolveExecutable(cmd, { env: safeEnv, platform });
+  } catch {
+    found = null;
+  }
+  if (found) {
+    if (platform === 'win32') found = existingExecutable(found, platform) || found;
+  } else if (platform === 'win32') {
+    found = resolveExecutableCaseInsensitive(cmd, safeEnv, platform);
+  }
+  byCommand.set(cacheKey, found);
+  return found;
 }
 
 function stripLeadingUserinfo(value) {
@@ -160,6 +209,76 @@ function isValidHttpUrl(raw) {
   } catch {
     return false;
   }
+}
+
+// Güvenlik tarayıcısıyla aynı muafiyet: loopback üzerinde düz HTTP yereldir, "şifresiz ağ" değildir.
+function isLoopbackHost(host) {
+  const h = String(host == null ? '' : host).toLowerCase().replace(/^\[|\]$/g, '');
+  return h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h === '0.0.0.0'
+    || h === '::ffff:127.0.0.1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+}
+
+// Düz HTTP yalnız loopback dışıysa güvensizdir; geçersiz URL için null (çağıran ayrıca raporlar).
+function isInsecureHttpUrl(raw) {
+  if (!isValidHttpUrl(raw)) return null;
+  const u = new URL(raw);
+  return u.protocol === 'http:' && !isLoopbackHost(u.hostname);
+}
+
+// --- Paket sabitleme (supply-chain sertleştirme) ---
+
+// `npx [-y] pkg`, `bunx pkg`, `pnpm dlx pkg` → paket belirtimi; diğer komutlar → null.
+function runnerPackage(command, args) {
+  const cmd = String(command == null ? '' : command).trim().toLowerCase().replace(/\.(cmd|bat|exe)$/i, '');
+  const list = Array.isArray(args) ? args : [];
+  if (cmd === 'pnpm') {
+    return list[0] === 'dlx' ? firstPackageSpec(list.slice(1)) : null;
+  }
+  if (cmd === 'npx' || cmd === 'bunx') return firstPackageSpec(list);
+  return null;
+}
+
+function firstPackageSpec(args) {
+  for (let i = 0; i < args.length; i++) {
+    const a = String(args[i]);
+    if (a === '--package' || a === '-p') {
+      const v = args[i + 1];
+      if (typeof v === 'string' && !v.startsWith('-')) return v;
+      continue;
+    }
+    if (a.startsWith('--package=')) return a.slice('--package='.length);
+    if (a === '--') continue;
+    if (a.startsWith('-') && a.length > 1) continue;
+    return a;
+  }
+  return null;
+}
+
+// `@scope/name@1.2.3` → { name, version, pinned }; sürüm yok / aralık / latest → pinned false.
+function packagePin(spec) {
+  const s = String(spec == null ? '' : spec);
+  const m = PACKAGE_SPEC_RE.exec(s);
+  const name = m ? m[1] : s;
+  const version = m && m[2] ? m[2] : null;
+  const commitPinned = /#[0-9a-f]{7,40}$/i.test(version || '');
+  return { name, version, pinned: (version !== null && EXACT_VERSION_RE.test(version)) || commitPinned };
+}
+
+function isLocalPackageSpec(spec) {
+  return /^(?:[./~]|[A-Za-z]:[\\/]|file:)/.test(String(spec));
+}
+
+// Yer tutucu içeren komut/paket çözümlenemez; kontrol atlanır.
+function hasAnyPlaceholder(value) {
+  return typeof value === 'string' && ANY_PLACEHOLDER_RE.test(value);
+}
+
+function unpinnedPackageIssue(command, args, lang) {
+  if (hasAnyPlaceholder(command)) return null;
+  const spec = runnerPackage(command, args);
+  if (!spec || hasAnyPlaceholder(spec) || isLocalPackageSpec(spec)) return null;
+  if (packagePin(spec).pinned) return null;
+  return issue(lang, 'warn', 'mcp.unpinned-package', { package: spec });
 }
 
 function issue(lang, severity, code, params = {}) {
@@ -218,14 +337,86 @@ function hasOwn(obj, key) {
   return Object.prototype.hasOwnProperty.call(obj, key);
 }
 
-function hasUnresolvedPlaceholder(value, missingSet) {
-  if (typeof value !== 'string' || missingSet.size === 0) return false;
-  const re = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
-  let m;
-  while ((m = re.exec(value)) !== null) {
-    if (missingSet.has(m[1])) return true;
+function hasUnresolvedPlaceholder(value) {
+  // Herhangi bir yer tutucu (`${VAR}`, `${VAR:-default}`, `${env:VAR}`) kalmışsa komut/URL çözümlenemez.
+  return hasAnyPlaceholder(value);
+}
+
+function collectCursorPlaceholders(value, out) {
+  if (typeof value !== 'string') return;
+  for (const m of value.matchAll(CURSOR_PLACEHOLDER_RE)) out.push({ name: m[1], hasDefault: !!m[2] });
+}
+
+function cursorPlaceholders(server) {
+  const found = [];
+  const scan = (v) => collectCursorPlaceholders(v, found);
+  scan(server.command);
+  if (Array.isArray(server.args)) server.args.forEach(scan);
+  for (const map of [server.env, server.headers, server.http_headers]) {
+    if (isPlainObject(map)) Object.values(map).forEach(scan);
   }
-  return false;
+  scan(server.url);
+  return found;
+}
+
+// Genişletme + eksik env: düz `${VAR}` expandMcpEnv'den; Cursor `${env:VAR}` (varsayılanı yoksa) burada
+// eklenir. Varsayılanlı yer tutucular (`${VAR:-x}`, `${env:VAR:-x}`) eksik sayılmaz.
+function expandForDoctor(server, env) {
+  const ex = expandMcpEnv(server, env);
+  const envObj = env && typeof env === 'object' ? env : {};
+  const missing = [...ex.missing];
+  const seen = new Set(missing);
+  for (const ph of cursorPlaceholders(ex.server)) {
+    if (ph.hasDefault || seen.has(ph.name)) continue;
+    if (!Object.prototype.hasOwnProperty.call(envObj, ph.name)) {
+      seen.add(ph.name);
+      missing.push(ph.name);
+    }
+  }
+  return { server: ex.server, missing };
+}
+
+function serverType(server) {
+  return typeof server.type === 'string' ? server.type.trim().toLowerCase() : '';
+}
+
+function transportOf(server) {
+  return typeof server.url === 'string' && server.url.length > 0 ? 'http' : 'stdio';
+}
+
+function probeTargetOf(effective) {
+  return { ...effective, env: isPlainObject(effective.env) ? effective.env : {} };
+}
+
+// Hub ve harness girdileri için ortak statik kontroller.
+function inspectServer(server, raw, { lang, env }) {
+  const issues = [];
+  const expanded = expandForDoctor(server, env);
+  const effective = expanded.server;
+  if (expanded.missing.length > 0) {
+    issues.push(issue(lang, 'error', 'mcp.env-missing', { vars: expanded.missing.join(', ') }));
+  }
+  if (serverType(server) === 'sse') {
+    issues.push(issue(lang, 'warn', 'mcp.unsupported-transport', { type: 'sse' }));
+  }
+  const transport = transportOf(server);
+  if (transport === 'stdio') {
+    const unpinned = unpinnedPackageIssue(server.command, server.args, lang);
+    if (unpinned) issues.push(unpinned);
+    if (!hasUnresolvedPlaceholder(effective.command)
+      && resolveExecutable(effective.command, { env }) === null) {
+      issues.push(issue(lang, 'error', 'mcp.command-not-found', {
+        command: displayRawCommand(raw.command),
+      }));
+    }
+  } else if (!hasUnresolvedPlaceholder(effective.url)) {
+    if (!isValidHttpUrl(effective.url)) {
+      issues.push(issue(lang, 'error', 'mcp.invalid-url', { url: redactUrl(effective.url) }));
+    } else if (isInsecureHttpUrl(effective.url)) {
+      issues.push(issue(lang, 'warn', 'mcp.insecure-url', { url: redactUrl(effective.url) }));
+    }
+  }
+  return { transport, issues, effective };
 }
 
 function inspectHubDefinition(raw, { lang, env }) {
@@ -234,7 +425,7 @@ function inspectHubDefinition(raw, { lang, env }) {
     server = stripMcpDef(raw).server;
   } catch (e) {
     const detail = e && e.message ? e.message : String(e);
-    return { transport: 'unknown', issues: [issue(lang, 'error', 'mcp.invalid', { detail })] };
+    return { transport: 'unknown', issues: [issue(lang, 'error', 'mcp.invalid', { detail })], effective: null };
   }
   const issues = [];
   const hasDescription = isPlainObject(raw)
@@ -243,28 +434,34 @@ function inspectHubDefinition(raw, { lang, env }) {
   if (!hasDescription) {
     issues.push(issue(lang, 'warn', 'mcp.no-description'));
   }
-  const expanded = expandMcpEnv(server, env);
-  const effective = expanded.server;
-  const missingSet = new Set(expanded.missing);
-  if (expanded.missing.length > 0) {
-    issues.push(issue(lang, 'error', 'mcp.env-missing', { vars: expanded.missing.join(', ') }));
+  const inspected = inspectServer(server, server, { lang, env });
+  return {
+    transport: inspected.transport,
+    issues: [...issues, ...inspected.issues],
+    effective: inspected.effective,
+  };
+}
+
+function stringMapIssue(field, value, lang, code) {
+  if (value === undefined) return null;
+  if (!isPlainObject(value) || Object.values(value).some((v) => typeof v !== 'string')) {
+    return issue(lang, 'error', code, { field });
   }
-  const transport = typeof server.url === 'string' && server.url.length > 0 ? 'http' : 'stdio';
-  if (transport === 'stdio') {
-    if (!hasUnresolvedPlaceholder(effective.command, missingSet)
-      && resolveExecutable(effective.command, { env }) === null) {
-      issues.push(issue(lang, 'error', 'mcp.command-not-found', {
-        command: displayRawCommand(server.command),
-      }));
-    }
-  } else if (!hasUnresolvedPlaceholder(effective.url, missingSet)) {
-    if (!isValidHttpUrl(effective.url)) {
-      issues.push(issue(lang, 'error', 'mcp.invalid-url', { url: redactUrl(effective.url) }));
-    } else if (new URL(effective.url).protocol === 'http:') {
-      issues.push(issue(lang, 'warn', 'mcp.insecure-url', { url: redactUrl(effective.url) }));
-    }
+  return null;
+}
+
+// Harness config girdisinin biçimi: args string dizisi; env/headers string değerli nesne.
+function harnessShapeIssues(entry, lang) {
+  const issues = [];
+  if (entry.args !== undefined && (!Array.isArray(entry.args) || entry.args.some((a) => typeof a !== 'string'))) {
+    issues.push(issue(lang, 'error', 'mcp.invalid-args', { field: 'args' }));
   }
-  return { transport, issues };
+  const envIssue = stringMapIssue('env', entry.env, lang, 'mcp.invalid-env');
+  if (envIssue) issues.push(envIssue);
+  const headers = entry.headers !== undefined ? entry.headers : entry.http_headers;
+  const headersIssue = stringMapIssue('headers', headers, lang, 'mcp.invalid-headers');
+  if (headersIssue) issues.push(headersIssue);
+  return issues;
 }
 
 function inspectHarnessEntry(name, entry, { lang, env }) {
@@ -275,31 +472,15 @@ function inspectHarnessEntry(name, entry, { lang, env }) {
     return {
       transport: 'unknown',
       issues: [issue(lang, 'error', 'harness.mcp-server-invalid', { name })],
+      effective: null,
     };
   }
-  const issues = [];
-  const expanded = expandMcpEnv(entry, env);
-  const effective = expanded.server;
-  const missingSet = new Set(expanded.missing);
-  if (expanded.missing.length > 0) {
-    issues.push(issue(lang, 'error', 'mcp.env-missing', { vars: expanded.missing.join(', ') }));
-  }
-  const transport = hasUrl ? 'http' : 'stdio';
-  if (transport === 'stdio') {
-    if (!hasUnresolvedPlaceholder(effective.command, missingSet)
-      && resolveExecutable(effective.command, { env }) === null) {
-      issues.push(issue(lang, 'error', 'mcp.command-not-found', {
-        command: displayRawCommand(entry.command),
-      }));
-    }
-  } else if (!hasUnresolvedPlaceholder(effective.url, missingSet)) {
-    if (!isValidHttpUrl(effective.url)) {
-      issues.push(issue(lang, 'error', 'mcp.invalid-url', { url: redactUrl(effective.url) }));
-    } else if (new URL(effective.url).protocol === 'http:') {
-      issues.push(issue(lang, 'warn', 'mcp.insecure-url', { url: redactUrl(effective.url) }));
-    }
-  }
-  return { transport, issues };
+  const inspected = inspectServer(entry, entry, { lang, env });
+  return {
+    transport: inspected.transport,
+    issues: [...harnessShapeIssues(entry, lang), ...inspected.issues],
+    effective: inspected.effective,
+  };
 }
 
 function buildHubRecord(name, file, { lang, env }) {
@@ -312,6 +493,7 @@ function buildHubRecord(name, file, { lang, env }) {
         issues: [issue(lang, 'error', 'mcp.invalid', { detail: read.error })],
       }),
       value: null,
+      effective: null,
     };
   }
   const inspected = inspectHubDefinition(read.value, { lang, env });
@@ -320,6 +502,7 @@ function buildHubRecord(name, file, { lang, env }) {
       name, source: 'hub', transport: inspected.transport, issues: inspected.issues,
     }),
     value: read.value,
+    effective: inspected.effective,
   };
 }
 
@@ -336,24 +519,108 @@ function sortServers(servers) {
     });
 }
 
+// --- Canlı prob (--live) ---
+
+function liveErrorCode(probe) {
+  if (probe && typeof probe.code === 'string' && probe.code) return probe.code;
+  const msg = String(probe && probe.error != null ? probe.error : '');
+  if (/timeout/i.test(msg)) return 'timeout';
+  if (msg.trim() === '') return 'no-response';
+  return 'probe-failed';
+}
+
+function liveFailureDetail(live) {
+  return live.message ? `${live.error}: ${live.message}` : live.error;
+}
+
+// Prob sonucunu kayda işler: başarısızsa `mcp.live-failed` error issue; başarılıysa (doctor --live'da)
+// `mcp.live-ok` info issue. Kayda `live: { ok, tools, error, message, stderrTail, durationMs }` yazılır.
+function applyLiveResult(item, probe, { lang, infoOnSuccess = true }) {
+  const ok = !!(probe && probe.ok === true);
+  const redact = (text) => (text == null ? null : redactServerSecrets(String(text), item.probeTarget));
+  const tools = ok && Array.isArray(probe.tools) ? probe.tools.filter((n) => typeof n === 'string') : [];
+  const durationMs = probe && Number.isFinite(probe.durationMs) ? probe.durationMs : null;
+  const record = item.record;
+  if (ok) {
+    record.live = { ok: true, tools, toolCount: tools.length, error: null, message: null, stderrTail: null, durationMs };
+    if (infoOnSuccess) {
+      record.issues = sortIssues([...record.issues, issue(lang, 'info', 'mcp.live-ok', {
+        tools: tools.length, durationMs: durationMs == null ? '-' : durationMs,
+      })]);
+    }
+  } else {
+    const live = {
+      ok: false,
+      tools: [],
+      toolCount: 0,
+      error: liveErrorCode(probe),
+      message: redact(probe && probe.error != null ? probe.error : 'no response'),
+      stderrTail: redact(probe && probe.stderrTail),
+      durationMs,
+    };
+    record.live = live;
+    record.issues = sortIssues([...record.issues, issue(lang, 'error', 'mcp.live-failed', {
+      detail: liveFailureDetail(live),
+    })]);
+  }
+  record.status = deriveStatus(record.issues);
+}
+
+// Sınırlı eşzamanlılıkla prob kuyruğu; her sunucunun kendi timeout'u probeMcpServer'da vardır.
+async function probeItems(items, { probeImpl, env, timeoutMs, concurrency, platform, lang }) {
+  const queue = items.filter((x) => x.record.status === 'healthy' && x.probeTarget);
+  if (queue.length === 0) return { probed: 0 };
+  const limit = Number.isInteger(concurrency) && concurrency > 0 ? concurrency : DEFAULT_LIVE_CONCURRENCY;
+  let probed = 0;
+  const worker = async () => {
+    while (queue.length > 0) {
+      const item = queue.shift();
+      let probe = null;
+      try {
+        probe = await probeImpl(item.probeTarget, { env, timeoutMs, ...(platform ? { platform } : {}) });
+      } catch (e) {
+        probe = { ok: false, error: e && e.message ? e.message : String(e) };
+      }
+      probed += 1;
+      applyLiveResult(item, probe, { lang });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, () => worker()));
+  return { probed };
+}
+
 /**
- * Statik MCP sağlık denetimi: hub tanımları + etkin harness JSON MCP config'leri.
- * Ağa çıkmaz, süreç başlatmaz, hiçbir şey yazmaz.
- * @param {{ resolved?: object, env?: object }} [opts]
- * @returns {{ summary: { healthy: number, warning: number, failed: number, servers: number }, servers: object[] }}
+ * MCP sağlık denetimi: hub tanımları + etkin harness MCP config'leri (JSON ve Codex TOML).
+ * Varsayılan statik: ağa çıkmaz, süreç başlatmaz, hiçbir şey yazmaz. `live: true` ise statik sağlıklı
+ * sunucular sınırlı eşzamanlılıkla yoklanır ve kayıtlara `live: { ok, tools, error, durationMs }` eklenir.
+ * @param {{ resolved?: object, env?: object, live?: boolean, timeoutMs?: number, liveConcurrency?: number, probeImpl?: Function, platform?: string }} [opts]
+ * @returns {Promise<{ summary: { healthy: number, warning: number, failed: number, servers: number }, servers: object[] }>}
  */
-function runMcpDoctor({ resolved = resolveConfig(), env = process.env } = {}) {
+async function runMcpDoctor({
+  resolved = resolveConfig(),
+  env = process.env,
+  live = false,
+  timeoutMs = DEFAULT_LIVE_TIMEOUT_MS,
+  liveConcurrency = DEFAULT_LIVE_CONCURRENCY,
+  probeImpl = probeMcpServer,
+  platform,
+} = {}) {
   const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
   const paths = (resolved && resolved.paths) || {};
   const safeEnv = env && typeof env === 'object' ? env : {};
-  const records = [];
+  const items = [];
 
   // --- Hub MCP tanımları ---
   for (const fileName of listJsonFiles(paths.mcpDir)) {
     const name = fileName.slice(0, -'.json'.length);
     const file = path.join(paths.mcpDir, fileName);
     const loaded = buildHubRecord(name, file, { lang, env: safeEnv });
-    if (loaded) records.push(loaded.record);
+    if (loaded) {
+      items.push({
+        record: loaded.record,
+        probeTarget: loaded.effective ? probeTargetOf(loaded.effective) : null,
+      });
+    }
   }
 
   // --- Harness MCP yapılandırmaları ---
@@ -368,10 +635,13 @@ function runMcpDoctor({ resolved = resolveConfig(), env = process.env } = {}) {
     if (h.mcp.format === 'toml') {
       const read = readTomlMcpConfig(h.mcp.configPath, h.mcp.keyPath);
       if (!read.ok) {
-        records.push(makeRecord({
-          name: h.id, source: h.id, transport: 'config',
-          issues: [issue(lang, 'error', 'harness.mcp-config-invalid', { detail: read.error || 'invalid config' })],
-        }));
+        items.push({
+          record: makeRecord({
+            name: h.id, source: h.id, transport: 'config',
+            issues: [issue(lang, 'error', 'harness.mcp-config-invalid', { detail: read.error || 'invalid config' })],
+          }),
+          probeTarget: null,
+        });
         continue;
       }
       if (!read.exists) continue;
@@ -382,19 +652,25 @@ function runMcpDoctor({ resolved = resolveConfig(), env = process.env } = {}) {
           entry = { ...entry, headers: entry.http_headers };
         }
         const inspected = inspectHarnessEntry(name, entry, { lang, env: safeEnv });
-        records.push(makeRecord({
-          name, source: h.id, transport: inspected.transport, issues: inspected.issues,
-        }));
+        items.push({
+          record: makeRecord({
+            name, source: h.id, transport: inspected.transport, issues: inspected.issues,
+          }),
+          probeTarget: inspected.effective ? probeTargetOf(inspected.effective) : null,
+        });
       }
       continue;
     }
     if (h.mcp.format !== 'json') continue;
     const read = readMcpConfig(h.mcp.configPath);
     if (!read.ok) {
-      records.push(makeRecord({
-        name: h.id, source: h.id, transport: 'config',
-        issues: [issue(lang, 'error', 'harness.mcp-config-invalid', { detail: read.error || 'invalid config' })],
-      }));
+      items.push({
+        record: makeRecord({
+          name: h.id, source: h.id, transport: 'config',
+          issues: [issue(lang, 'error', 'harness.mcp-config-invalid', { detail: read.error || 'invalid config' })],
+        }),
+        probeTarget: null,
+      });
       continue;
     }
     if (!read.exists) continue;
@@ -412,25 +688,35 @@ function runMcpDoctor({ resolved = resolveConfig(), env = process.env } = {}) {
     }
     if (missing) continue;
     if (!isPlainObject(container)) {
-      records.push(makeRecord({
-        name: h.id, source: h.id, transport: 'config',
-        issues: [issue(lang, 'error', 'harness.mcp-config-invalid', {
-          detail: `"${keyPath.join('.') || 'mcpServers'}" must be a JSON object`,
-        })],
-      }));
+      items.push({
+        record: makeRecord({
+          name: h.id, source: h.id, transport: 'config',
+          issues: [issue(lang, 'error', 'harness.mcp-config-invalid', {
+            detail: `"${keyPath.join('.') || 'mcpServers'}" must be a JSON object`,
+          })],
+        }),
+        probeTarget: null,
+      });
       continue;
     }
 
     const entries = Object.entries(container).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     for (const [name, entry] of entries) {
       const inspected = inspectHarnessEntry(name, entry, { lang, env: safeEnv });
-      records.push(makeRecord({
-        name, source: h.id, transport: inspected.transport, issues: inspected.issues,
-      }));
+      items.push({
+        record: makeRecord({
+          name, source: h.id, transport: inspected.transport, issues: inspected.issues,
+        }),
+        probeTarget: inspected.effective ? probeTargetOf(inspected.effective) : null,
+      });
     }
   }
 
-  const servers = sortServers(records);
+  if (live) {
+    await probeItems(items, { probeImpl, env: safeEnv, timeoutMs, concurrency: liveConcurrency, platform, lang });
+  }
+
+  const servers = sortServers(items.map((x) => x.record));
   const summary = { healthy: 0, warning: 0, failed: 0, servers: servers.length };
   for (const s of servers) {
     if (s.status === 'healthy') summary.healthy++;
@@ -442,18 +728,21 @@ function runMcpDoctor({ resolved = resolveConfig(), env = process.env } = {}) {
 
 function extractEnvVars(server) {
   const names = new Set();
+  const scanValue = (value) => {
+    if (typeof value !== 'string') return;
+    for (const re of PLACEHOLDER_NAME_RES) {
+      for (const m of value.matchAll(re)) names.add(m[1]);
+    }
+  };
   const scan = (obj) => {
     if (!isPlainObject(obj)) return;
-    for (const key of Object.keys(obj)) {
-      const value = obj[key];
-      if (typeof value !== 'string') continue;
-      const re = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
-      let m;
-      while ((m = re.exec(value)) !== null) names.add(m[1]);
-    }
+    for (const value of Object.values(obj)) scanValue(value);
   };
   scan(server.env);
   scan(server.headers);
+  scan(server.http_headers);
+  scanValue(server.url);
+  if (Array.isArray(server.args)) server.args.forEach(scanValue);
   return [...names].sort();
 }
 
@@ -530,9 +819,23 @@ function cmdMcpList({ resolved = resolveConfig(), json = false, log = console.lo
   return 0;
 }
 
-function cmdMcpDoctor({ resolved = resolveConfig(), json = false, log = console.log } = {}) {
+async function cmdMcpDoctor({
+  resolved = resolveConfig(),
+  json = false,
+  log = console.log,
+  err = console.error,
+  live = false,
+  timeoutMs = DEFAULT_LIVE_TIMEOUT_MS,
+  liveConcurrency = DEFAULT_LIVE_CONCURRENCY,
+  env = process.env,
+  probeImpl = probeMcpServer,
+} = {}) {
   const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
-  const res = runMcpDoctor({ resolved });
+  if (live && (!Number.isInteger(timeoutMs) || timeoutMs <= 0)) {
+    err(t(lang, 'mcp.invalidTimeout', { value: timeoutMs }));
+    return 1;
+  }
+  const res = await runMcpDoctor({ resolved, env, live, timeoutMs, liveConcurrency, probeImpl });
   if (json === true) {
     log(JSON.stringify(res, null, 2));
     return res.summary.failed > 0 ? 1 : 0;
@@ -596,6 +899,8 @@ async function cmdMcpTest({
     return 1;
   }
   const { record } = loaded;
+  const item = { record, probeTarget: null };
+  record.issues = record.issues.slice();
   let issues = record.issues;
   let status = record.status;
   let liveResult = null;
@@ -603,26 +908,17 @@ async function cmdMcpTest({
   if (live && status !== 'failed') {
     const server = stripMcpDef(loaded.value).server;
     const ex = expandMcpEnv(server, safeEnv);
-    const probe = await probeImpl(
-      { ...ex.server, env: ex.server.env || {} },
-      { env: safeEnv, timeoutMs }
-    );
-    if (probe && probe.ok === true) {
-      liveResult = { ok: true, tools: Array.isArray(probe.tools) ? probe.tools : [] };
-    } else {
-      liveResult = { ok: false, tools: [] };
-      const rawDetail = probe && probe.error ? probe.error : 'unknown';
-      const detail = redactServerSecrets(rawDetail, ex.server);
-      issues = sortIssues([
-        ...issues,
-        {
-          severity: 'error',
-          code: 'mcp.live-failed',
-          message: t(lang, 'mcp.issue.mcp.live-failed', { detail }),
-        },
-      ]);
-      status = deriveStatus(issues);
+    item.probeTarget = { ...ex.server, env: ex.server.env || {} };
+    let probe = null;
+    try {
+      probe = await probeImpl(item.probeTarget, { env: safeEnv, timeoutMs });
+    } catch (e) {
+      probe = { ok: false, error: e && e.message ? e.message : String(e) };
     }
+    applyLiveResult(item, probe, { lang, infoOnSuccess: false });
+    issues = record.issues;
+    status = record.status;
+    liveResult = record.live;
   }
 
   const result = {
@@ -661,6 +957,10 @@ module.exports = {
   resolveExecutable,
   redactUrl,
   isValidHttpUrl,
+  isLoopbackHost,
+  isInsecureHttpUrl,
+  runnerPackage,
+  packagePin,
   runMcpDoctor,
   cmdMcpList,
   cmdMcpDoctor,

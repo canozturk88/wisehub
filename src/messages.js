@@ -949,6 +949,33 @@ const MESSAGES = {
   },
 };
 
+// Alan bazlı mesaj parçaları: src/messages-<alan>.js dosyaları { en: {...}, tr: {...} } döndürür.
+// Tek dosya büyümesin diye yeni anahtarlar kendi parça dosyasına yazılır. Olmayan dosya yok sayılır;
+// parça anahtarları ana tabloda zaten var olanları ezmez (ana tablo kazanır).
+const fs = require('fs');
+const path = require('path');
+
+const MESSAGE_FRAGMENTS = [
+  'messages-cli', 'messages-security', 'messages-install', 'messages-registry',
+  'messages-collection', 'messages-sync', 'messages-doctor', 'messages-mcp',
+  'messages-usage', 'messages-marketplace', 'messages-backup', 'messages-core',
+];
+
+for (const name of MESSAGE_FRAGMENTS) {
+  const file = path.join(__dirname, `${name}.js`);
+  if (!fs.existsSync(file)) continue;
+  // eslint-disable-next-line import/no-dynamic-require, global-require
+  const fragment = require(file);
+  if (!fragment || typeof fragment !== 'object') continue;
+  for (const lang of ['en', 'tr']) {
+    const table = fragment[lang];
+    if (!table || typeof table !== 'object') continue;
+    for (const key of Object.keys(table)) {
+      if (!Object.prototype.hasOwnProperty.call(MESSAGES[lang], key)) MESSAGES[lang][key] = table[key];
+    }
+  }
+}
+
 function t(lang, key, params = {}) {
   const table = MESSAGES[lang] || MESSAGES.en;
   if (!Object.prototype.hasOwnProperty.call(table, key)) {

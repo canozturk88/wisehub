@@ -6,6 +6,7 @@ const path = require('path');
 const { resolveConfig, loadJsonFile } = require('./config.js');
 const { isValidName, loadCatalog } = require('./setups.js');
 const { TAG_VOCABULARY, detectProjectTags, buildRecommendations } = require('./scan.js');
+const { writeFileAtomic, backupFile, appendJournal } = require('./safe-write.js');
 const { t } = require('./messages.js');
 
 const PROFILE_VERSION = 1;
@@ -311,20 +312,15 @@ function cmdProfileMatch({ projectDir = '.', resolved = resolveConfig(), json = 
   return 0;
 }
 
-function writeProfileFile({ target, profilesDir, content, backupBase, fsImpl = fs }) {
-  if (fsImpl.existsSync(target)) {
+// Profil dosyasını yazar: içerik aynıysa dokunmaz; var olan hedefi ezmeyen yedeğe alır (a.json → a.1.json),
+// atomik yazar ve tek geri alma kaydı ekler (command: 'profile create').
+function writeProfileFile({ target, profilesDir, content, backupBase, now = new Date(), name = null }) {
+  if (fs.existsSync(target)) {
     try {
-      if (fsImpl.readFileSync(target, 'utf8') === content) return { unchanged: true, backup: null };
+      if (fs.readFileSync(target, 'utf8') === content) return { unchanged: true, backup: null, journal: null };
     } catch {
       // okunamayan hedef üzerine yazılacak (yedeklenebilirse)
     }
-  }
-  let backup = null;
-  if (fsImpl.existsSync(target) && backupBase) {
-    const backupTarget = path.join(backupBase, 'hub', 'profiles', path.basename(target));
-    fsImpl.mkdirSync(path.dirname(backupTarget), { recursive: true });
-    fsImpl.copyFileSync(target, backupTarget);
-    backup = backupTarget;
   }
   const dirStat = lstatOrNull(profilesDir);
   if (dirStat && (dirStat.isSymbolicLink() || !dirStat.isDirectory())) {
@@ -332,9 +328,28 @@ function writeProfileFile({ target, profilesDir, content, backupBase, fsImpl = f
     e.code = 'EPROFILES';
     throw e;
   }
-  fsImpl.mkdirSync(profilesDir, { recursive: true });
-  fsImpl.writeFileSync(target, content);
-  return { unchanged: false, backup };
+  const existed = fs.existsSync(target);
+  let backup = null;
+  if (existed && backupBase) {
+    const b = backupFile(target, { backupDir: backupBase, segments: ['hub', 'profiles', path.basename(target)] });
+    if (!b.backup) {
+      const e = new Error(`backup-${b.status}: ${target}`);
+      e.code = 'EPROFILES';
+      throw e;
+    }
+    backup = b.backup;
+  }
+  writeFileAtomic(target, content, 'utf8');
+  let journal = null;
+  if (backupBase) {
+    journal = appendJournal({
+      backupDir: backupBase, command: 'profile create', now,
+      entries: backup ? [{ original: target, backup }] : [],
+      created: existed ? [] : [target],
+      extra: name ? { profile: name } : {},
+    });
+  }
+  return { unchanged: false, backup, journal };
 }
 
 function cmdProfileCreate({
@@ -408,7 +423,7 @@ function cmdProfileCreate({
   const backupBase = backupDir !== undefined ? backupDir : paths.backupDir;
   let outcome;
   try {
-    outcome = writeProfileFile({ target, profilesDir, content, backupBase });
+    outcome = writeProfileFile({ target, profilesDir, content, backupBase, name });
   } catch (err) {
     errorLog(t(lang, 'profile.writeFailed', { message: err && err.message ? err.message : String(err) }));
     return 1;
@@ -420,11 +435,13 @@ function cmdProfileCreate({
   }
   result.applied = true;
   result.backup = outcome.backup;
+  if (outcome.journal && outcome.journal.ok) result.journal = outcome.journal.id;
   if (json) {
     log(JSON.stringify(result, null, 2));
   } else {
     log(t(lang, 'profile.createWritten', { path: relFile }));
     if (outcome.backup) log(t(lang, 'profile.createBackup', { path: outcome.backup }));
+    if (outcome.journal && outcome.journal.ok) log(t(lang, 'setup2.journal', outcome.journal));
   }
   return 0;
 }

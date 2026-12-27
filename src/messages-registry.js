@@ -1,0 +1,38 @@
+'use strict';
+// Mesaj parçası: registry (queue lifecycle, audit, health/serve hardening, stats). Ana tablo src/messages.js; buradaki anahtarlar otomatik birleşir.
+module.exports = {
+  en: {
+    'registry.queue.changed': 'Submission queue changed by another process while this command was running; nothing was written. Re-run the command.',
+    'registry.queue.showPayloadStripped': '  payload: stripped (submission already decided)',
+    'registry.queue.prune.invalidStatus': 'Invalid --status value: {value} (expected approved or rejected)',
+    'registry.queue.prune.invalidDays': 'Invalid --older-than value: {value} (expected 0-{max} days)',
+    'registry.queue.prune.statusLabel': 'status',
+    'registry.queue.prune.preview': 'Would remove {count} decided submission(s) older than {days} day(s){status}; {remaining} kept. Apply with: wisehub registry queue prune --apply',
+    'registry.queue.prune.applied': 'Removed {count} decided submission(s) older than {days} day(s){status}; {remaining} kept.',
+    'registry.queue.prune.nothing': 'No decided submissions older than {days} day(s){status} to remove.',
+    'registry.audit.state': 'Audit log: {file} ({size} bytes, {rotated} rotated, cap {max} bytes per file; capped: {capped})',
+    'registry.audit.verifyOk': 'Audit chain OK: {verified} chained line(s) verified ({lines} total, {legacy} legacy without hash).',
+    'registry.audit.verifyBroken': 'Audit chain BROKEN at {file} line {line}: {reason}',
+    'registry.audit.verifyAnchored': '  note: the oldest available line links to a rotated-out file; that single link cannot be verified.',
+    'registry.audit.readFailed': 'Could not read the audit log: {error}',
+    'registry.auth.invalidHosts': 'Invalid --allowed-hosts value: {value} (expected comma-separated host names)',
+    'registry.stats.capped': 'Stats file reached its size cap; recording has stopped until the file is reset.',
+  },
+  tr: {
+    'registry.queue.changed': 'Bu komut çalışırken kuyruk başka bir süreç tarafından değişti; hiçbir şey yazılmadı. Komutu yeniden çalıştırın.',
+    'registry.queue.showPayloadStripped': '  payload: soyuldu (gönderim zaten karara bağlandı)',
+    'registry.queue.prune.invalidStatus': 'Geçersiz --status değeri: {value} (approved veya rejected bekleniyor)',
+    'registry.queue.prune.invalidDays': 'Geçersiz --older-than değeri: {value} (0-{max} gün bekleniyor)',
+    'registry.queue.prune.statusLabel': 'durum',
+    'registry.queue.prune.preview': '{days} günden eski {count} karara bağlanmış gönderim kaldırılırdı{status}; {remaining} kalır. Uygulamak için: wisehub registry queue prune --apply',
+    'registry.queue.prune.applied': '{days} günden eski {count} karara bağlanmış gönderim kaldırıldı{status}; {remaining} kaldı.',
+    'registry.queue.prune.nothing': '{days} günden eski karara bağlanmış gönderim yok{status}.',
+    'registry.audit.state': 'Denetim günlüğü: {file} ({size} bayt, {rotated} döndürülmüş, dosya başı sınır {max} bayt; doldu mu: {capped})',
+    'registry.audit.verifyOk': 'Denetim zinciri TAMAM: {verified} zincirli satır doğrulandı (toplam {lines}, {legacy} hash\'siz eski).',
+    'registry.audit.verifyBroken': 'Denetim zinciri KIRIK: {file} satır {line}: {reason}',
+    'registry.audit.verifyAnchored': '  not: en eski kullanılabilir satır döndürülüp kaldırılmış bir dosyaya bağlı; yalnız o halka doğrulanamaz.',
+    'registry.audit.readFailed': 'Denetim günlüğü okunamadı: {error}',
+    'registry.auth.invalidHosts': 'Geçersiz --allowed-hosts değeri: {value} (virgülle ayrılmış ana bilgisayar adları bekleniyor)',
+    'registry.stats.capped': 'Stats dosyası boyut sınırına ulaştı; dosya sıfırlanana kadar kayıt durdu.',
+  },
+};

@@ -329,7 +329,7 @@ test('registry catalog metadata + search API + dashboard filtre/rozet/escaping',
     assert.equal(reg.catalog.metadata.count, 2);
     assert.equal(reg.catalog.metadata.applied, 2);
     assert.deepEqual(reg.catalog.metadata.orphans, []);
-    assert.deepEqual(reg.catalog.statusCounts, { approved: 4, draft: 0, deprecated: 0, quarantined: 1 });
+    assert.deepEqual(reg.catalog.statusCounts, { approved: 4, draft: 0, deprecated: 0, quarantined: 1, unknown: 0 });
     assert.equal(reg.catalog.items['skills/alpha'].metadata.owner, 'Platform & Ops');
     assert.equal(reg.catalog.items['skills/alpha'].metadata.collection, 'Platform Core');
     assert.equal(reg.catalog.items['skills/alpha'].metadata.source, 'https://github.com/acme/ai-hub');
@@ -465,7 +465,7 @@ test('registry catalog metadata + search API + dashboard filtre/rozet/escaping',
 
     const audit = await request(port, 'GET', '/api/v1/audit');
     assert.equal(audit.status, 200);
-    assert.deepEqual(JSON.parse(audit.body), { entries: [], total: 0, limit: 50 });
+    assert.deepEqual(JSON.parse(audit.body), { entries: [], total: 0, limit: 50, rotated: 0, capped: false });
     assert.equal(fs.existsSync(resolved.paths.auditLogFile), false, 'salt-okunur GET istekleri audit dosyası yazmamalı');
     assert.ok(home);
   } finally {
@@ -601,10 +601,11 @@ test('registry updates: GET /api/v1/updates GitHub release karşılaştırması 
   });
   write(path.join(hub, 'skills', 'alpha', 'bmod.toml'), '[bmod]\nversion = "7.2.1"\n');
   let called = 0;
+  let clock = new Date('2026-12-24T10:00:00.000Z');
   const server = createRegistryServer({
     resolved,
     token: null,
-    now: () => new Date('2026-12-24T10:00:00.000Z'),
+    now: () => clock,
     fetchImpl: async (url) => {
       called += 1;
       assert.ok(url.includes('/bmad-code-org/BMAD-METHOD/releases.atom'));
@@ -636,13 +637,191 @@ test('registry updates: GET /api/v1/updates GitHub release karşılaştırması 
     assert.equal(json.sources[0].latestTag, 'v7.3.0');
     assert.equal(json.sources[0].status, 'outdated');
     assert.equal(json.outdated, true);
+    assert.equal(json.cached, false);
+    assert.equal(json.generatedAt, '2026-12-24T10:00:00.000Z');
     assert.equal(called, 1);
 
+    // 60 s TTL önbelleği: ikinci istek ağa çıkmaz, uçuşta tekilleştirilir; TTL dolunca yeniden çekilir
+    const cached = await request(port, 'GET', '/api/v1/updates');
+    assert.equal(cached.status, 200);
+    assert.equal(JSON.parse(cached.body).cached, true);
+    assert.equal(JSON.parse(cached.body).generatedAt, '2026-12-24T10:00:00.000Z', 'cached yanıt üretim zamanını korur');
     const head = await request(port, 'HEAD', '/api/v1/updates');
     assert.equal(head.status, 200);
     assert.equal(head.body, '');
-    assert.equal(called, 2);
+    assert.equal(called, 1);
+    clock = new Date('2026-12-24T10:00:45.000Z');
+    await request(port, 'GET', '/api/v1/updates');
+    assert.equal(called, 1, 'TTL içinde');
+    clock = new Date('2026-12-24T10:01:01.000Z');
+    const refreshed = await request(port, 'GET', '/api/v1/updates');
+    assert.equal(JSON.parse(refreshed.body).cached, false);
+    assert.equal(JSON.parse(refreshed.body).generatedAt, '2026-12-24T10:01:01.000Z');
+    assert.equal(called, 2, 'TTL doldu');
   } finally {
     await new Promise((r) => server.close(r));
   }
+});
+
+test('registry: kararlı 422 kodları, unknown durumu HTTP/dashboard, zenginleştirilmiş health, registry memo', async () => {
+  const { resolved, hub, home } = mkHub();
+  let clock = new Date('2026-12-25T10:00:00.000Z');
+  const token = 'codes-token-123';
+  const server = createRegistryServer({ resolved, token, now: () => clock });
+  const port = await listen(server);
+  try {
+    // health: sürüm/şema, auth, kuyruk derinliği, katalog metadata, imza durumu; secret yok
+    const health = JSON.parse((await request(port, 'GET', '/api/v1/health')).body);
+    assert.equal(health.ok, true);
+    assert.equal(health.name, 'wisehub');
+    assert.equal(typeof health.version, 'string');
+    assert.equal(health.schemaVersion, 1);
+    assert.equal(health.auth, 'token');
+    assert.deepEqual(health.queue, { status: 'missing', pending: 0, approved: 0, rejected: 0, total: 0, http: 'disabled' });
+    assert.deepEqual(health.catalog, { status: 'missing', error: null, count: 0 });
+    assert.equal(health.signatures.status, 'missing');
+    assert.equal(health.signatures.trusted, false);
+    assert.deepEqual(health.signatures.errors, ['signature-missing']);
+    assert.deepEqual(health.signatures.checks, { catalogSummary: false, lock: false });
+    assert.equal(health.time, '2026-12-25T10:00:00.000Z');
+    assert.ok(!JSON.stringify(health).includes(token));
+
+    // Kuyruk derinliği + geçersiz katalog/metadata durumları
+    const { submitQueuePayload, decideQueueSubmission } = require('../wisehub.js');
+    const sub = { name: 'api', description: 'API setup', recommendedBy: 'ali', tags: ['node'], skills: ['alpha'], agents: [], mcp: [] };
+    const s1 = submitQueuePayload({ resolved, raw: sub, apply: true, now: clock });
+    assert.equal(s1.ok, true, s1.error);
+    const s2 = submitQueuePayload({ resolved, raw: { ...sub, name: 'api2' }, apply: true, now: clock });
+    assert.equal(decideQueueSubmission({ resolved, id: s1.submission.id, action: 'approve', apply: true, now: clock }).ok, true);
+    write(path.join(hub, 'catalog.json'), '{bozuk');
+    let h2 = JSON.parse((await request(port, 'GET', '/api/v1/health')).body);
+    assert.deepEqual(h2.queue, { status: 'ok', pending: 1, approved: 1, rejected: 0, total: 2, http: 'disabled' });
+    assert.deepEqual(h2.catalog, { status: 'invalid', error: 'invalid-json', count: 0 });
+    write(resolved.paths.queueFile, '{bozuk');
+    h2 = JSON.parse((await request(port, 'GET', '/api/v1/health')).body);
+    assert.deepEqual(h2.queue, { status: 'invalid', error: 'invalid-json', pending: null, approved: null, rejected: null, total: null, http: 'disabled' });
+    fs.rmSync(resolved.paths.queueFile, { force: true });
+
+    // unknown: catalog.json geçersiz → tüm öğeler unknown (eski: approved'a düşerdi)
+    const cat = JSON.parse((await request(port, 'GET', '/api/v1/catalog')).body);
+    assert.equal(cat.catalog.metadata.status, 'invalid');
+    for (const key of Object.keys(cat.catalog.items)) assert.equal(cat.catalog.items[key].metadata.status, 'unknown', key);
+    assert.equal(cat.catalog.statusCounts.unknown, 6, '5 öğe + onaylanan api setup');
+    assert.equal(cat.catalog.statusCounts.approved, 0);
+    const item = JSON.parse((await request(port, 'GET', '/api/v1/items/skills/alpha')).body);
+    assert.equal(item.metadata.status, 'unknown');
+    const found = JSON.parse((await request(port, 'GET', '/api/v1/search?status=unknown')).body);
+    assert.equal(found.total, 6);
+    assert.equal(JSON.parse((await request(port, 'GET', '/api/v1/search?status=approved')).body).total, 0);
+    assert.equal(JSON.parse((await request(port, 'GET', '/api/v1/search?status=nope')).body).error, 'invalid-query');
+    const dash = await request(port, 'GET', '/dashboard');
+    assert.ok(dash.body.includes('data-status="unknown"'));
+    assert.ok(dash.body.includes('<option value="unknown">unknown</option>'));
+    assert.ok(dash.body.includes('Item statuses are shown as <code>unknown</code>'));
+    assert.ok(dash.body.includes('<span class="badge status status-unknown">unknown</span>'));
+    assert.ok(dash.body.includes('.badge.status-unknown{'));
+    assert.equal((dash.body.match(/data-status="approved"/g) || []).length, 0);
+
+    // Registry memo: aynı parmak izi + 2 s → tek build; hub değişince / TTL dolunca yeniden
+    const stats = () => server.registryCache.stats();
+    const builds0 = stats().builds;
+    await request(port, 'GET', '/api/v1/catalog');
+    await request(port, 'GET', '/api/v1/search?q=alpha');
+    await request(port, 'GET', '/api/v1/issues');
+    await request(port, 'GET', '/dashboard');
+    assert.equal(stats().builds, builds0, 'dashboard/search/issues aynı build\'i paylaşır');
+    assert.ok(stats().hits >= 4);
+    write(path.join(hub, 'skills', 'beta', 'SKILL.md'), '---\nname: beta\ndescription: Beta skill\n---\nBody\n');
+    const live = JSON.parse((await request(port, 'GET', '/api/v1/catalog')).body);
+    assert.equal(live.counts.skills, 2);
+    assert.equal(stats().builds, builds0 + 1, 'parmak izi değişti → yeniden build');
+    clock = new Date('2026-12-25T10:00:02.001Z');
+    await request(port, 'GET', '/api/v1/catalog');
+    assert.equal(stats().builds, builds0 + 2, 'TTL doldu → yeniden build');
+
+    // Kararlı 422 kodları: detail ham mesaj (geriye dönük), code kararlı; error ham girdi yansıtmaz
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const cases = [
+      [{ name: '../evil', bad: 1 }, 'invalid-name'],
+      [{ ...sub, tags: 'react' }, 'invalid-tags'],
+      [{ ...sub, description: 42 }, 'invalid-description'],
+      [{ ...sub, skills: ['../x'] }, 'invalid-skills'],
+      [{ ...sub, name: 'p', recommendedBy: 7 }, 'invalid-recommendedby'],
+    ];
+    for (const [body, code] of cases) {
+      const res = await request(port, 'POST', '/api/v1/publish/setup', { headers: auth, body: JSON.stringify(body) });
+      assert.equal(res.status, 422, res.body);
+      const j = JSON.parse(res.body);
+      assert.equal(j.error, 'invalid');
+      assert.equal(j.code, code, j.detail);
+      assert.equal(typeof j.detail, 'string');
+      assert.ok(!j.error.includes('../evil'));
+    }
+    const prof = await request(port, 'POST', '/api/v1/publish/profile', {
+      headers: auth, body: JSON.stringify({ version: 2, name: 'p', description: 'd', tags: ['react'] }),
+    });
+    assert.equal(JSON.parse(prof.body).code, 'invalid-version');
+    const registryMod = require('../src/registry.js');
+    assert.equal(registryMod.stableInvalidCode('invalid-type'), 'invalid-type');
+    assert.equal(registryMod.stableInvalidCode('payload is required'), 'payload-required');
+    assert.equal(registryMod.stableInvalidCode('Geçersiz setup (JSON nesnesi bekleniyor)'), 'invalid-object');
+    assert.equal(registryMod.stableInvalidCode('Profile must be a JSON object'), 'invalid-object');
+    assert.equal(registryMod.stableInvalidCode('Unknown field: x'), 'unknown-field');
+    assert.equal(registryMod.stableInvalidCode('Invalid mcp entry: "x"'), 'invalid-mcp');
+    assert.equal(registryMod.stableInvalidCode('tags must be a non-empty array'), 'invalid-tags');
+    assert.equal(registryMod.stableInvalidCode('description must be a non-empty string'), 'invalid-description');
+    assert.equal(registryMod.stableInvalidCode('Invalid profile name'), 'invalid-name');
+    assert.equal(registryMod.stableInvalidCode('Setup adı dosya adıyla eşleşmiyor: "a" ≠ "b"'), 'invalid-name');
+    assert.equal(registryMod.stableInvalidCode('notes must be a string'), 'invalid-notes');
+    assert.equal(registryMod.stableInvalidCode('something else'), 'invalid-field');
+    assert.deepEqual(registryMod.parseAllowedHosts('A.corp, b.corp'), { ok: true, hosts: ['a.corp', 'b.corp'] });
+    assert.equal(registryMod.parseAllowedHosts('bad!host').ok, false);
+  assert.equal(registryMod.parseAllowedHosts('http://x').ok, false);
+    assert.equal(registryMod.isAllowedHost('localhost:4180'), true);
+    assert.equal(registryMod.isAllowedHost('[::1]:4180'), true);
+    assert.equal(registryMod.isAllowedHost('127.0.0.1'), true);
+    assert.equal(registryMod.isAllowedHost('evil.example'), false);
+    assert.equal(registryMod.isAllowedHost('evil.example', ['evil.example']), true);
+    assert.equal(registryMod.isAllowedHost(''), false);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+  // İmza doğrulayıcı hata fırlatırsa health 'unavailable' döner (sunucu çökmez)
+  const cacheMod = require('../src/registry-cache.js');
+  const hubResolved = mkHub().resolved;
+  const fp1 = cacheMod.hubFingerprint({ resolved: hubResolved });
+  assert.equal(fp1.truncated, false);
+  assert.ok(fp1.count >= 5);
+  const fp0 = cacheMod.hubFingerprint({ resolved: { paths: {} } });
+  assert.equal(fp0.key, 'no-hub');
+  const fpSmall = cacheMod.hubFingerprint({ resolved: hubResolved, budget: 3 });
+  assert.equal(fpSmall.truncated, true);
+  write(path.join(hubResolved.paths.hubRoot, 'agents', 'extra.md'), '---\nname: extra\ndescription: E\n---\nB\n');
+  assert.notEqual(cacheMod.hubFingerprint({ resolved: hubResolved }).key, fp1.key);
+  fs.mkdirSync(path.join(hubResolved.paths.hubRoot, '.git', 'objects'), { recursive: true });
+  const fpBeforeGit = cacheMod.hubFingerprint({ resolved: hubResolved }).key;
+  write(path.join(hubResolved.paths.hubRoot, '.git', 'objects', 'ab'), 'x');
+  assert.equal(cacheMod.hubFingerprint({ resolved: hubResolved }).key, fpBeforeGit, '.git parmak izini değiştirmez');
+  const failing = createRegistryServer({
+    resolved: hubResolved, token: null, signatureVerifier: () => { throw new Error('boom-secret'); },
+  });
+  const failingPort = await listen(failing);
+  try {
+    const h = JSON.parse((await request(failingPort, 'GET', '/api/v1/health')).body);
+    assert.deepEqual(h.signatures, { status: 'unavailable', error: 'verify-failed' });
+    assert.equal(h.auth, 'none');
+  } finally {
+    await new Promise((r) => failing.close(r));
+  }
+  // Proxy modu: health açık, kuyruk HTTP etkin, auth trusted-proxy
+  const proxy = createRegistryServer({ resolved: hubResolved, trustedProxy: true, roles: { version: 1, defaultRole: 'reader', users: {}, groups: {} } });
+  const proxyPort = await listen(proxy);
+  try {
+    const h = JSON.parse((await request(proxyPort, 'GET', '/api/v1/health')).body);
+    assert.equal(h.auth, 'trusted-proxy');
+    assert.equal(h.queue.http, 'enabled');
+  } finally {
+    await new Promise((r) => proxy.close(r));
+  }
+  assert.ok(home);
 });

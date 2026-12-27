@@ -247,6 +247,16 @@ test('profile create: preview yazmaz; apply yazar/yedekler; symlink/boş proje/g
   assert.equal(applied2.applied, true);
   assert.equal(applied2.backup, path.join(home, 'bk', 'hub', 'profiles', 'web-front.json'));
   assert.equal(fs.readFileSync(applied2.backup, 'utf8'), oldContent);
+  // 1.20: apply atomik yazar + ezmeyen yedek + tek geri alma kaydı (profile create)
+  assert.equal(typeof applied2.journal, 'string', 'geri alma kaydı id JSON cikticisinda');
+  const { readJournal } = require('../src/safe-write.js');
+  const j = readJournal({ backupDir: path.join(home, 'bk') }).entries.find(e => e.command === 'profile create');
+  assert.ok(j, 'profile create günlük kaydı var');
+  assert.equal(j.profile, 'web-front');
+  assert.deepEqual(j.entries, [{ original: target, backup: applied2.backup }]);
+  assert.deepEqual(j.created, []);
+  const first = readJournal({ backupDir: path.join(home, 'bk') }).entries.filter(e => e.command === 'profile create');
+  assert.ok(first.some(e => e.created.length === 1 && e.created[0] === target), 'ilk yazım created kaydı taşır');
 
   const unchangedLogs = [];
   assert.equal(cmdProfileCreate({

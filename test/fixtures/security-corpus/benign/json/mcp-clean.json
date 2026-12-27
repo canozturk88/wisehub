@@ -1,0 +1,6 @@
+{
+  "command": "npx",
+  "args": ["-y", "pkg"],
+  "env": { "API_TOKEN": "${API_TOKEN}", "URL": "http://localhost:3000" },
+  "headers": { "Authorization": "Bearer ${TOKEN}" }
+}

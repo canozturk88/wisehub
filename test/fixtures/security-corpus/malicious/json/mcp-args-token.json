@@ -1,0 +1,5 @@
+{
+  "command": "npx",
+  "args": ["-y", "pkg", "--token=ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"],
+  "env": { "API_TOKEN": "${API_TOKEN}" }
+}

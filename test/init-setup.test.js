@@ -97,7 +97,7 @@ test('cmdInit --yes: önbelleksiz kaynaktaki defaultSetup uyarısı setup list -
   assert.ok(logs.join('\n').includes('setup list --refresh'), 'refresh ipucu loglandı');
 });
 
-test('cmdInit onay reddedilince defaultSetups kurulmaz; var olmayan defaultSetup uyarı+0', async () => {
+test('cmdInit onay reddedilince defaultSetups kurulmaz, klon/config geri alınır; var olmayan defaultSetup uyarı+0', async () => {
   const home = tmpdir();
   fs.mkdirSync(path.join(home, '.claude'));
   const clone = fakeClone({
@@ -109,6 +109,8 @@ test('cmdInit onay reddedilince defaultSetups kurulmaz; var olmayan defaultSetup
   const code = await cmdInit({ hubUrl: 'https://x/hub.git', yes: false }, { homeDir: home, gitImpl: clone, promptImpl: async () => 'n', log: (...a) => logs.push(a.join(' ')), err: () => {} });
   assert.equal(code, 0);
   assert.ok(!fs.existsSync(path.join(home, '.claude', 'skills', 'fe')), 'onaysız setup kurulmadı');
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub')), 'onay red → klon ve config kaldırıldı');
+  assert.ok(logs.join('\n').includes('frontend'), 'setup adı onay öncesi listelendi');
 
   const home2 = tmpdir();
   fs.mkdirSync(path.join(home2, '.claude'));
@@ -117,4 +119,23 @@ test('cmdInit onay reddedilince defaultSetups kurulmaz; var olmayan defaultSetup
   const code2 = await cmdInit({ hubUrl: 'https://x/hub.git', yes: true }, { homeDir: home2, gitImpl: clone2, log: (...a) => logs2.push(a.join(' ')), err: () => {} });
   assert.equal(code2, 0);
   assert.ok(logs2.join('\n').includes('missing'), 'eksik defaultSetup adı loglandı');
+});
+
+test('cmdInit --yes: default setup planı sync sonrası kurulur → agent-only skill önce hub\'a taşınır, sonra setup tarafından kullanılır', async () => {
+  const home = tmpdir();
+  // Harness'te gerçek dizin (link değil) olarak duran skill; hub'da yok. Sync bunu hub'a taşır.
+  const d = path.join(home, '.claude', 'skills', 'fe');
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, 'SKILL.md'), 'FE-SKILL');
+  const clone = fakeClone({
+    hubJson: { defaultSetups: ['frontend'] },
+    setups: { 'frontend.json': { name: 'frontend', description: 'FE', recommendedBy: 'ali', tags: [], skills: ['fe'], agents: [], mcp: [] } },
+  });
+  const logs = [];
+  const code = await cmdInit({ hubUrl: 'https://x/hub.git', yes: true }, { homeDir: home, gitImpl: clone, log: (...a) => logs.push(a.join(' ')), err: () => {} });
+  assert.equal(code, 0);
+  const hubSkill = path.join(home, '.wise-skill-hub', 'hub', 'skills', 'fe', 'SKILL.md');
+  assert.equal(fs.readFileSync(hubSkill, 'utf8'), 'FE-SKILL', 'skill hub\'a taşındı');
+  assert.ok(fs.lstatSync(d).isSymbolicLink(), 'harness girdisi hub\'a link oldu');
+  assert.ok(!logs.join('\n').includes('item-missing'), 'plan sync sonrası kuruldu; item-missing yok:\n' + logs.join('\n'));
 });

@@ -326,7 +326,7 @@ test('trusted-proxy HTTP: auth, roller, publish/queue uçları, güvenlik tarama
   }
 
   // Proxy modu kapalıyken kuyruk HTTP uçları kapalıdır
-  const local = createRegistryServer({ resolved, token: null });
+  const local = createRegistryServer({ resolved, token: null, now: () => clock });
   const localPort = await listen(local);
   try {
     const q = await request(localPort, 'GET', '/api/v1/queue');
@@ -528,4 +528,181 @@ test('cmdRegistryServe auth seçenekleri: doğrulama, dosya yükleme ve bind ile
   assert.deepEqual(fake.listenArgs, [0, '127.0.0.1']);
   assert.ok(logs.join('\n').includes('127.0.0.1:4997'));
   assert.equal(DEFAULT_ROLES.defaultRole, 'reader');
+});
+
+test('pre-auth rate limit + kimlik + audit actor + host kontrolü + HTTP sertleştirme', async () => {
+  const { resolved, hub } = mkHub();
+  let clock = new Date('2026-12-22T10:00:00.000Z');
+  // rateLimit 1 → pre-auth IP kovası max(5×1, 300) = 300/dk; audit actor açık
+  const server = createRegistryServer({ resolved, trustedProxy: true, roles: ROLES, rateLimit: 1, auditActor: true, now: () => clock });
+  assert.equal(server.requestTimeout, 30000);
+  assert.equal(server.headersTimeout, 15000);
+  assert.equal(server.keepAliveTimeout, 5000);
+  const port = await listen(server);
+  try {
+    // 300 kimliksiz istek 401; 301. 429 + Retry-After; health muaf
+    for (let i = 0; i < 300; i += 1) assert.equal((await request(port, 'GET', '/api/v1/catalog')).status, 401);
+    const limited = await request(port, 'GET', '/api/v1/catalog');
+    assert.equal(limited.status, 429);
+    assert.equal(JSON.parse(limited.body).error, 'rate-limited');
+    assert.ok(Number(limited.headers['retry-after']) >= 1);
+    assert.equal((await request(port, 'GET', '/api/v1/health')).status, 200);
+    // IP kovası kimlik doğrulanmış istekleri de sayar: aynı IP'den publisher da 429 alır
+    const publisher = headersFor('publisher@example.test', ['publishers']);
+    assert.equal((await request(port, 'GET', '/api/v1/catalog', { headers: publisher })).status, 429);
+    clock = new Date('2026-12-22T10:01:30.000Z');
+    assert.equal((await request(port, 'GET', '/api/v1/catalog')).status, 401, 'pencere sıfırlanınca 401');
+    // kullanıcı kovası ayrı: rateLimit 1 → ikinci istek 429
+    assert.equal((await request(port, 'GET', '/api/v1/catalog', { headers: publisher })).status, 200);
+    assert.equal((await request(port, 'GET', '/api/v1/catalog', { headers: publisher })).status, 429);
+
+    // R5: uzun e-posta / servis kimliği / secret benzeri kimlik → 201 (eski: 422 invalid-by)
+    clock = new Date('2026-12-22T10:02:30.000Z');
+    const longMail = `${'u'.repeat(150)}@example.test`;
+    const svc = `svc_${'t'.repeat(120)}`;
+    for (const [idx, user] of [longMail, svc].entries()) {
+      const res = await request(port, 'POST', '/api/v1/queue/submit', {
+        headers: { ...headersFor(user, ['publishers']), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload: { ...SETUP_BODY, name: `svc${idx}` } }),
+      });
+      assert.equal(res.status, 201, res.body);
+      assert.equal(JSON.parse(res.body).submission.submittedBy, user);
+    }
+    // audit actor: publish/kuyruk satırlarında kimlik (yalnız --audit-actor ile)
+    clock = new Date('2026-12-22T10:03:30.000Z');
+    const pub = await request(port, 'POST', '/api/v1/publish/setup', {
+      headers: { ...headersFor(svc, ['publishers']), 'Content-Type': 'application/json' }, body: JSON.stringify(SETUP_BODY),
+    });
+    assert.equal(pub.status, 201, pub.body);
+    const admin = headersFor('direct-admin@example.test');
+    const audit = JSON.parse((await request(port, 'GET', '/api/v1/audit?limit=20', { headers: admin })).body);
+    assert.ok(audit.entries.some((e) => e.event === 'publish' && e.outcome === 'created' && e.actor === svc));
+    assert.ok(audit.entries.some((e) => e.event === 'queue' && e.outcome === 'submitted' && e.actor === longMail));
+    assert.ok(audit.entries.every((e) => typeof e.hash === 'string' && (e.prev === null || typeof e.prev === 'string')));
+    assert.equal(audit.entries[0].prev, null, 'ilk satır zincirin başı');
+    assert.equal(fs.readFileSync(resolved.paths.auditLogFile, 'utf8').includes('Bearer'), false);
+    // Publish sonrası katalog cache'si geçersiz: yeni setup hemen görünür (yeni pencere: rateLimit 1)
+    clock = new Date('2026-12-22T10:04:30.000Z');
+    const cat = JSON.parse((await request(port, 'GET', '/api/v1/catalog', { headers: admin })).body);
+    assert.equal(cat.counts.setups, 1);
+    assert.ok(server.registryCache && server.registryCache.stats().builds >= 1);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+  assert.ok(hub);
+
+  // Varsayılan audit actor kapalı: kimlik yazılmaz
+  const plain = createRegistryServer({ resolved, trustedProxy: true, roles: ROLES });
+  const plainPort = await listen(plain);
+  try {
+    const pub = headersFor('publisher@example.test', ['publishers']);
+    const res = await request(plainPort, 'POST', '/api/v1/queue/submit', {
+      headers: { ...pub, 'Content-Type': 'application/json' }, body: JSON.stringify({ payload: { ...SETUP_BODY, name: 'plainq' } }),
+    });
+    assert.equal(res.status, 201, res.body);
+    const lastRow = fs.readFileSync(resolved.paths.auditLogFile, 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l)).pop();
+    assert.equal(lastRow.event, 'queue');
+    assert.equal(lastRow.outcome, 'submitted');
+    assert.equal(Object.prototype.hasOwnProperty.call(lastRow, 'actor'), false);
+  } finally {
+    await new Promise((r) => plain.close(r));
+  }
+
+  // Host kontrolü (DNS rebinding): proxy olmayan sunucuda Host loopback olmalı
+  const local = createRegistryServer({ resolved, token: null });
+  const localPort = await listen(local);
+  try {
+    const evil = await request(localPort, 'GET', '/api/v1/catalog', { headers: { Host: 'evil.example' } });
+    assert.equal(evil.status, 403);
+    assert.deepEqual(JSON.parse(evil.body), { error: 'invalid-host' });
+    assert.equal((await request(localPort, 'GET', '/api/v1/health', { headers: { Host: 'evil.example' } })).status, 403);
+    assert.equal((await request(localPort, 'GET', '/api/v1/catalog', { headers: { Host: `localhost:${localPort}` } })).status, 200);
+    assert.equal((await request(localPort, 'GET', '/api/v1/catalog', { headers: { Host: `[::1]:${localPort}` } })).status, 200);
+    assert.equal((await request(localPort, 'GET', '/api/v1/catalog', { headers: { Host: `127.0.0.1:${localPort}` } })).status, 200);
+    assert.equal((await request(localPort, 'GET', '/api/v1/catalog', { headers: { Host: '127.0.0.2' } })).status, 200, '127.0.0.0/8 loopback');
+    // HTTP sertleştirme: 405 nosniff/no-store; HTML CSP + frame/referrer; JSON frame/referrer
+    const method = await request(localPort, 'DELETE', '/');
+    assert.equal(method.status, 405);
+    assert.equal(method.headers['x-content-type-options'], 'nosniff');
+    assert.equal(method.headers['cache-control'], 'no-store');
+    assert.equal(method.headers.allow, 'GET, HEAD');
+    const page = await request(localPort, 'GET', '/dashboard');
+    assert.equal(page.headers['content-security-policy'], "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'");
+    assert.equal(page.headers['x-frame-options'], 'DENY');
+    assert.equal(page.headers['referrer-policy'], 'no-referrer');
+    assert.equal(page.headers['x-content-type-options'], 'nosniff');
+    const json = await request(localPort, 'GET', '/api/v1/catalog');
+    assert.equal(json.headers['x-frame-options'], 'DENY');
+    assert.equal(json.headers['referrer-policy'], 'no-referrer');
+    assert.equal(json.headers['content-security-policy'], undefined);
+    const portal = await request(localPort, 'GET', '/');
+    assert.equal(portal.headers['content-security-policy'], page.headers['content-security-policy']);
+    // Bozuk istek hedefi → 400 (eski: 500)
+    const net = require('node:net');
+    const rawRes = await new Promise((resolve, reject) => {
+      const s = net.connect(localPort, '127.0.0.1', () => s.write('GET //[ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n'));
+      let out = '';
+      s.on('data', (d) => { out += d.toString(); });
+      s.on('end', () => resolve(out));
+      s.on('error', reject);
+    });
+    assert.match(rawRes, /^HTTP\/1\.1 400/);
+    assert.ok(rawRes.includes('"invalid-request-target"'));
+    // items/<type>/<name> build'den önce doğrulanır: geçersiz istek build tetiklemez
+    const before = local.registryCache.stats().builds;
+    local.registryCache.invalidate();
+    assert.equal((await request(localPort, 'GET', '/api/v1/items/unknown/alpha')).status, 404);
+    assert.equal((await request(localPort, 'GET', '/api/v1/items/skills/..%2Fx')).status, 404);
+    assert.equal(local.registryCache.stats().builds, before);
+    assert.equal((await request(localPort, 'GET', '/api/v1/items/skills/alpha')).status, 200);
+    assert.equal(local.registryCache.stats().builds, before + 1, 'geçerli tip/ad build eder');
+    assert.equal((await request(localPort, 'GET', '/api/v1/catalog')).status, 200);
+    assert.equal(local.registryCache.stats().builds, before + 1, 'aynı parmak izi + TTL → memo');
+  } finally {
+    await new Promise((r) => local.close(r));
+  }
+  // allowedHosts: ek ana bilgisayar adları; proxy modunda host kontrolü varsayılan kapalı
+  const allowed = createRegistryServer({ resolved, token: null, allowedHosts: 'wiki.corp.local, Other.Corp' });
+  const allowedPort = await listen(allowed);
+  try {
+    assert.equal((await request(allowedPort, 'GET', '/api/v1/health', { headers: { Host: 'wiki.corp.local' } })).status, 200);
+    assert.equal((await request(allowedPort, 'GET', '/api/v1/health', { headers: { Host: 'other.corp:4180' } })).status, 200);
+    assert.equal((await request(allowedPort, 'GET', '/api/v1/health', { headers: { Host: 'evil.example' } })).status, 403);
+  } finally {
+    await new Promise((r) => allowed.close(r));
+  }
+  const proxySrv = createRegistryServer({ resolved, trustedProxy: true, roles: ROLES });
+  const proxyPort = await listen(proxySrv);
+  try {
+    assert.equal((await request(proxyPort, 'GET', '/api/v1/health', { headers: { Host: 'corp-wiki.example' } })).status, 200, 'proxy modunda host kontrolü kapalı');
+  } finally {
+    await new Promise((r) => proxySrv.close(r));
+  }
+  const enforced = createRegistryServer({ resolved, trustedProxy: true, roles: ROLES, hostCheck: true });
+  const enforcedPort = await listen(enforced);
+  try {
+    assert.equal((await request(enforcedPort, 'GET', '/api/v1/health', { headers: { Host: 'corp-wiki.example' } })).status, 403);
+  } finally {
+    await new Promise((r) => enforced.close(r));
+  }
+  // cmdRegistryServe: --allowed-hosts doğrulaması ve --audit-actor yalnız proxy ile
+  const { cmdRegistryServe: serve } = require('../wisehub.js');
+  const errs = [];
+  const run = (opts) => serve({ port: 0, resolved, serverFactory: () => new EventEmitter(), log: () => {}, err: (...a) => errs.push(a.join(' ')), ...opts });
+  assert.equal(await run({ allowedHosts: 'bad host!' }), 1);
+  assert.ok(errs[errs.length - 1].includes('--allowed-hosts'));
+  assert.equal(await run({ auditActor: true }), 1);
+  assert.ok(errs[errs.length - 1].includes('--audit-actor'));
+  class FakeSrv extends EventEmitter {
+    listen() { process.nextTick(() => this.emit('listening')); }
+    address() { return { port: 4996 }; }
+  }
+  let seen = null;
+  assert.equal(await serve({
+    port: 0, resolved, trustedProxy: true, allowedHosts: 'a.corp,b.corp', auditActor: true,
+    serverFactory: (o) => { seen = o; return new FakeSrv(); }, log: () => {}, err: () => {},
+  }), 0);
+  assert.deepEqual(seen.allowedHosts, ['a.corp', 'b.corp']);
+  assert.equal(seen.auditActor, true);
+  assert.equal(seen.hostCheck, false);
 });

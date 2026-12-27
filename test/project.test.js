@@ -111,6 +111,13 @@ test('project apply: preview yazmaz; apply .wise/profile.json yazar/yedekler; sy
   assert.equal(backed.applied, true);
   assert.ok(backed.backup && fs.existsSync(backed.backup));
   assert.equal(fs.readFileSync(backed.backup, 'utf8'), oldContent);
+  // 1.20: apply atomik yazar + ezmeyen yedek + tek geri alma kaydı (project apply)
+  assert.equal(typeof backed.journal, 'string', 'geri alma kaydı id JSON\'ta');
+  const { readJournal } = require('../src/safe-write.js');
+  const j = readJournal({ backupDir: path.join(home, 'bk') }).entries.find(e => e.command === 'project apply');
+  assert.ok(j, 'project apply günlük kaydı var');
+  assert.equal(j.profile, 'frontend');
+  assert.deepEqual(j.entries, [{ original: target, backup: backed.backup }]);
 
   const errs = [];
   assert.equal(cmdProjectApply({ profileName: 'nope', projectDir: project, resolved, errorLog: (...a) => errs.push(a.join(' ')) }), 1);

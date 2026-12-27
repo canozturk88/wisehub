@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { resolveConfig, loadJsonFile } = require('./config.js');
+const { fingerprintDir } = require('./fingerprint.js');
 const { parseSemver, compareSemver, getVersionInfo } = require('./version.js');
 const { parseSkillFrontmatter } = require('./doctor.js');
 const { checkUpstream, checkUpdate, checkCatalogUpstream } = require('./updates.js');
@@ -124,36 +125,14 @@ function sha256Hex(buf) {
 }
 
 // Skill klasöründeki düzenli dosyaların deterministik içerik parmak izi.
+// Tek tanım src/fingerprint.js (sync.dirHash ile aynı şema): gizli adlar ve symlink'ler atlanır,
+// okunamayan dosya 'unreadable' işareti alır. Kök okunamıyorsa eski davranış: boş küme hash'i.
 function fingerprintSkillDir(root) {
-  const files = [];
-  const walk = (dir, relParts) => {
-    let entries;
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    entries.sort((a, b) => compareStrings(a.name, b.name));
-    for (const entry of entries) {
-      if (!entry || entry.isSymbolicLink()) continue;
-      if (entry.name.startsWith('.')) continue;
-      const full = path.join(dir, entry.name);
-      const st = lstatOrNull(full);
-      if (!st || st.isSymbolicLink()) continue;
-      const next = [...relParts, entry.name];
-      if (st.isDirectory()) walk(full, next);
-      else if (st.isFile()) {
-        try {
-          files.push({ rel: next.join('/'), hash: sha256Hex(fs.readFileSync(full)) });
-        } catch {
-          files.push({ rel: next.join('/'), hash: 'unreadable' });
-        }
-      }
-    }
-  };
-  walk(root, []);
-  files.sort((a, b) => compareStrings(a.rel, b.rel));
-  return sha256Hex(Buffer.from(files.map((f) => `${f.rel}\0${f.hash}`).join('\n'), 'utf8'));
+  try {
+    return fingerprintDir(root);
+  } catch {
+    return sha256Hex(Buffer.from('', 'utf8'));
+  }
 }
 
 function skillFingerprint(skillsDir, name) {

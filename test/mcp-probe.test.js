@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const http = require('node:http');
 const { probeMcpServer } = require('../wisehub.js');
+const { CLIENT_INFO } = require('../src/mcp-probe.js');
 
 const FAKE_STDIO = `const readline = require('readline');
 const rl = readline.createInterface({ input: process.stdin });
@@ -190,4 +191,161 @@ test('probeMcpServer http: SSE yanıtı + HTTP hata + timeout', async () => {
     assert.equal(r.ok, false);
     assert.match(r.error, /timeout/i);
   } finally { slowSrv.srv.closeAllConnections ? slowSrv.srv.closeAllConnections() : null; await new Promise(res => slowSrv.srv.close(res)); }
+});
+
+// --- T1: CLIENT_INFO sürümü, oturum kapatma (DELETE), sse, stderr kuyruğu, unsafe-shell-args ---
+
+test('probeMcpServer: clientInfo.version package.json’dan; oturum DELETE ile kapatılır (mcp-session-id)', async () => {
+  assert.equal(CLIENT_INFO.version, require('../package.json').version);
+  const seen = [];
+  const { srv, url } = await startHttpServer(async (req, res) => {
+    const body = JSON.parse(await readBody(req) || '{}');
+    seen.push({ method: req.method, headers: req.headers, body });
+    if (req.method === 'DELETE') { res.writeHead(200); res.end(); return; }
+    if (body.method === 'initialize') {
+      res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'sess-del-1' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2024-11-05', capabilities: {} } }));
+    } else if (body.method === 'tools/list') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { tools: [{ name: 't' }] } }));
+    } else { res.writeHead(202); res.end(); }
+  });
+  try {
+    const r = await probeMcpServer({ url }, { timeoutMs: 5000 });
+    assert.equal(r.ok, true, r.error || '');
+    assert.equal(seen[0].body.params.clientInfo.version, require('../package.json').version);
+    assert.equal(seen[0].body.params.clientInfo.name, 'wisehub');
+    const del = seen.find((x) => x.method === 'DELETE');
+    assert.ok(del, 'oturum DELETE gönderilmeli');
+    assert.equal(del.headers['mcp-session-id'], 'sess-del-1');
+    assert.equal(r.code, null);
+    assert.equal(r.stderrTail, null);
+    assert.equal(typeof r.durationMs, 'number');
+  } finally { await new Promise(res => srv.close(res)); }
+});
+
+test('probeMcpServer: type sse → unsupported-transport (istek yok); geçersiz tanım → invalid-server', async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls += 1; throw new Error('should not be called'); };
+  const r = await probeMcpServer({ type: 'sse', url: 'https://mcp.example.com/sse' }, { fetchImpl, timeoutMs: 1000 });
+  assert.equal(r.ok, false);
+  assert.equal(r.code, 'unsupported-transport');
+  assert.match(r.error, /sse/);
+  assert.equal(calls, 0);
+  const bad = await probeMcpServer([], { timeoutMs: 1000 });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.code, 'invalid-server');
+});
+
+test('probeMcpServer stdio: stderr kuyruğu (≤5 satır, redakte) + process-closed kodu; timeout/HTTP kodları', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-probe-tail-'));
+  const crash = path.join(dir, 'crash.js');
+  fs.writeFileSync(crash, `for (let i = 1; i <= 7; i++) process.stderr.write('line ' + i + '\\n');
+process.stderr.write('token=' + (process.env.SECRET_TOKEN || '') + '\\n');
+process.exit(3);
+`);
+  const r = await probeMcpServer({ command: process.execPath, args: [crash], env: { SECRET_TOKEN: 'tail-secret-123456' } }, { timeoutMs: 5000 });
+  assert.equal(r.ok, false);
+  assert.equal(r.code, 'process-closed');
+  const tailLines = r.stderrTail.split('\n');
+  assert.equal(tailLines.length, 5, r.stderrTail);
+  assert.ok(tailLines[0].includes('line 4') && tailLines[4].includes('token=***'), r.stderrTail);
+  assert.ok(!r.stderrTail.includes('tail-secret-123456'));
+  assert.ok(r.error.startsWith('process closed (code 3) | line 4'), r.error);
+  assert.ok(!r.error.includes('tail-secret-123456'));
+  assert.equal(typeof r.durationMs, 'number');
+
+  const hang = path.join(dir, 'hang.js');
+  fs.writeFileSync(hang, 'process.stdin.resume(); setInterval(() => {}, 1000);\n');
+  const t = await probeMcpServer({ command: process.execPath, args: [hang], env: {} }, { timeoutMs: 300 });
+  assert.equal(t.ok, false);
+  assert.equal(t.code, 'timeout');
+  assert.match(t.error, /timeout after 300ms/);
+
+  const errSrv = await startHttpServer((req, res) => { res.writeHead(401, { 'content-type': 'text/plain' }); res.end('nope'); });
+  try {
+    const h = await probeMcpServer({ url: errSrv.url }, { timeoutMs: 2000 });
+    assert.equal(h.ok, false);
+    assert.equal(h.code, 'http-error');
+    assert.match(h.error, /HTTP 401/);
+  } finally { await new Promise(res => errSrv.srv.close(res)); }
+  const n = await probeMcpServer({ url: 'http://127.0.0.1:1/mcp' }, { timeoutMs: 3000 });
+  assert.equal(n.ok, false);
+  assert.equal(n.code, 'network-error');
+  assert.equal(probeMcpServer.CLIENT_INFO, undefined, 'yardımcı dışa aktarım yok');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('probeMcpServer: spawnAsync biçimli spawnImpl { child:null, error } → hemen unsafe-shell-args / spawn-failed', async () => {
+  const t0 = Date.now();
+  const unsafe = await probeMcpServer({ command: 'npx', args: ['%PATH%'], env: {} }, { timeoutMs: 5000, spawnImpl: () => ({ child: null, error: 'unsafe-shell-args', kind: 'script', file: 'npx.cmd' }) });
+  assert.equal(unsafe.ok, false);
+  assert.equal(unsafe.code, 'unsafe-shell-args');
+  assert.match(unsafe.error, /unsafe-shell-args/);
+  assert.ok(Date.now() - t0 < 2000, 'zamanlayıcı beklenmemeli');
+  const missing = await probeMcpServer({ command: 'nope', args: [], env: {} }, { timeoutMs: 5000, spawnImpl: () => ({ child: null, error: 'ENOENT', kind: null, file: null }) });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.code, 'spawn-failed');
+  assert.match(missing.error, /ENOENT/);
+  const thrown = await probeMcpServer({ command: 'nope', args: [], env: {} }, { timeoutMs: 5000, spawnImpl: () => { throw Object.assign(new Error('boom'), { code: 'EACCES' }); } });
+  assert.equal(thrown.ok, false);
+  assert.equal(thrown.code, 'spawn-failed');
+  assert.match(thrown.error, /EACCES/);
+});
+
+// --- T6: Windows gerçek spawn — .cmd shim arkasındaki sunucu prob sonrası ölür, prob hızla döner ---
+
+const STANDIN = `const fs = require('fs');
+const pidFile = process.argv[2];
+if (pidFile) fs.writeFileSync(pidFile, String(process.pid));
+const rl = require('readline').createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  let m; try { m = JSON.parse(line); } catch { return; }
+  if (m.method === 'initialize') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} } } }) + '\\n');
+  else if (m.method === 'tools/list') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'shim-tool' }] } }) + '\\n');
+});
+setInterval(() => {}, 1000); // "sunucu" kendi başına çıkmaz: yalnız killTree sonlandırmalı
+`;
+function isAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+test('probeMcpServer (win32 gerçek spawn): .cmd shim arkasındaki stand-in sunucu initialize/tools/list sonrası ağaç sonlandırılır', { skip: process.platform !== 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-probe-shim-'));
+  const script = path.join(dir, 'stand-in.js');
+  const pidFile = path.join(dir, 'pid.txt');
+  fs.writeFileSync(script, STANDIN);
+  const shim = path.join(dir, 'stand-in-mcp.cmd');
+  fs.writeFileSync(shim, `@"${process.execPath}" "${script}" %*\r\n`);
+  const t0 = Date.now();
+  const r = await probeMcpServer({ command: shim, args: [pidFile], env: { ...process.env } }, { timeoutMs: 15000 });
+  const elapsed = Date.now() - t0;
+  assert.equal(r.ok, true, r.error || JSON.stringify(r));
+  assert.deepEqual(r.tools, ['shim-tool']);
+  assert.equal(r.code, null);
+  assert.ok(elapsed < 10000, `prob hızla dönmeli (${elapsed} ms)`);
+  // Gerçek sunucu (cmd.exe torunu) hayatta kalmamalı: PID kısa sürede ölür.
+  let pid = 0;
+  for (let i = 0; i < 50 && !pid; i++) { try { pid = Number(fs.readFileSync(pidFile, 'utf8')); } catch { await new Promise((res) => setTimeout(res, 50)); } }
+  assert.ok(pid > 0 && pid !== process.pid, 'stand-in PID dosyaya yazılmalı');
+  let alive = isAlive(pid);
+  for (let i = 0; i < 60 && alive; i++) { await new Promise((res) => setTimeout(res, 100)); alive = isAlive(pid); }
+  assert.equal(alive, false, `sunucu süreci (${pid}) sonlandırılmalıydı`);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('probeMcpServer (win32 gerçek spawn): .cmd shim + güvensiz argüman (%PATH%) başlatılmaz → unsafe-shell-args', { skip: process.platform !== 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-probe-unsafe-'));
+  const script = path.join(dir, 'stand-in.js');
+  const pidFile = path.join(dir, 'pid.txt');
+  fs.writeFileSync(script, STANDIN);
+  const shim = path.join(dir, 'stand-in-mcp.cmd');
+  fs.writeFileSync(shim, `@"${process.execPath}" "${script}" %*\r\n`);
+  const t0 = Date.now();
+  const r = await probeMcpServer({ command: shim, args: [pidFile, '%PATH%'], env: {} }, { timeoutMs: 10000 });
+  assert.equal(r.ok, false);
+  assert.equal(r.code, 'unsafe-shell-args');
+  assert.ok(Date.now() - t0 < 2000, 'hiçbir şey başlatılmamalı');
+  assert.equal(fs.existsSync(pidFile), false, 'shim çalışmamalı');
+  fs.rmSync(dir, { recursive: true, force: true });
 });

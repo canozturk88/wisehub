@@ -1,0 +1,7 @@
+version: 2
+# GitHub Actions davranış güncellemeleri ( sürüm etiketleri yerine SHA sabitleme önerisi korunur).
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

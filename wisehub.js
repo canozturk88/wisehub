@@ -16,6 +16,7 @@ const setups = require('./src/setups.js');
 const agents = require('./src/agents.js');
 const mcp = require('./src/mcp.js');
 const setupInstall = require('./src/setup-install.js');
+const setupUninstall = require('./src/setup-uninstall.js');
 const scan = require('./src/scan.js');
 const siteMod = require('./src/site.js');
 const serveMod = require('./src/serve.js');
@@ -44,7 +45,18 @@ const envMod = require('./src/env.js');
 const projectMod = require('./src/project.js');
 const toml = require('./src/toml.js');
 const hooksMod = require('./src/hooks.js');
+const mcpRemove = require('./src/mcp-remove.js');
+const backupMod = require('./src/backup.js');
+const usageMod = require('./src/usage.js');
+const skillSets = require('./src/skill-sets.js');
+const fingerprintMod = require('./src/fingerprint.js');
+const registryCacheMod = require('./src/registry-cache.js');
+const safeWrite = require('./src/safe-write.js');
+const redact = require('./src/redact.js');
+const contextMod = require('./src/context.js');
+const marketplaceMod = require('./src/marketplace.js');
 const messages = require('./src/messages.js');
+const cliSpec = require('./src/cli-spec.js');
 
 // --- Geriye uyumlu sabitler (legacy mod varsayılanları) ---
 const HOME = os.homedir();
@@ -60,26 +72,40 @@ const AGENTS = [
 ];
 const PROTECTED = new Set(config.LEGACY_PROTECTED);
 
-const VALUE_FLAGS = new Set([
-  'dir', 'harnesses', 'harness', 'lang', 'md', 'source', 'out', 'port', 'update', 'timeout',
-  'min-score', 'model', 'type', 'note', 'by', 'reason', 'status', 'limit', 'key',
-  'bind', 'trusted-proxies', 'roles-file', 'jwks-file', 'jwt-issuer', 'jwt-audience', 'rate-limit',
-]);
+// Değer/boolean bayrak kümeleri src/cli-spec.js'ten türer (komut başına allow-list'in kümelere uygulanmış hali).
+const VALUE_FLAGS = cliSpec.ALL_VALUE_FLAGS;
+const BOOLEAN_FLAGS = cliSpec.ALL_BOOLEAN_FLAGS;
 
 /**
  * Komut sonrası argümanları ayrıştırır.
+ * - Değer bayrakları (`--k v` / `--k=v`) string kalır; değer yoksa `false` (geriye uyumlu sözleşme).
+ * - Boolean bayraklar `--k` → true; `--k=true|false|1|0|yes|no|on|off` → gerçek boolean.
+ *   Boolean bayrakta başka bir `=` değeri `errors`'a düşer (komut çalıştırılmaz, çıkış 2).
+ * - Bilinmeyen anahtarlar geriye uyumlu olarak `true` (veya `=` değerleri string) kalır;
+ *   komut allow-list'ine göre reddedilmesi runCli'de yapılır.
  * @param {string[]} args
- * @returns {{ flags: Record<string, string|boolean>, rest: string[] }}
+ * @returns {{ flags: Record<string, string|boolean>, rest: string[], errors: Array<{ kind: string, flag: string, value: string }> }}
  */
 function parseCliArgs(args = []) {
   const flags = {};
   const rest = [];
+  const errors = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (typeof a === 'string' && a.startsWith('--') && a.length > 2) {
       const eq = a.indexOf('=');
       if (eq !== -1) {
-        flags[a.slice(2, eq)] = a.slice(eq + 1);
+        const key = a.slice(2, eq);
+        const value = a.slice(eq + 1);
+        if (VALUE_FLAGS.has(key)) {
+          flags[key] = value;
+        } else if (BOOLEAN_FLAGS.has(key)) {
+          const parsed = cliSpec.parseBoolLiteral(value);
+          if (parsed === null) errors.push({ kind: 'invalid-boolean', flag: key, value });
+          flags[key] = parsed === null ? value : parsed;
+        } else {
+          flags[key] = value;
+        }
         continue;
       }
       const key = a.slice(2);
@@ -98,150 +124,13 @@ function parseCliArgs(args = []) {
       rest.push(a);
     }
   }
-  return { flags, rest };
+  return { flags, rest, errors };
 }
 
-const HELP_EN = `wisehub (aliases: wsh, legacy wise-skill-hub) — hub → agent skill sync + update checks
-
-Usage:
-  wisehub init [<hub-url>] [--dir <dir>] [--harnesses a,b] [--lang tr|en] [--yes]
-                                         Setup: clone the company hub or adopt the personal hub
-  wisehub report [--md <file>]    Inventory matrix + drift/orphan/broken findings
-  wisehub doctor [--strict] [--json]   Static hub health report (skills, agents, MCP, setups; --strict fails on warnings)
-  wisehub mcp list [--json]       List hub MCP definitions (env names only; values never shown)
-  wisehub mcp doctor [--json]     Static MCP health report (hub definitions + harness configs)
-  wisehub mcp test <name> [--live] [--timeout <ms>] [--json]  Test one MCP server (--live: initialize + tools/list; secret-safe)
-  wisehub hooks list [--json]     List hub hook definitions (hooks/*.json)
-  wisehub hooks status [--harness <id>] [--json]  Show hook installation status per harness
-  wisehub hooks install [name...] [--harness <id>] [--apply] [--json]  Install hub hooks (preview by default; --apply backs up + writes)
-  wisehub hooks remove [name...] [--harness <id>] [--apply] [--json]  Remove hub-managed hooks (preview by default; --apply backs up + writes)
-  wisehub security scan [--strict] [--json]  Scan hub content for risky patterns (static heuristics; not a guarantee)
-  wisehub snapshot create [label] [--json]  Create a local snapshot of hub content
-  wisehub snapshot list [--json]  List snapshots (newest first)
-  wisehub snapshot show <id> [--json]  Show a snapshot manifest
-  wisehub snapshot diff [<id>] [--json]  Diff a snapshot (default: latest) against the current hub
-  wisehub snapshot verify <id> [--json]  Verify snapshot content against its manifest
-  wisehub snapshot restore <id> [--apply] [--json]  Restore hub from snapshot (preview; --apply backs up + writes)
-  wisehub check [--json]          Upstream update report (read-only; GitHub skills/releases + npm)
-  wisehub collection update <name> [--apply] [--json]  Preview/apply a catalog collection update from its GitHub tag archive (preview by default; --apply backs up + writes)
-  wisehub apply [--update <id>] [name...] Apply approved updates + sync
-  wisehub sync [--dry-run]        Hub→agent sync (missing links, copy→link, moves into hub)
-  wisehub export-hub [file]       Export hub + lock as tar.gz (default: ~/wisehub-export-<date>.tar.gz)
-  wisehub import-hub <file> [--apply]  Compare archive against hub (default report; --apply backs up and writes)
-  wisehub harnesses [--json]      Harness table (6 built-ins + custom; enabled/detected)
-  wisehub config                  Print the effective config as JSON
-  wisehub hub pull [--no-sync] [--verify-signature] [--key <file>]  Update the company hub with git pull (+ verify signature + sync)
-  wisehub setup list [--refresh] [--source <name>]  List setups (--refresh updates sources via git)
-  wisehub setup show <name>       Setup content + install plan (read-only preview)
-  wisehub setup install <name> [--apply] [--locked]  Install setup (default preview; --apply writes; --locked requires exact hub.lock.json match)
-  wisehub setup publish <file>    Publish a setup file to the hub (setups/<name>.json)
-  wisehub scan [dir] [--json]     Scan the project and recommend setups by technology
-  wisehub site [--out <dir>]      Generate a static web catalog from hub content (default: ./wisehub-site)
-  wisehub serve [--port <port>]   Serve the catalog on localhost (127.0.0.1, default port 4173)
-  wisehub version [--json]        Print CLI version and check hub minCliVersion compatibility
-  wisehub deps list [--json]      List skill dependency declarations (deps.json)
-  wisehub deps check [--strict] [--json]  Check hub refs, cycles, PATH commands and env names (--strict fails on warnings)
-  wisehub deps tree <skill> [--json]  Show transitive dependencies for a skill
-  wisehub profile list [--json]     List project profiles (profiles/*.json)
-  wisehub profile show <name> [--json]  Show a project profile and missing hub references
-  wisehub profile match [dir] [--json]  Match a project's detected tags against profiles
-  wisehub profile create <name> [dir] [--apply] [--json]  Capture a project profile (preview; --apply writes)
-  wisehub eval [skill...] [--min-score <n>] [--model <name[,name...]>] [--scenarios] [--json]  Static skill quality evaluation (rubric; optional model review/scenarios/comparison)
-  wisehub registry index [--json]  Print the machine-readable registry catalog (read-only)
-  wisehub registry serve [--port <port>] [--bind <addr>] [--trusted-proxy] [--trusted-proxies <cidrs>] [--roles-file <file>] [--jwks-file <file>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]  Serve catalog portal + registry API (default 127.0.0.1:4180; optional SSO proxy/JWKS roles)
-  wisehub registry audit [--limit <n>] [--json]  Print the local registry publish audit log
-  wisehub registry gate [--min-score <n>] [--strict] [--json]  Run the hub CI gate (catalog, doctor, security, eval, deps, lock)
-  wisehub registry submit <file> [--type setup|profile] [--note <text>] [--by <name>] [--apply] [--json]  Validate and queue a submission (preview by default; --apply writes)
-  wisehub registry queue list [--status pending|approved|rejected] [--limit <n>] [--json]  List queued submissions
-  wisehub registry queue show <id> [--json]  Show one queued submission
-  wisehub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]  Approve a submission and write it to the hub (preview; --apply writes)
-  wisehub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]  Reject a submission with a reason (preview; --apply writes)
-  wisehub registry history <item> [--limit <n>] [--json]  Show Git/snapshot/lock version history for a catalog item (read-only)
-  wisehub registry keygen [--json]  Generate a local Ed25519 signing keypair and trust it locally
-  wisehub registry sign [--apply] [--json]  Sign hub.lock.json and catalog summary into hub.signatures.json (preview by default)
-  wisehub registry trust-key <file> [--apply] [--json]  Add an Ed25519 public key to the local trust store (preview by default)
-  wisehub registry verify-signature [--key <file>] [--json]  Verify hub.signatures.json with local/trusted keys (read-only)
-  wisehub registry stats [--json]  Show opt-in local usage/install counters (read-only)
-  wisehub lock [--apply] [--json]  Create/update hub.lock.json (skill versions + hashes; preview by default)
-  wisehub outdated [--upstream] [--json]  Compare hub skills against hub.lock.json (--upstream: network GitHub/npm check)
-  wisehub env snapshot [--json] [--out <file>]  Capture AI harness environment snapshot (secret-free)
-  wisehub env compare <file> [<file2>] [--json]  Compare environment snapshots (or one snapshot to current)
-  wisehub project detect [dir] [--json]  Detect project tags, matching profiles, and local .wise profile
-  wisehub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]  Write .wise/profile.json; --install also installs profile setups (preview by default)
-  wisehub project report [dir] [--json]  Report project tags, local profile, hub profile, and recommendations
-
-Note: registry is read-only by default; setting WISE_SKILL_HUB_REGISTRY_TOKEN enables authenticated setup/profile publishing.`;
-
-const HELP_TR = `wisehub (kısa alias: wsh; legacy: wise-skill-hub) — hub → ajan skill senkronu + güncelleme kontrolü
-
-Kullanım:
-  wisehub init [<hub-url>] [--dir <dizin>] [--harnesses a,b] [--lang tr|en] [--yes]
-                                         Kurulum: şirket hub'ı klonla veya kişisel hub'ı sahiplen
-  wisehub report [--md <dosya>]   Envanter matrix'i + drift/öksüz/kırık bulguları
-  wisehub doctor [--strict] [--json]   Hub sağlık raporu (statik; --strict uyarıları da hata sayar)
-  wisehub mcp list [--json]       Hub MCP tanımlarını listeler (yalnız env adları; değerler asla gösterilmez)
-  wisehub mcp doctor [--json]     Statik MCP sağlık raporu (hub tanımları + harness config'leri)
-  wisehub mcp test <ad> [--live] [--timeout <ms>] [--json]  Tek MCP sunucusunu test eder (--live: initialize + tools/list; secret-güvenli)
-  wisehub hooks list [--json]     Hub hook tanımlarını listeler (hooks/*.json)
-  wisehub hooks status [--harness <id>] [--json]  Harness başına hook kurulum durumunu gösterir
-  wisehub hooks install [ad...] [--harness <id>] [--apply] [--json]  Hub hook'larını kurar (varsayılan önizleme; --apply yedekleyip yazar)
-  wisehub hooks remove [ad...] [--harness <id>] [--apply] [--json]  Hub tarafından kurulan hook'ları kaldırır (varsayılan önizleme)
-  wisehub security scan [--strict] [--json]  Hub içeriğini risk desenlerine göre tara (statik sezgisel; garanti değil)
-  wisehub snapshot create [etiket] [--json]  Hub içeriğinin yerel anlık görüntüsünü oluşturur
-  wisehub snapshot list [--json]  Snapshot'ları listeler (en yeni önce)
-  wisehub snapshot show <id> [--json]  Snapshot manifestini gösterir
-  wisehub snapshot diff [<id>] [--json]  Bir snapshot'ı güncel hub ile karşılaştırır (varsayılan: en yeni)
-  wisehub snapshot verify <id> [--json]  Snapshot içeriğini manifestine göre doğrular
-  wisehub snapshot restore <id> [--apply] [--json]  Hub'ı snapshot'tan geri yükler (önizleme; --apply yedekleyip yazar)
-  wisehub check [--json]          Upstream güncelleme raporu (salt-rapor; GitHub skill/release + npm)
-  wisehub collection update <ad> [--apply] [--json]  Katalog koleksiyonunu GitHub tag arşivinden güncelle (varsayılan önizleme; --apply yedekleyip yazar)
-  wisehub apply [--update <id>] [isim...] Onaylanan güncellemeleri uygula + senkronla
-  wisehub sync [--dry-run]        Hub→ajan senkronu (eksik link, kopya→link, taşınacakları hub'a)
-  wisehub export-hub [dosya]      Hub + lock'u tar.gz olarak dışa aktar (default: ~/wisehub-export-<tarih>.tar.gz)
-  wisehub import-hub <dosya> [--apply]  Archive'dan hub'ı karşılaştırmalı kur (default salt-rapor; --apply yedekleyip yazar)
-  wisehub harnesses [--json]      Harness tablosu (6 yerleşik + custom; etkin/tespit edildi)
-  wisehub config                  Etkin config'i JSON olarak yaz
-  wisehub hub pull [--no-sync] [--verify-signature] [--key <dosya>]  Şirket hub'ını git pull ile güncelle (+ imza doğrula + senkron)
-  wisehub setup list [--refresh] [--source <ad>]  Setup'ları listele (--refresh kaynakları git ile günceller)
-  wisehub setup show <ad>         Setup içeriği + kurulum planı (salt-önizleme)
-  wisehub setup install <ad> [--apply] [--locked]  Setup kur (varsayılan önizleme; --apply yazar; --locked tam hub.lock.json eşleşmesi ister)
-  wisehub setup publish <dosya>   Setup dosyasını hub'a yayınla (setups/<ad>.json)
-  wisehub scan [dizin] [--json]   Projeyi tara, teknolojilere göre setup öner
-  wisehub site [--out <dizin>]     Hub içeriğinden statik web kataloğu üret (default: ./wisehub-site)
-  wisehub serve [--port <port>]    Kataloğu localhost'ta aç (127.0.0.1, default port 4173)
-  wisehub version [--json]        CLI sürümünü yazdırır ve hub minCliVersion uyumluluğunu kontrol eder
-  wisehub deps list [--json]      Skill bağımlılık bildirimlerini listeler (deps.json)
-  wisehub deps check [--strict] [--json]  Hub başvurularını, döngüleri, PATH komutlarını ve env adlarını denetler (--strict uyarılarda da başarısız olur)
-  wisehub deps tree <skill> [--json]  Bir skill'in geçişli bağımlılıklarını gösterir
-  wisehub profile list [--json]     Proje profillerini listeler (profiles/*.json)
-  wisehub profile show <ad> [--json]  Proje profilini ve eksik hub referanslarını gösterir
-  wisehub profile match [dizin] [--json]  Projenin algılanan etiketlerini profillerle eşleştirir
-  wisehub profile create <ad> [dizin] [--apply] [--json]  Projeden profil yakalar (önizleme; --apply yazar)
-  wisehub eval [skill...] [--min-score <n>] [--model <ad[,ad...]>] [--scenarios] [--json]  Statik skill kalite değerlendirmesi (rubrik; isteğe bağlı model incelemesi/senaryolar/karşılaştırma)
-  wisehub registry index [--json]  Makine-okunur registry kataloğunu yazdırır (salt-okunur)
-  wisehub registry serve [--port <port>] [--bind <adres>] [--trusted-proxy] [--trusted-proxies <cidrler>] [--roles-file <dosya>] [--jwks-file <dosya>] [--jwt-issuer <iss>] [--jwt-audience <aud>] [--rate-limit <n>]  Katalog portalı + registry API'sini açar (varsayılan 127.0.0.1:4180; isteğe bağlı SSO proxy/JWKS rolleri)
-  wisehub registry audit [--limit <n>] [--json]  Yerel registry yayın denetim günlüğünü yazdırır
-  wisehub registry gate [--min-score <n>] [--strict] [--json]  Hub CI kapısını çalıştırır (catalog, doctor, security, eval, deps, lock)
-  wisehub registry submit <dosya> [--type setup|profile] [--note <metin>] [--by <ad>] [--apply] [--json]  Gönderimi doğrular ve kuyruğa alır (varsayılan önizleme; --apply yazar)
-  wisehub registry queue list [--status pending|approved|rejected] [--limit <n>] [--json]  Kuyruktaki gönderimleri listeler
-  wisehub registry queue show <id> [--json]  Bir gönderimi gösterir
-  wisehub registry queue approve <id> [--by <ad>] [--reason <metin>] [--apply] [--json]  Gönderimi onaylayıp hub'a yazar (önizleme; --apply yazar)
-  wisehub registry queue reject <id> --reason <gerekçe> [--by <ad>] [--apply] [--json]  Gönderimi gerekçeyle reddeder (önizleme; --apply yazar)
-  wisehub registry history <öğe> [--limit <n>] [--json]  Katalog öğesi için Git/snapshot/lock sürüm geçmişini gösterir (salt-okunur)
-  wisehub registry keygen [--json]  Yerel Ed25519 imza anahtar çifti üretir ve yerelde güvenilir sayar
-  wisehub registry sign [--apply] [--json]  hub.lock.json ve katalog özetini hub.signatures.json içine imzalar (varsayılan önizleme)
-  wisehub registry trust-key <dosya> [--apply] [--json]  Ed25519 açık anahtarını yerel güven deposuna ekler (varsayılan önizleme)
-  wisehub registry verify-signature [--key <dosya>] [--json]  hub.signatures.json imzasını yerel/güvenilen anahtarlarla doğrular (salt-okunur)
-  wisehub registry stats [--json]  Opt-in yerel kullanım/kurulum sayaçlarını gösterir (salt-okunur)
-  wisehub lock [--apply] [--json]  hub.lock.json oluşturur/günceller (skill sürümleri + hash'ler; varsayılan önizleme)
-  wisehub outdated [--upstream] [--json]  Hub skill'lerini hub.lock.json ile karşılaştırır (--upstream: ağ üzerinden GitHub/npm kontrolü)
-  wisehub env snapshot [--json] [--out <dosya>]  AI harness ortam snapshot'ı alır (secret içermez)
-  wisehub env compare <dosya> [<dosya2>] [--json]  Ortam snapshot'larını (veya bir snapshot'ı güncel ortamla) karşılaştırır
-  wisehub project detect [dizin] [--json]  Proje etiketlerini, eşleşen profilleri ve yerel .wise profilini tespit eder
-  wisehub project apply <profil> [dizin] [--apply] [--install] [--locked] [--json]  .wise/profile.json yazar; --install profil setup'larını da kurar (varsayılan önizleme)
-  wisehub project report [dizin] [--json]  Proje etiketleri, yerel profil, hub profili ve önerileri raporlar
-
-Not: registry varsayılan olarak salt-okunurdur; WISE_SKILL_HUB_REGISTRY_TOKEN ayarlanırsa token'lı setup/profil yayınlama açılır.`;
+// Yardım metni src/cli-spec.js'teki komut belirtiminden üretilir (başlık "wisehub (aliases: wsh, legacy wise-skill-hub) — …"
+// ve dipnot da orada; gövde bayt bayt eski metinle aynı).
+const HELP_EN = cliSpec.helpText('en');
+const HELP_TR = cliSpec.helpText('tr');
 
 const HELP = HELP_EN;
 
@@ -255,21 +144,64 @@ function uiLang() {
   }
 }
 
-const RESOLVED_COMMANDS = new Set([
-  'report', 'sync', 'check', 'collection', 'apply', 'export-hub', 'import-hub',
-  'doctor', 'harnesses', 'config', 'hub', 'setup', 'scan', 'site', 'serve', 'mcp', 'hooks', 'security', 'snapshot',
-  'version', 'deps', 'profile', 'eval', 'registry', 'lock', 'outdated', 'env', 'project',
-]);
+// Çıkış kodları: 0 başarı/önizleme, 1 komut çalıştı ve sorun buldu, 2 kullanım hatası (hiçbir şey çalıştırılmadı).
+const EXIT_CODES = Object.freeze({ OK: 0, FAILED: 1, USAGE: 2 });
+
+// Bilinen üst düzey komutlar (init dahil) cli-spec'ten türer; switch'teki case'lerle aynı kaynak.
+const RESOLVED_COMMANDS = cliSpec.COMMAND_NAMES;
+
+// `--version` yalnız package.json okur; config/hub'a dokunmaz, minCliVersion kontrolü yapmaz.
+function cliVersion() {
+  const read = config.loadJsonFile(path.join(__dirname, 'package.json'));
+  const v = read.exists && !read.error && read.value && typeof read.value.version === 'string' ? read.value.version : '';
+  return v || '0.0.0';
+}
+
+// Beklenmeyen exception raporu: --verbose ile stack trace, aksi halde mesaj + ipucu (çıkış kodu 1 korunur).
+function formatFatalError(e, { verbose = false, lang = 'en' } = {}) {
+  const message = e && e.message ? e.message : String(e);
+  if (verbose) return [e && typeof e.stack === 'string' && e.stack ? e.stack : message];
+  return [message, cliSpec.text(lang, 'usage.fatalHint')];
+}
 
 async function runCli(argv = []) {
   const cmd = argv[0];
-  const { flags, rest } = parseCliArgs(argv.slice(1));
+  const { flags, rest, errors } = parseCliArgs(argv.slice(1));
 
   try {
     if (cmd === undefined || cmd === 'help' || cmd === '-h' || cmd === '--help') {
       const helpLang = uiLang();
       console.log(helpLang === 'tr' ? HELP_TR : HELP_EN);
-      return 0;
+      return EXIT_CODES.OK;
+    }
+
+    // `--version` / `-v`: yalnız CLI sürümü; hub/config okunmaz.
+    if (cmd === '--version' || cmd === '-v') {
+      console.log(`wisehub ${cliVersion()}`);
+      return EXIT_CODES.OK;
+    }
+
+    const known = RESOLVED_COMMANDS.has(cmd);
+    const unknownCommand = () => {
+      const ulang = uiLang();
+      console.error(`${messages.t(ulang, 'cli.unknownCommand', { cmd })}\n\n${ulang === 'tr' ? HELP_TR : HELP_EN}`);
+      return EXIT_CODES.USAGE;
+    };
+
+    // Güvenlik: komut/alt komut sonrası --help veya -h → o komutun odaklı yardımı; HİÇBİR ŞEY çalıştırılmaz.
+    if (flags.help === true || rest.includes('-h')) {
+      if (!known) return unknownCommand();
+      const helpLang = uiLang();
+      for (const line of cliSpec.focusedHelp(cmd, rest, helpLang)) console.log(line);
+      return EXIT_CODES.OK;
+    }
+
+    // Kullanım hataları (bilinmeyen bayrak, boolean bayrakta geçersiz değer): çıkış 2, hiçbir şey çalıştırılmaz.
+    const usageErrors = cliSpec.collectUsageErrors({ cmd, rest, flags, parseErrors: errors });
+    if (usageErrors.length) {
+      const ulang = uiLang();
+      for (const err of usageErrors) console.error(cliSpec.formatError(ulang, err));
+      return EXIT_CODES.USAGE;
     }
 
     // init kendi config çözümlemesini/doğrulamasını yapar; resolveConfig önceden çağrılmaz.
@@ -282,14 +214,12 @@ async function runCli(argv = []) {
           : null,
         lang: flags.lang || null,
         yes: !!flags.yes,
+        dryRun: !!flags['dry-run'],
+        json: !!flags.json,
       });
     }
 
-    if (!RESOLVED_COMMANDS.has(cmd)) {
-      const lang = uiLang();
-      console.error(`${messages.t(lang, 'cli.unknownCommand', { cmd })}\n\n${lang === 'tr' ? HELP_TR : HELP_EN}`);
-      return 1;
-    }
+    if (!known) return unknownCommand();
 
     const resolved = config.resolveConfig();
     const lang = resolved.config.lang || 'en';
@@ -297,36 +227,101 @@ async function runCli(argv = []) {
 
     switch (cmd) {
       case 'report':
-        return await sync.cmdReport({ mdPath: flags.md || rest[0] || null, resolved });
+        return await sync.cmdReport({ mdPath: flags.md || rest[0] || null, json: !!flags.json, resolved });
+      case 'usage':
+        if (flags.harness === false || flags.harness === '') {
+          usage('wisehub usage [--since <days>] [--harness <id>] [--json]');
+          return EXIT_CODES.USAGE;
+        }
+        // Geçersiz --since değerini komut doğrular (yerelleştirilmiş mesaj, çıkış 2).
+        return await usageMod.cmdUsage({
+          resolved,
+          sinceDays: flags.since === undefined ? 30 : flags.since,
+          harnesses: flags.harness,
+          json: !!flags.json,
+        });
       case 'doctor':
-        return await doctorMod.cmdDoctor({ resolved, strict: !!flags.strict, json: !!flags.json });
+        return await doctorMod.cmdDoctor({ resolved, strict: !!flags.strict, spec: !!flags.spec, json: !!flags.json });
       case 'sync':
-        return await sync.cmdSync({ dryRun: !!flags['dry-run'], resolved });
+        if (flags.set === false || flags.set === '') {
+          usage('wisehub sync [--dry-run] [--json] [--verbose] [--set <name>|none] [--save] [--adopt <harness>/<name>] [--prune-redundant] [--apply]');
+          return EXIT_CODES.USAGE;
+        }
+        return await sync.cmdSync({
+          dryRun: !!flags['dry-run'],
+          apply: flags.apply === undefined ? undefined : !!flags.apply,
+          json: !!flags.json,
+          verbose: !!flags.verbose,
+          adopt: typeof flags.adopt === 'string' ? flags.adopt : null,
+          setName: flags.set === undefined ? undefined : String(flags.set),
+          save: !!flags.save,
+          pruneRedundant: !!flags['prune-redundant'],
+          resolved,
+        });
       case 'check':
-        return await updates.cmdCheck({ resolved, json: !!flags.json });
+        if (flags['if-stale'] === false || flags['if-stale'] === '') {
+          usage('wisehub check [--json] [--strict] [--hook] [--if-stale <hours>]');
+          return EXIT_CODES.USAGE;
+        }
+        return await updates.cmdCheck({
+          resolved,
+          json: !!flags.json,
+          strict: !!flags.strict,
+          hook: !!flags.hook,
+          ifStale: flags['if-stale'] !== undefined ? flags['if-stale'] : null,
+        });
       case 'collection': {
+        // Çok biçimli grup kullanımı (update <name> | update --all | update --restore | add <owner/repo>); tek satırlık sarmalayıcı.
+        const collectionUsage = 'wisehub collection update <name> [--apply] [--json] [--add-new] [--accept-moved-tag] | '
+          + 'wisehub collection update --all [--apply] [--add-new] [--fail-fast] [--json] | '
+          + 'wisehub collection update --restore [--backup-dir <dir>] [--apply] [--json] | '
+          + 'wisehub collection add <owner/repo> [--name <collection>] [--path <prefix>] [--apply] [--json]';
         if (rest[0] === 'update') {
-          if (!rest[1]) {
-            usage('wisehub collection update <name> [--apply] [--json]');
-            return 1;
+          const all = !!flags.all;
+          const restore = !!flags.restore;
+          if (!rest[1] && !all && !restore) {
+            usage(collectionUsage);
+            return EXIT_CODES.USAGE;
           }
           return await collectionUpdate.cmdCollectionUpdate({
             resolved,
-            name: rest[1],
+            name: rest[1] || undefined,
+            apply: !!flags.apply,
+            json: !!flags.json,
+            all,
+            addNew: !!flags['add-new'],
+            failFast: !!flags['fail-fast'],
+            acceptMovedTag: !!flags['accept-moved-tag'],
+            restore,
+            backupDir: typeof flags['backup-dir'] === 'string' ? flags['backup-dir'] : null,
+          });
+        }
+        if (rest[0] === 'add') {
+          if (!rest[1]) {
+            usage('wisehub collection add <owner/repo> [--name <collection>] [--path <prefix>] [--apply] [--json]');
+            return EXIT_CODES.USAGE;
+          }
+          return await collectionUpdate.cmdCollectionAdd({
+            resolved,
+            repo: rest[1],
+            name: typeof flags.name === 'string' ? flags.name : null,
+            pathPrefix: typeof flags.path === 'string' ? flags.path : null,
             apply: !!flags.apply,
             json: !!flags.json,
           });
         }
-        usage('wisehub collection update <name> [--apply] [--json]');
-        return 1;
+        usage(collectionUsage);
+        return EXIT_CODES.USAGE;
       }
       case 'apply':
-        return await updates.cmdApply(rest, flags, { resolved });
+        return await updates.cmdApply(rest, flags, { resolved, json: !!flags.json });
       case 'export-hub':
         return await transfer.cmdExportHub({
           out: rest[0],
           hubDir: resolved.paths.skillsDir,
           lockFile: resolved.paths.lockFile,
+          json: !!flags.json,
+          resolved,
         });
       case 'import-hub':
         return await transfer.cmdImportHub(rest[0], {
@@ -335,6 +330,37 @@ async function runCli(argv = []) {
           lockFile: resolved.paths.lockFile,
           protectedNames: new Set(resolved.config.protected),
           syncImpl: () => sync.cmdSync({ resolved }),
+          noVerify: !!flags['no-verify'],
+          json: !!flags.json,
+          resolved,
+        });
+      case 'skill-set': {
+        const sub = rest[0];
+        if (sub === 'list') {
+          return await skillSets.cmdSkillSetList({ resolved, json: !!flags.json });
+        }
+        if (sub === 'show') {
+          if (!rest[1]) {
+            usage('wisehub skill-set show <name> [--json]');
+            return EXIT_CODES.USAGE;
+          }
+          return await skillSets.cmdSkillSetShow({ name: rest[1], resolved, json: !!flags.json });
+        }
+        usage('wisehub skill-set <list|show> ...');
+        return EXIT_CODES.USAGE;
+      }
+      case 'marketplace':
+        // Çıplak/boş --format / --out → kullanım hatası (çıkış 2); biçim/out doğrulaması komut içinde (çıkış 1).
+        if (flags.format === false || flags.format === '' || flags.out === false || flags.out === '') {
+          usage('wisehub marketplace [--format claude|codex|agent-plugins|all] [--out <dir>] [--apply] [--json]');
+          return EXIT_CODES.USAGE;
+        }
+        return await marketplaceMod.cmdMarketplace({
+          resolved,
+          formats: flags.format === undefined ? undefined : String(flags.format).split(','),
+          out: flags.out === undefined ? null : flags.out,
+          apply: !!flags.apply,
+          json: !!flags.json,
         });
       case 'harnesses':
         return await initMod.cmdHarnesses({ resolved, json: !!flags.json });
@@ -344,7 +370,7 @@ async function runCli(argv = []) {
         if (rest[0] === 'pull') {
           if (flags.key === false || flags.key === '') {
             usage('wisehub hub pull [--no-sync] [--verify-signature] [--key <file>]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await git.cmdHubPull({
             resolved,
@@ -354,7 +380,7 @@ async function runCli(argv = []) {
           });
         }
         usage('wisehub hub pull [--no-sync] [--verify-signature] [--key <file>]');
-        return 1;
+        return EXIT_CODES.USAGE;
       case 'setup': {
         const sub = rest[0];
         if (sub === 'list') {
@@ -363,35 +389,45 @@ async function runCli(argv = []) {
         if (sub === 'show') {
           if (!rest[1]) {
             usage('wisehub setup show <ad>');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await setupInstall.cmdSetupShow({ name: rest[1], resolved });
         }
         if (sub === 'install') {
           if (!rest[1]) {
             usage('wisehub setup install <ad> [--apply] [--locked]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await setupInstall.cmdSetupInstall({
             name: rest[1], apply: !!flags.apply, locked: !!flags.locked, resolved,
           });
         }
+        if (sub === 'uninstall') {
+          if (!rest[1]) {
+            usage('wisehub setup uninstall <name> [--apply] [--json]');
+            return EXIT_CODES.USAGE;
+          }
+          return await setupUninstall.cmdSetupUninstall({
+            name: rest[1], apply: !!flags.apply, json: !!flags.json, resolved,
+          });
+        }
         if (sub === 'publish') {
           if (!rest[1]) {
-            usage('wisehub setup publish <dosya>');
-            return 1;
+            usage('wisehub setup publish <file> [--apply]');
+            return EXIT_CODES.USAGE;
           }
-          return await setups.cmdSetupPublish({ file: rest[1], resolved });
+          // 1.20: varsayılan önizleme; --apply yazar.
+          return await setups.cmdSetupPublish({ file: rest[1], apply: !!flags.apply, resolved });
         }
-        usage('wisehub setup <list|show|install|publish> ...');
-        return 1;
+        usage('wisehub setup <list|show|install|uninstall|publish> ...');
+        return EXIT_CODES.USAGE;
       }
       case 'scan':
         return await scan.cmdScan({ projectDir: rest[0] || '.', json: !!flags.json, resolved });
       case 'site':
         if (flags.out === '') {
           usage('wisehub site [--out <dizin>]');
-          return 1;
+          return EXIT_CODES.USAGE;
         }
         return await siteMod.cmdSite({ out: flags.out || rest[0] || null, resolved });
       case 'serve': {
@@ -400,26 +436,44 @@ async function runCli(argv = []) {
       }
       case 'mcp': {
         const sub = rest[0];
+        // `--timeout` (test/doctor ortak): çıplak/boş → kullanım hatası (çıkış 2); sayısal doğrulama komut içinde (çıkış 1).
+        const timeoutFlag = () => {
+          if (flags.timeout === undefined) return 10000;
+          if (flags.timeout === false || flags.timeout === '') {
+            console.error(messages.t(lang, 'mcp.invalidTimeout', { value: flags.timeout === false ? '--timeout' : '--timeout=' }));
+            return null;
+          }
+          return Number(flags.timeout);
+        };
         if (sub === 'list') {
           return await mcpDoctor.cmdMcpList({ resolved, json: !!flags.json });
         }
         if (sub === 'doctor') {
-          return await mcpDoctor.cmdMcpDoctor({ resolved, json: !!flags.json });
+          const timeoutMs = timeoutFlag();
+          if (timeoutMs === null) return EXIT_CODES.USAGE;
+          return await mcpDoctor.cmdMcpDoctor({ resolved, json: !!flags.json, live: !!flags.live, timeoutMs });
+        }
+        if (sub === 'remove') {
+          if (!rest[1] || flags.harness === false || flags.harness === '') {
+            usage('wisehub mcp remove <name> [--harness <id>] [--apply] [--json] [--remove-hub-definition]');
+            return EXIT_CODES.USAGE;
+          }
+          return await mcpRemove.cmdMcpRemove({
+            name: rest[1],
+            harnessIds: flags.harness === undefined ? null : String(flags.harness),
+            apply: !!flags.apply,
+            json: !!flags.json,
+            resolved,
+            removeHubDefinition: !!flags['remove-hub-definition'],
+          });
         }
         if (sub === 'test') {
           if (!rest[1]) {
             usage('wisehub mcp test <name> [--live] [--timeout <ms>] [--json]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
-          let timeoutMs = 10000;
-          if (flags.timeout !== undefined) {
-            if (flags.timeout === false || flags.timeout === '') {
-              const bad = flags.timeout === false ? '--timeout' : '--timeout=';
-              console.error(messages.t(lang, 'mcp.invalidTimeout', { value: bad }));
-              return 1;
-            }
-            timeoutMs = Number(flags.timeout);
-          }
+          const timeoutMs = timeoutFlag();
+          if (timeoutMs === null) return EXIT_CODES.USAGE;
           return await mcpDoctor.cmdMcpTest({
             name: rest[1],
             live: !!flags.live,
@@ -428,14 +482,14 @@ async function runCli(argv = []) {
             json: !!flags.json,
           });
         }
-        usage('wisehub mcp <list|doctor|test> ...');
-        return 1;
+        usage('wisehub mcp <list|doctor|test|remove> ...');
+        return EXIT_CODES.USAGE;
       }
       case 'hooks': {
         const sub = rest[0];
         if (flags.harness === false || flags.harness === '') {
           usage('wisehub hooks <list|status|install|remove> ...');
-          return 1;
+          return EXIT_CODES.USAGE;
         }
         const harnessIds = flags.harness === undefined ? null : String(flags.harness);
         if (sub === 'list') {
@@ -446,7 +500,8 @@ async function runCli(argv = []) {
         }
         if (sub === 'install') {
           return hooksMod.cmdHooksInstall({
-            names: rest.slice(1), harnessIds, apply: !!flags.apply, resolved, json: !!flags.json,
+            names: rest.slice(1), harnessIds, apply: !!flags.apply, allowRelative: !!flags['allow-relative'],
+            resolved, json: !!flags.json,
           });
         }
         if (sub === 'remove') {
@@ -455,14 +510,14 @@ async function runCli(argv = []) {
           });
         }
         usage('wisehub hooks <list|status|install|remove> ...');
-        return 1;
+        return EXIT_CODES.USAGE;
       }
       case 'security':
         if (rest[0] === 'scan') {
           return await security.cmdSecurityScan({ resolved, strict: !!flags.strict, json: !!flags.json });
         }
         usage('wisehub security scan [--strict] [--json]');
-        return 1;
+        return EXIT_CODES.USAGE;
       case 'snapshot': {
         const sub = rest[0];
         if (sub === 'create') {
@@ -474,7 +529,7 @@ async function runCli(argv = []) {
         if (sub === 'show') {
           if (!rest[1]) {
             usage('wisehub snapshot show <id> [--json]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await snapshotMod.cmdSnapshotShow({ id: rest[1], resolved, json: !!flags.json });
         }
@@ -484,19 +539,57 @@ async function runCli(argv = []) {
         if (sub === 'verify') {
           if (!rest[1]) {
             usage('wisehub snapshot verify <id> [--json]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await snapshotMod.cmdSnapshotVerify({ id: rest[1], resolved, json: !!flags.json });
         }
         if (sub === 'restore') {
           if (!rest[1]) {
             usage('wisehub snapshot restore <id> [--apply] [--json]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await snapshotMod.cmdSnapshotRestore({ id: rest[1], apply: !!flags.apply, resolved, json: !!flags.json });
         }
-        usage('wisehub snapshot <create|list|show|diff|restore|verify> ...');
-        return 1;
+        if (sub === 'prune') {
+          // --keep sayısal doğrulaması komut içinde (geçersiz → çıkış 1).
+          return await snapshotMod.cmdSnapshotPrune({
+            keep: flags.keep === undefined ? undefined : String(flags.keep), apply: !!flags.apply, resolved, json: !!flags.json,
+          });
+        }
+        usage('wisehub snapshot <create|list|show|diff|restore|verify|prune> ...');
+        return EXIT_CODES.USAGE;
+      }
+      case 'backup': {
+        const sub = rest[0];
+        // Çıplak/boş değer bayrakları CLI katmanında reddedilir (çıkış 2); --keep-days sayısal doğrulaması komut içinde (çıkış 2).
+        if (sub === 'list') {
+          let limit;
+          if (flags.limit !== undefined) {
+            const n = Number(flags.limit);
+            if (flags.limit === false || flags.limit === '' || !Number.isInteger(n) || n < 1) {
+              usage('wisehub backup list [--json] [--limit <n>]');
+              return EXIT_CODES.USAGE;
+            }
+            limit = n;
+          }
+          return backupMod.cmdBackupList({ resolved, json: !!flags.json, limit });
+        }
+        if (sub === 'undo') {
+          return backupMod.cmdBackupUndo({
+            resolved, id: typeof flags.id === 'string' ? flags.id : null, apply: !!flags.apply, json: !!flags.json,
+          });
+        }
+        if (sub === 'prune') {
+          if (flags['keep-days'] === false || flags['keep-days'] === '') {
+            usage('wisehub backup prune [--keep-days <n>] [--apply] [--json]');
+            return EXIT_CODES.USAGE;
+          }
+          return backupMod.cmdBackupPrune({
+            resolved, keepDays: flags['keep-days'], apply: !!flags.apply, json: !!flags.json,
+          });
+        }
+        usage('wisehub backup <list|undo|prune> ...');
+        return EXIT_CODES.USAGE;
       }
       case 'version':
         return await versionMod.cmdVersion({ resolved, json: !!flags.json });
@@ -511,12 +604,12 @@ async function runCli(argv = []) {
         if (sub === 'tree') {
           if (!rest[1]) {
             usage('wisehub deps tree <skill> [--json]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await depsMod.cmdDepsTree({ skill: rest[1], resolved, json: !!flags.json });
         }
         usage('wisehub deps <list|check|tree> ...');
-        return 1;
+        return EXIT_CODES.USAGE;
       }
       case 'profile': {
         const sub = rest[0];
@@ -526,7 +619,7 @@ async function runCli(argv = []) {
         if (sub === 'show') {
           if (!rest[1]) {
             usage('wisehub profile show <name> [--json]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await profilesMod.cmdProfileShow({ name: rest[1], resolved, json: !!flags.json });
         }
@@ -536,7 +629,7 @@ async function runCli(argv = []) {
         if (sub === 'create') {
           if (!rest[1]) {
             usage('wisehub profile create <name> [dir] [--apply] [--json]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await profilesMod.cmdProfileCreate({
             name: rest[1],
@@ -547,7 +640,7 @@ async function runCli(argv = []) {
           });
         }
         usage('wisehub profile <list|show|match|create> ...');
-        return 1;
+        return EXIT_CODES.USAGE;
       }
       case 'eval': {
         const minScore = flags['min-score'] === undefined || flags['min-score'] === false ? null : flags['min-score'];
@@ -556,6 +649,11 @@ async function runCli(argv = []) {
           skillNames: rest, resolved, json: !!flags.json, minScore, model, scenarios: !!flags.scenarios,
         });
       }
+      case 'context':
+        // Danışma niteliğinde rapor: her zaman çıkış 0 (--json: { budget, collisions?, fitness? }).
+        return contextMod.cmdContext({
+          resolved, json: !!flags.json, collisions: !!flags.collisions, fitness: !!flags.fitness,
+        });
       case 'lock':
         return await versioningMod.cmdLock({ resolved, apply: !!flags.apply, json: !!flags.json });
       case 'outdated':
@@ -568,7 +666,7 @@ async function runCli(argv = []) {
         if (sub === 'compare') {
           if (!rest[1]) {
             usage('wisehub env compare <file> [<file2>] [--json]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await envMod.cmdEnvCompare({
             fileA: rest[1],
@@ -578,7 +676,7 @@ async function runCli(argv = []) {
           });
         }
         usage('wisehub env <snapshot|compare> ...');
-        return 1;
+        return EXIT_CODES.USAGE;
       }
       case 'project': {
         const sub = rest[0];
@@ -588,7 +686,7 @@ async function runCli(argv = []) {
         if (sub === 'apply') {
           if (!rest[1]) {
             usage('wisehub project apply <profile> [dir] [--apply] [--install] [--locked] [--json]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await projectMod.cmdProjectApply({
             profileName: rest[1],
@@ -604,7 +702,7 @@ async function runCli(argv = []) {
           return await projectMod.cmdProjectReport({ projectDir: rest[1] || '.', resolved, json: !!flags.json });
         }
         usage('wisehub project <detect|apply|report> ...');
-        return 1;
+        return EXIT_CODES.USAGE;
       }
       case 'registry': {
         const sub = rest[0];
@@ -624,6 +722,8 @@ async function runCli(argv = []) {
             jwtIssuer: flags['jwt-issuer'] === undefined ? null : flags['jwt-issuer'],
             jwtAudience: flags['jwt-audience'] === undefined ? null : flags['jwt-audience'],
             rateLimit: flags['rate-limit'],
+            allowedHosts: flags['allowed-hosts'] === undefined ? undefined : flags['allowed-hosts'],
+            auditActor: !!flags['audit-actor'],
           });
         }
         if (sub === 'audit') {
@@ -631,6 +731,7 @@ async function runCli(argv = []) {
             resolved,
             limit: flags.limit === undefined ? undefined : flags.limit,
             json: !!flags.json,
+            verify: !!flags.verify,
           });
         }
         if (sub === 'gate') {
@@ -645,7 +746,7 @@ async function runCli(argv = []) {
         if (sub === 'history') {
           if (!rest[1]) {
             usage('wisehub registry history <item> [--limit <n>] [--json]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await historyMod.cmdRegistryHistory({
             item: rest[1],
@@ -664,7 +765,7 @@ async function runCli(argv = []) {
         if (sub === 'trust-key') {
           if (!rest[1]) {
             usage('wisehub registry trust-key <file> [--apply] [--json]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await signingMod.cmdRegistryTrustKey({
             file: rest[1],
@@ -676,7 +777,7 @@ async function runCli(argv = []) {
         if (sub === 'verify-signature') {
           if (flags.key === false || flags.key === '') {
             usage('wisehub registry verify-signature [--key <file>] [--json]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await signingMod.cmdRegistryVerifySignature({
             resolved,
@@ -690,7 +791,7 @@ async function runCli(argv = []) {
         if (sub === 'submit') {
           if (!rest[1]) {
             usage('wisehub registry submit <file> [--type setup|profile] [--note <text>] [--by <name>] [--apply] [--json]');
-            return 1;
+            return EXIT_CODES.USAGE;
           }
           return await registryQueueMod.cmdRegistrySubmit({
             file: rest[1],
@@ -715,7 +816,7 @@ async function runCli(argv = []) {
           if (qsub === 'show') {
             if (!rest[2]) {
               usage('wisehub registry queue show <id> [--json]');
-              return 1;
+              return EXIT_CODES.USAGE;
             }
             return await registryQueueMod.cmdRegistryQueueShow({
               id: rest[2],
@@ -726,7 +827,7 @@ async function runCli(argv = []) {
           if (qsub === 'approve') {
             if (!rest[2]) {
               usage('wisehub registry queue approve <id> [--by <name>] [--reason <text>] [--apply] [--json]');
-              return 1;
+              return EXIT_CODES.USAGE;
             }
             return await registryQueueMod.cmdRegistryQueueApprove({
               id: rest[2],
@@ -740,7 +841,7 @@ async function runCli(argv = []) {
           if (qsub === 'reject') {
             if (!rest[2]) {
               usage('wisehub registry queue reject <id> --reason <text> [--by <name>] [--apply] [--json]');
-              return 1;
+              return EXIT_CODES.USAGE;
             }
             return await registryQueueMod.cmdRegistryQueueReject({
               id: rest[2],
@@ -751,41 +852,54 @@ async function runCli(argv = []) {
               json: !!flags.json,
             });
           }
-          usage('wisehub registry queue <list|show|approve|reject> ...');
-          return 1;
+          if (qsub === 'prune') {
+            // --status / --older-than sayısal/değer doğrulaması komut içinde (geçersiz → çıkış 1).
+            return await registryQueueMod.cmdRegistryQueuePrune({
+              status: flags.status === undefined ? null : flags.status,
+              olderThan: flags['older-than'] === undefined ? undefined : flags['older-than'],
+              apply: !!flags.apply,
+              resolved,
+              json: !!flags.json,
+            });
+          }
+          usage('wisehub registry queue <list|show|approve|reject|prune> ...');
+          return EXIT_CODES.USAGE;
         }
         usage('wisehub registry <index|serve|audit|gate|submit|queue|history|keygen|sign|trust-key|verify-signature|stats> ...');
-        return 1;
+        return EXIT_CODES.USAGE;
       }
       default:
-        return 1;
+        return EXIT_CODES.USAGE;
     }
   } catch (e) {
     if (e && (e.code === 'ECONFIG' || e.code === 'EINVALID')) {
       console.error(e.message);
-      return 1;
+      return EXIT_CODES.FAILED;
     }
     throw e;
   }
 }
 
-function recordCliUsage(cmd, status) {
+function recordCliUsage(cmd, sub, status) {
   try {
     const resolved = config.resolveConfig();
     if (!statsMod.statsEnabled(resolved)) return;
     const name = typeof cmd === 'string' && /^[a-z][a-z0-9-]*$/i.test(cmd) ? cmd.toLowerCase() : 'help';
-    statsMod.recordUse({ resolved, command: name, status });
+    // Alt komut etiketi (örn. "registry queue"): yalnız düz alt komut adı; pozisyonel/bayrak değil.
+    const subcommand = typeof sub === 'string' && /^[a-z][a-z0-9-]*$/.test(sub) ? sub : null;
+    statsMod.recordUse({ resolved, command: name, subcommand, status });
   } catch { /* stats are best-effort and opt-in */ }
 }
 
 async function main(argv = []) {
   const cmd = argv[0];
+  const { rest } = parseCliArgs(argv.slice(1));
   try {
     const code = await runCli(argv);
-    recordCliUsage(cmd, code === 0 ? 'ok' : 'error');
+    recordCliUsage(cmd, rest[0], code === 0 ? 'ok' : 'error');
     return code;
   } catch (e) {
-    recordCliUsage(cmd, 'error');
+    recordCliUsage(cmd, rest[0], 'error');
     throw e;
   }
 }
@@ -798,22 +912,55 @@ module.exports = {
   makeLink: sync.makeLink, isLinkTarget: sync.isLinkTarget, planSync: sync.planSync,
   executePlan: sync.executePlan, readLock: sync.readLock, defaultBackupDir: sync.defaultBackupDir,
   collectState: sync.collectState, cmdReport: sync.cmdReport, cmdSync: sync.cmdSync,
+  parseAdoptRef: sync.parseAdoptRef, validateAdopt: sync.validateAdopt, applyAdopt: sync.applyAdopt,
+  // Skill sets (seçici kurulum) + parmak izi
+  SKILL_SET_NONE: skillSets.NONE, globToRegExp: skillSets.globToRegExp,
+  resolveSkillSet: skillSets.resolveSkillSet, listSkillSets: skillSets.listSkillSets,
+  saveActiveSet: skillSets.saveActiveSet,
+  cmdSkillSetList: skillSets.cmdSkillSetList, cmdSkillSetShow: skillSets.cmdSkillSetShow,
+  fingerprintDir: fingerprintMod.fingerprintDir,
+  // Kullanım analitiği (yerel, salt-okunur)
+  collectSkillUsage: usageMod.collectSkillUsage, compareUsageWithHub: usageMod.compareUsageWithHub,
+  cmdUsage: usageMod.cmdUsage,
+  // Yedek list|undo|prune + güvenli yazma
+  DEFAULT_LIST_LIMIT: backupMod.DEFAULT_LIST_LIMIT, collectJournal: backupMod.collectJournal,
+  cmdBackupList: backupMod.cmdBackupList, cmdBackupUndo: backupMod.cmdBackupUndo,
+  cmdBackupPrune: backupMod.cmdBackupPrune,
+  DEFAULT_KEEP_DAYS: safeWrite.DEFAULT_KEEP_DAYS, JOURNAL_FILE: safeWrite.JOURNAL_FILE,
+  backupFile: safeWrite.backupFile, backupTree: safeWrite.backupTree, appendJournal: safeWrite.appendJournal,
+  readJournal: safeWrite.readJournal, undoEntry: safeWrite.undoEntry, listBackupDirs: safeWrite.listBackupDirs,
+  pruneBackups: safeWrite.pruneBackups, writeFileAtomic: safeWrite.writeFileAtomic,
+  writeJsonAtomic: safeWrite.writeJsonAtomic,
   // Updates modülü
   repoFromUrl: updates.repoFromUrl, checkUpstream: updates.checkUpstream,
   checkCatalogUpstream: updates.checkCatalogUpstream, compareReleaseVersions: updates.compareReleaseVersions,
   parseVersionMarker: updates.parseVersionMarker,
   shellSplit: updates.shellSplit,
   checkUpdate: updates.checkUpdate, cmdCheck: updates.cmdCheck, cmdApply: updates.cmdApply,
+  resolveTagSha: updates.resolveTagSha, checkSelfUpdate: updates.checkSelfUpdate,
+  collectionSkillStatuses: updates.collectionSkillStatuses, isValidSkillCliName: updates.isValidSkillCliName,
+  skillsCliPin: updates.skillsCliPin,
   cmdCollectionUpdate: collectionUpdate.cmdCollectionUpdate,
   planCollectionUpdate: collectionUpdate.planCollectionUpdate,
   parseCollectionArchive: collectionUpdate.parseTarGz,
+  isSafeRelativePath: collectionUpdate.isSafeRelativePath, applyCollectionPlan: collectionUpdate.applyCollectionPlan,
+  cmdCollectionAdd: collectionUpdate.cmdCollectionAdd, cmdCollectionRestore: collectionUpdate.cmdCollectionRestore,
+  buildCollectionUpdatePlan: collectionUpdate.buildCollectionUpdatePlan,
+  suggestReplacements: collectionUpdate.suggestReplacements, nameSimilarity: collectionUpdate.nameSimilarity,
+  parseRepoRef: collectionUpdate.parseRepoRef, loadCollectionPins: collectionUpdate.loadPins,
+  recordCollectionPin: collectionUpdate.recordPin, collectionPinsFile: collectionUpdate.collectionPinsFile,
   // Transfer modülü
   cmdExportHub: transfer.cmdExportHub, cmdImportHub: transfer.cmdImportHub,
+  MANIFEST_NAME: transfer.MANIFEST_NAME, buildManifest: transfer.buildManifest,
+  // Marketplace (eklenti pazarı dışa aktarımı)
+  planMarketplace: marketplaceMod.planMarketplace, cmdMarketplace: marketplaceMod.cmdMarketplace,
+  normalizeFormats: marketplaceMod.normalizeFormats, MARKETPLACE_FORMATS: marketplaceMod.KNOWN_FORMATS,
   // Config modülü
   expandHome: config.expandHome, loadJsonFile: config.loadJsonFile,
   configPaths: config.configPaths, mergeConfig: config.mergeConfig,
   resolveConfig: config.resolveConfig, legacyResolved: config.legacyResolved,
   isLegacyHubRoot: config.isLegacyHubRoot, legacyPaths: config.legacyPaths,
+  normalizeSkillSets: config.normalizeSkillSets,
   LEGACY_PROTECTED: config.LEGACY_PROTECTED, LEGACY_UPDATES: config.LEGACY_UPDATES,
   // Harness modülü
   BUILTIN_HARNESSES: harnesses.BUILTIN_HARNESSES,
@@ -839,12 +986,16 @@ module.exports = {
   // MCP modülü
   SERVER_FIELDS: mcp.SERVER_FIELDS, stripMcpDef: mcp.stripMcpDef,
   expandMcpEnv: mcp.expandMcpEnv, mergeMcpServer: mcp.mergeMcpServer,
-  readMcpConfig: mcp.readMcpConfig,
+  readMcpConfig: mcp.readMcpConfig, removeMcpServer: mcp.removeMcpServer, deepEqual: mcp.deepEqual,
+  // MCP remove
+  planMcpRemove: mcpRemove.planMcpRemove, applyMcpRemove: mcpRemove.applyMcpRemove,
+  cmdMcpRemove: mcpRemove.cmdMcpRemove,
   // TOML modülü (Codex MCP)
   formatTomlString: toml.formatTomlString, formatTomlKey: toml.formatTomlKey,
   formatTomlTablePath: toml.formatTomlTablePath, serializeTomlValue: toml.serializeTomlValue,
   toTomlMcpServer: toml.toTomlMcpServer, parseTomlMcpServers: toml.parseTomlMcpServers,
   readTomlMcpConfig: toml.readTomlMcpConfig, mergeTomlMcpServer: toml.mergeTomlMcpServer,
+  removeTomlMcpServer: toml.removeTomlMcpServer,
   // Hooks modülü
   HOOKS_STATE_VERSION: hooksMod.HOOKS_STATE_VERSION,
   HOOK_EVENTS: hooksMod.HOOK_EVENTS,
@@ -857,10 +1008,15 @@ module.exports = {
   cmdHooksStatus: hooksMod.cmdHooksStatus,
   cmdHooksInstall: hooksMod.cmdHooksInstall,
   cmdHooksRemove: hooksMod.cmdHooksRemove,
+  hasRelativeCommand: hooksMod.hasRelativeCommand, hubSignatureState: hooksMod.hubSignatureState,
   // Setup install modülü
   FAILURE_KINDS: setupInstall.FAILURE_KINDS, loadSetupPlan: setupInstall.loadSetupPlan,
   buildInstallPlan: setupInstall.buildInstallPlan, applyInstallPlan: setupInstall.applyInstallPlan,
   cmdSetupShow: setupInstall.cmdSetupShow, cmdSetupInstall: setupInstall.cmdSetupInstall,
+  // Setup uninstall
+  planSetupUninstall: setupUninstall.planSetupUninstall, applyUninstallPlan: setupUninstall.applyUninstallPlan,
+  cmdSetupUninstall: setupUninstall.cmdSetupUninstall,
+  UNINSTALL_INFO_KINDS: setupUninstall.INFO_KINDS, UNINSTALL_WRITE_KINDS: setupUninstall.WRITE_KINDS,
   // Scan modülü
   TAG_VOCABULARY: scan.TAG_VOCABULARY, detectProjectTags: scan.detectProjectTags,
   buildRecommendations: scan.buildRecommendations, cmdScan: scan.cmdScan,
@@ -873,15 +1029,28 @@ module.exports = {
   // Doctor modülü
   parseSkillFrontmatter: doctorMod.parseSkillFrontmatter, runDoctor: doctorMod.runDoctor,
   cmdDoctor: doctorMod.cmdDoctor,
+  stripInlineComment: doctorMod.stripInlineComment, stripFencedCodeBlocks: doctorMod.stripFencedCodeBlocks,
+  stripInlineCode: doctorMod.stripInlineCode, stripCode: doctorMod.stripCode,
+  lintSkillSpec: doctorMod.lintSkillSpec, BROKEN_REFERENCE_WARN_CAP: doctorMod.BROKEN_REFERENCE_WARN_CAP,
+  SPEC_ALLOWED_FIELDS: doctorMod.SPEC_ALLOWED_FIELDS,
   // MCP Doctor modülü
   resolveExecutable: mcpDoctor.resolveExecutable, redactUrl: mcpDoctor.redactUrl,
   isValidHttpUrl: mcpDoctor.isValidHttpUrl, runMcpDoctor: mcpDoctor.runMcpDoctor,
   cmdMcpList: mcpDoctor.cmdMcpList, cmdMcpDoctor: mcpDoctor.cmdMcpDoctor,
   cmdMcpTest: mcpDoctor.cmdMcpTest,
-  probeMcpServer: mcpProbe.probeMcpServer,
+  isLoopbackHost: mcpDoctor.isLoopbackHost, runnerPackage: mcpDoctor.runnerPackage,
+  packagePin: mcpDoctor.packagePin,
+  probeMcpServer: mcpProbe.probeMcpServer, CLIENT_INFO: mcpProbe.CLIENT_INFO,
+  // Redaction (secret maskeleme)
+  MIN_SECRET_LENGTH: redact.MIN_SECRET_LENGTH, isSecretKey: redact.isSecretKey,
+  collectSecrets: redact.collectSecrets, maskSecrets: redact.maskSecrets,
+  redactServerSecrets: redact.redactServerSecrets, makeRedactor: redact.makeRedactor,
+  expandSecretVariants: redact.expandSecretVariants,
   // Security modülü
   SECURITY_PATTERNS: security.SECURITY_PATTERNS,
   scanSecurity: security.scanSecurity, cmdSecurityScan: security.cmdSecurityScan,
+  isLiteralSecret: security.isLiteralSecret, commentModeFor: security.commentModeFor,
+  stripHtmlComments: security.stripHtmlComments,
   // Snapshot modülü
   SNAPSHOT_VERSION: snapshotMod.SNAPSHOT_VERSION,
   SNAPSHOT_ROOTS: snapshotMod.SNAPSHOT_ROOTS,
@@ -900,6 +1069,8 @@ module.exports = {
   cmdSnapshotDiff: snapshotMod.cmdSnapshotDiff,
   cmdSnapshotVerify: snapshotMod.cmdSnapshotVerify,
   cmdSnapshotRestore: snapshotMod.cmdSnapshotRestore,
+  listSnapshotManifests: snapshotMod.listSnapshotManifests, pruneSnapshots: snapshotMod.pruneSnapshots,
+  cmdSnapshotPrune: snapshotMod.cmdSnapshotPrune,
   // Deps modülü
   DEPS_FILE: depsMod.DEPS_FILE,
   DEPS_VERSION: depsMod.DEPS_VERSION,
@@ -940,6 +1111,11 @@ module.exports = {
   evaluateSkillScenarios: evalMod.evaluateSkillScenarios,
   normalizeModels: evalMod.normalizeModels,
   cmdEval: evalMod.cmdEval,
+  ALIGNMENT_THRESHOLD: evalMod.ALIGNMENT_THRESHOLD, tokenizeWords: evalMod.tokenizeWords,
+  descriptionAlignment: evalMod.descriptionAlignment,
+  // Context modülü (bütçe, çakışma, fitness)
+  computeContextBudget: contextMod.computeContextBudget, detectCollisions: contextMod.detectCollisions,
+  computeFitness: contextMod.computeFitness, cmdContext: contextMod.cmdContext,
   // Registry modülü
   REGISTRY_SCHEMA_VERSION: registryMod.REGISTRY_SCHEMA_VERSION,
   REGISTRY_ITEM_TYPES: registryMod.ITEM_TYPES,
@@ -948,6 +1124,16 @@ module.exports = {
   cmdRegistryIndex: registryMod.cmdRegistryIndex,
   cmdRegistryServe: registryMod.cmdRegistryServe,
   cmdRegistryAudit: registryMod.cmdRegistryAudit,
+  getRegistry: registryMod.getRegistry, parseAllowedHosts: registryMod.parseAllowedHosts,
+  isAllowedHost: registryMod.isAllowedHost, stableInvalidCode: registryMod.stableInvalidCode,
+  createUpdatesCache: registryMod.createUpdatesCache,
+  sendQueueSubmitHttpError: registryMod.sendQueueSubmitHttpError,
+  sendQueueDecisionHttpError: registryMod.sendQueueDecisionHttpError,
+  REGISTRY_TTL_MS: registryMod.REGISTRY_TTL_MS, UPDATES_TTL_MS: registryMod.UPDATES_TTL_MS,
+  DEFAULT_TIMEOUTS: registryMod.DEFAULT_TIMEOUTS, CONTENT_SECURITY_POLICY: registryMod.CONTENT_SECURITY_POLICY,
+  // Registry cache (süreç içi memoization)
+  hubFingerprint: registryCacheMod.hubFingerprint, createRegistryCache: registryCacheMod.createRegistryCache,
+  DEFAULT_TTL_MS: registryCacheMod.DEFAULT_TTL_MS,
   // Registry auth (trusted proxy / JWKS / roles)
   ROLES: registryAuthMod.ROLES,
   DEFAULT_ROLES: registryAuthMod.DEFAULT_ROLES,
@@ -977,9 +1163,12 @@ module.exports = {
   buildCatalog: catalogMod.buildCatalog,
   searchCatalog: catalogMod.searchCatalog,
   normalizeSearchParams: catalogMod.normalizeSearchParams,
+  DISPLAY_STATUSES: catalogMod.DISPLAY_STATUSES, UNKNOWN_STATUS: catalogMod.UNKNOWN_STATUS,
   parseAuditLimit: auditMod.parseAuditLimit,
   appendAuditEntry: auditMod.appendAuditEntry,
   readAuditLog: auditMod.readAuditLog,
+  verifyAuditLog: auditMod.verifyAuditLog, auditState: auditMod.auditState,
+  rotatedPath: auditMod.rotatedPath, AUDIT_KEEP_ROTATED: auditMod.AUDIT_KEEP_ROTATED,
   // Registry submissions + approval queue + CI gate
   MAX_SUBMISSION_BYTES: submissionsMod.MAX_SUBMISSION_BYTES,
   validateSubmission: submissionsMod.validateSubmission,
@@ -1003,6 +1192,13 @@ module.exports = {
   cmdRegistryQueueShow: registryQueueMod.cmdRegistryQueueShow,
   cmdRegistryQueueApprove: registryQueueMod.cmdRegistryQueueApprove,
   cmdRegistryQueueReject: registryQueueMod.cmdRegistryQueueReject,
+  cmdRegistryQueuePrune: registryQueueMod.cmdRegistryQueuePrune, pruneQueue: registryQueueMod.pruneQueue,
+  saveQueueState: registryQueueMod.saveQueueState, parsePruneDays: registryQueueMod.parsePruneDays,
+  normalizeIdentity: registryQueueMod.normalizeIdentity, submitQueueErrorToLog: registryQueueMod.submitQueueErrorToLog,
+  reportDecisionError: registryQueueMod.reportDecisionError, DECIDED_STATUSES: registryQueueMod.DECIDED_STATUSES,
+  MAX_QUEUE_TOTAL_ENTRIES: registryQueueMod.MAX_QUEUE_TOTAL_ENTRIES,
+  MAX_IDENTITY_LENGTH: registryQueueMod.MAX_IDENTITY_LENGTH,
+  PRUNE_DEFAULT_DAYS: registryQueueMod.PRUNE_DEFAULT_DAYS, PRUNE_MAX_DAYS: registryQueueMod.PRUNE_MAX_DAYS,
   runRegistryGate: registryGateMod.runRegistryGate,
   cmdRegistryGate: registryGateMod.cmdRegistryGate,
   // Registry history + signing + opt-in stats
@@ -1017,7 +1213,7 @@ module.exports = {
   SIGNATURE_ALGORITHM: signingMod.SIGNATURE_ALGORITHM,
   SIGNATURES_FILE: signingMod.SIGNATURES_FILE,
   SIGNATURE_NAMES: signingMod.SIGNATURE_NAMES,
-  buildCatalogSummary: signingMod.buildCatalogSummary,
+  buildCatalogSummary: signingMod.buildCatalogSummary, summaryCounts: signingMod.summaryCounts,
   catalogSummaryDigest: signingMod.catalogSummaryDigest,
   parsePublicKey: signingMod.parsePublicKey,
   loadTrustedKeys: signingMod.loadTrustedKeys,
@@ -1039,7 +1235,7 @@ module.exports = {
   recordInstall: statsMod.recordInstall,
   readStats: statsMod.readStats,
   aggregateStats: statsMod.aggregateStats,
-  cmdRegistryStats: statsMod.cmdRegistryStats,
+  cmdRegistryStats: statsMod.cmdRegistryStats, normalizeCommandLabel: statsMod.normalizeCommandLabel,
   loadManifest: snapshotMod.loadManifest,
   // Versioning modülü
   HUB_LOCK_VERSION: versioningMod.HUB_LOCK_VERSION,
@@ -1077,13 +1273,17 @@ module.exports = {
   MESSAGES: messages.MESSAGES, t: messages.t,
   // CLI
   parseCliArgs, HELP, HELP_EN, HELP_TR, main, runCli,
+  EXIT_CODES, cliVersion, formatFatalError, CLI_SPEC: cliSpec,
 };
 
 if (require.main === module) {
   main(process.argv.slice(2))
     .then(code => { process.exitCode = code ?? 0; })
     .catch(e => {
-      console.error(e && e.message ? e.message : String(e));
-      process.exitCode = 1;
+      // Beklenmeyen hata: --verbose ile stack trace, aksi halde mesaj + ipucu. Çıkış kodu 1.
+      const { flags } = parseCliArgs(process.argv.slice(2));
+      const lines = formatFatalError(e, { verbose: flags.verbose === true, lang: uiLang() });
+      for (const line of lines) console.error(line);
+      process.exitCode = EXIT_CODES.FAILED;
     });
 }

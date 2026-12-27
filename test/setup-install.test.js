@@ -686,3 +686,161 @@ test('CLI setup install --locked: lock yokken exit 1 yazmaz; eşleşen lock ile 
   assert.equal(applied.status, 0, applied.stderr);
   assert.ok(fs.existsSync(path.join(home, '.claude', 'agents', 'reviewer.md')));
 });
+
+// --- 1.20 review follow-ups: H05 (MCP write safety), I2 (lock sha256/version), I8 (nested symlinks) ---
+const { readJournal } = require('../src/safe-write.js');
+const { fingerprintSkillDir } = require('../src/versioning.js');
+
+test('harness-mcp-add mevcut config dosyasını yedekler (H05): plan/önizleme harness-mcp-backup listeler, apply bir kez yedekler + tek günlük kaydı', () => {
+  const home = makeHome({ dirs: ['.claude', '.cursor', '.codex'] });
+  const r = hubFixture(home);
+  const claudeCfgPath = path.join(home, '.claude.json');
+  const original = JSON.stringify({ theme: 'dark', mcpServers: { other: { command: 'keep' } } }, null, 2) + '\n';
+  fs.writeFileSync(claudeCfgPath, original);
+  const env = { DATABASE_URL: 'postgres://x' };
+  const plan = loadSetupPlan({ input: 'postgres', resolved: r, env }).plan;
+  const backups = plan.actions.filter(a => a.kind === 'harness-mcp-backup');
+  assert.equal(backups.length, 1, 'mevcut dosya için bir yedek aksiyonu');
+  assert.equal(backups[0].file, claudeCfgPath);
+  assert.equal(backups[0].harness, 'claude');
+  // Önizleme: harness-mcp-backup satırı listelenir, hiçbir şey yazılmaz
+  const prevLogs = [];
+  assert.equal(cmdSetupInstall({ name: 'postgres', resolved: r, env, log: (...a) => prevLogs.push(a.join(' ')), err: () => {} }), 0);
+  assert.ok(prevLogs.join('\n').includes('harness-mcp-backup[claude]'), prevLogs.join('\n'));
+  assert.equal(fs.readFileSync(claudeCfgPath, 'utf8'), original);
+  assert.ok(!fs.existsSync(path.join(r.paths.backupDir, 'mcp', 'claude', '.claude.json')), 'önizleme yedek almaz');
+  // Apply: yedek + yazma + tek günlük kaydı
+  const applied = applyInstallPlan(plan, { resolved: r, now: new Date('2026-12-26T00:00:00Z') });
+  assert.equal(applied.failed.length, 0);
+  const backup = path.join(r.paths.backupDir, 'mcp', 'claude', '.claude.json');
+  assert.equal(fs.readFileSync(backup, 'utf8'), original, 'ilk yazımdan önceki hâl yedeklendi');
+  assert.deepEqual(applied.backups, [{ original: claudeCfgPath, backup }]);
+  const cfg = JSON.parse(fs.readFileSync(claudeCfgPath, 'utf8'));
+  assert.equal(cfg.theme, 'dark');
+  assert.equal(cfg.mcpServers.other.command, 'keep');
+  assert.equal(cfg.mcpServers.pgbot.command, 'npx');
+  const journal = readJournal({ backupDir: r.paths.backupDir });
+  const recs = journal.entries.filter(e => e.command === 'setup install');
+  assert.equal(recs.length, 1, 'apply başına tek günlük kaydı');
+  assert.equal(recs[0].setup, 'postgres');
+  assert.deepEqual(recs[0].entries, [{ original: claudeCfgPath, backup }]);
+  const created = recs[0].created;
+  assert.ok(created.includes(path.join(home, '.claude', 'agents', 'reviewer.md')), 'oluşturulan agent dosyası created\'te');
+  assert.ok(created.includes(path.join(home, '.codex', 'config.toml')), 'oluşturulan codex config created\'te');
+  assert.ok(!created.includes(claudeCfgPath), 'mevcut dosya created\'te değil');
+  assert.ok(applied.journal && applied.journal.ok);
+  // Cursor config dosyası yoktu → yedek yok, created var
+  assert.ok(!fs.existsSync(path.join(r.paths.backupDir, 'mcp', 'cursor', 'mcp.json')));
+  assert.ok(created.includes(path.join(home, '.cursor', 'mcp.json')));
+});
+
+test('aynı config dosyasına iki harness-mcp-update: tek yedek, üst üste yazılmaz; journal girdisi bir', () => {
+  const home = makeHome({ dirs: ['.claude'] });
+  const r = hubFixture(home);
+  const claudeCfgPath = path.join(home, '.claude.json');
+  writeJson(path.join(r.paths.hubRoot, 'mcp', 'alpha.json'), { command: 'npx', args: ['-y', 'alpha-mcp'] });
+  writeJson(path.join(r.paths.hubRoot, 'setups', 'multi.json'), {
+    name: 'multi', description: 'M', recommendedBy: 'ali', tags: [], skills: [], agents: [], mcp: ['pgbot', 'alpha'],
+  });
+  const original = JSON.stringify({ mcpServers: { pgbot: { command: 'old' }, alpha: { command: 'old' } } }, null, 2) + '\n';
+  fs.writeFileSync(claudeCfgPath, original);
+  const env = { DATABASE_URL: 'postgres://x' };
+  const plan = loadSetupPlan({ input: 'multi', resolved: r, env }).plan;
+  assert.equal(plan.actions.filter(a => a.kind === 'harness-mcp-update' && a.harness === 'claude').length, 2);
+  assert.equal(plan.actions.filter(a => a.kind === 'harness-mcp-backup').length, 1, 'yedek bir kez listelenir');
+  const applied = applyInstallPlan(plan, { resolved: r });
+  assert.equal(applied.failed.length, 0);
+  assert.equal(fs.readFileSync(path.join(r.paths.backupDir, 'mcp', 'claude', '.claude.json'), 'utf8'), original);
+  assert.ok(!fs.existsSync(path.join(r.paths.backupDir, 'mcp', 'claude', '.1.claude.json')), 'ikinci yedek oluşmadı (aynı dosya bir kez)');
+  assert.equal(applied.backups.length, 1);
+  const recs = readJournal({ backupDir: r.paths.backupDir }).entries.filter(e => e.command === 'setup install');
+  assert.equal(recs.length, 1);
+  assert.equal(recs[0].entries.length, 1);
+  const cfg = JSON.parse(fs.readFileSync(claudeCfgPath, 'utf8'));
+  assert.equal(cfg.mcpServers.pgbot.command, 'npx');
+  assert.equal(cfg.mcpServers.alpha.command, 'npx');
+});
+
+test('harness-agent-overwrite yedekleri ezmeyen yuvaya gider; geçerli lock da yedeklenir (hub-skill-overwrite)', () => {
+  const home = makeHome({ dirs: ['.claude'] });
+  const company = path.join(home, 'company');
+  mkSkill(company, 'shared', 'OLD');
+  const r0 = withConfig(home, { hub: { root: company }, setupSources: [{ name: 'public', url: 'https://x/public.git' }] });
+  const src = path.join(r0.paths.sourcesDir, 'public');
+  mkSkill(src, 'shared', 'NEW');
+  writeJson(path.join(src, 'setups', 's1.json'), { name: 's1', description: 'x', recommendedBy: 'a', tags: ['go'], skills: ['shared'], agents: [], mcp: [] });
+  writeJson(r0.paths.lockFile, { skills: { other: { source: 'setup:other', sourceType: 'setup', installedAt: '2026-01-01T00:00:00Z' } } });
+  const r = resolveConfig({ homeDir: home });
+  // Önceki yedek yuvası dolu: aynı gün içinde ikinci yedek sayı eki alır, birinciyi ezmaz
+  fs.mkdirSync(path.join(r.paths.backupDir, 'hub', 'shared'), { recursive: true });
+  fs.writeFileSync(path.join(r.paths.backupDir, 'hub', 'shared', 'SKILL.md'), 'EARLIER');
+  const plan = loadSetupPlan({ input: 'public:s1', resolved: r }).plan;
+  const applied = applyInstallPlan(plan, { resolved: r });
+  assert.equal(applied.failed.length, 0);
+  assert.equal(fs.readFileSync(path.join(r.paths.backupDir, 'hub', 'shared', 'SKILL.md'), 'utf8'), 'EARLIER', 'eski yedek ezilmedi');
+  assert.equal(fs.readFileSync(path.join(r.paths.backupDir, 'hub', 'shared.1', 'SKILL.md'), 'utf8'), 'OLD', 'yeni yedek sayı ekli yuvada');
+  assert.ok(fs.existsSync(path.join(r.paths.backupDir, 'hub', '.skill-lock.json')), 'geçerli lock yazılmadan önce yedeklendi');
+  const lock = JSON.parse(fs.readFileSync(r.paths.lockFile, 'utf8'));
+  assert.ok(lock.skills.other, 'diğer lock girdileri korunur');
+  assert.equal(lock.skills.shared.source, 'setup:s1');
+});
+
+test('lock girdisi sha256 + version taşır (I2): parmak izi hub kopyasıyla aynı, version SKILL.md frontmatter\'dan', () => {
+  const home = makeHome({ dirs: ['.claude'] });
+  const company = path.join(home, 'company');
+  const r0 = withConfig(home, { hub: { root: company }, setupSources: [{ name: 'public', url: 'https://x/public.git' }] });
+  const src = path.join(r0.paths.sourcesDir, 'public');
+  mkSkill(src, 'versioned', '---\nname: versioned\ndescription: V\nversion: 2.3.4\n---\n\nBODY\n');
+  writeJson(path.join(src, 'setups', 'ver.json'), { name: 'ver', description: 'x', recommendedBy: 'a', tags: [], skills: ['versioned'], agents: [], mcp: [] });
+  const r = resolveConfig({ homeDir: home });
+  const plan = loadSetupPlan({ input: 'public:ver', resolved: r }).plan;
+  assert.equal(applyInstallPlan(plan, { resolved: r }).failed.length, 0);
+  const lock = JSON.parse(fs.readFileSync(r.paths.lockFile, 'utf8'));
+  const entry = lock.skills.versioned;
+  assert.match(entry.sha256, /^[0-9a-f]{64}$/);
+  assert.equal(entry.sha256, fingerprintSkillDir(path.join(company, 'skills', 'versioned')));
+  assert.equal(entry.version, '2.3.4');
+  assert.equal(entry.source, 'setup:ver');
+  // Versiyonsuz skill → version null
+  mkSkill(src, 'plain', 'PLAIN');
+  writeJson(path.join(src, 'setups', 'plain.json'), { name: 'plain', description: 'x', recommendedBy: 'a', tags: [], skills: ['plain'], agents: [], mcp: [] });
+  const r2 = resolveConfig({ homeDir: home });
+  applyInstallPlan(loadSetupPlan({ input: 'public:plain', resolved: r2 }).plan, { resolved: r2 });
+  assert.equal(JSON.parse(fs.readFileSync(r2.paths.lockFile, 'utf8')).skills.plain.version, null);
+});
+
+test('kaynak skill içindeki iç symlink\'ler hub\'a kopyalanmaz (I8): plan uyarı verir, show/install loglar, harness linkleri symlink\'e uymaz', () => {
+  const home = makeHome({ dirs: ['.claude'] });
+  const company = path.join(home, 'company');
+  const r0 = withConfig(home, { hub: { root: company }, setupSources: [{ name: 'public', url: 'https://x/public.git' }] });
+  const src = path.join(r0.paths.sourcesDir, 'public');
+  const skillDir = mkSkill(src, 'linked', 'LINKED');
+  const outsideDir = path.join(home, 'outside-dir');
+  fs.mkdirSync(outsideDir, { recursive: true });
+  fs.writeFileSync(path.join(outsideDir, 'SECRET.md'), 'OUTSIDE-DIR');
+  fs.symlinkSync(outsideDir, path.join(skillDir, 'sub'), process.platform === 'win32' ? 'junction' : 'dir');
+  const outsideFile = path.join(home, 'outside-file.md');
+  fs.writeFileSync(outsideFile, 'OUTSIDE-FILE');
+  fs.symlinkSync(outsideFile, path.join(skillDir, 'ref.md'), 'file');
+  fs.writeFileSync(path.join(skillDir, 'notes.txt'), 'REAL');
+  writeJson(path.join(src, 'setups', 'lnk.json'), { name: 'lnk', description: 'x', recommendedBy: 'a', tags: [], skills: ['linked'], agents: [], mcp: [] });
+  const r = resolveConfig({ homeDir: home });
+  const res = loadSetupPlan({ input: 'public:lnk', resolved: r });
+  assert.ok(res.plan.warnings.some(w => w.code === 'source-symlink' && w.name === 'linked' && w.paths.includes('sub') && w.paths.includes('ref.md')), JSON.stringify(res.plan.warnings));
+  const showLogs = [];
+  assert.equal(cmdSetupShow({ name: 'public:lnk', resolved: r, log: (...a) => showLogs.push(a.join(' ')), err: () => {} }), 0);
+  assert.ok(showLogs.join('\n').includes('source-symlink') || showLogs.join('\n').includes('symlink'), 'show uyarıyı loglar');
+  const logs = [];
+  assert.equal(cmdSetupInstall({ name: 'public:lnk', apply: true, resolved: r, log: (...a) => logs.push(a.join(' ')), err: () => {}, syncImpl: () => 0 }), 0);
+  assert.ok(logs.join('\n').includes('linked'), 'install uyarıyı logladı');
+  const hubSkill = path.join(company, 'skills', 'linked');
+  assert.equal(fs.readFileSync(path.join(hubSkill, 'SKILL.md'), 'utf8'), 'LINKED');
+  assert.equal(fs.readFileSync(path.join(hubSkill, 'notes.txt'), 'utf8'), 'REAL', 'gerçek dosya kopyalandı');
+  assert.ok(!fs.existsSync(path.join(hubSkill, 'sub')), 'symlink dizin kopyalanmadı');
+  assert.ok(!fs.existsSync(path.join(hubSkill, 'ref.md')), 'symlink dosya kopyalanmadı');
+  assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'OUTSIDE-FILE');
+  assert.equal(fs.readFileSync(path.join(outsideDir, 'SECRET.md'), 'utf8'), 'OUTSIDE-DIR');
+  // İkinci plan: parmak izi symlink'leri saymadığı için özdeş → mutasyon yok
+  const again = loadSetupPlan({ input: 'public:lnk', resolved: r }).plan;
+  assert.ok(again.actions.some(a => a.kind === 'hub-skill-skip-identical'), again.actions.map(a => a.kind).join(','));
+});

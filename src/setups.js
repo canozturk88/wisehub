@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { resolveConfig, loadJsonFile } = require('./config.js');
 const { gitClone, gitPull } = require('./git.js');
+const { writeFileAtomic, backupFile, appendJournal } = require('./safe-write.js');
 const { t } = require('./messages.js');
 
 function invalidError(message) {
@@ -17,9 +18,16 @@ function isPlainObject(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
-// Ad doğrulama: [a-z0-9] ile başlar, [a-z0-9._-]* devam eder; '..' yasak.
+// Windows aygıt adları (uzantılı/uzantısız): con.txt, NUL, com1.json ... dosya sisteminde güvenle kullanılamaz.
+const WINDOWS_RESERVED_NAMES = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
+
+// Ad doğrulama: [a-z0-9] ile başlar, [a-z0-9._-]* devam eder; '..', bitişte '.'/'boşluk' ve
+// Windows aygıt adları (con, prn, aux, nul, com1-9, lpt1-9; uzantılı/uzantısız) yasak.
 function isValidName(name) {
-  return typeof name === 'string' && /^[a-z0-9][a-z0-9._-]*$/.test(name) && !name.includes('..');
+  if (typeof name !== 'string') return false;
+  if (!/^[a-z0-9][a-z0-9._-]*$/.test(name)) return false;
+  if (name.includes('..') || /[. ]$/.test(name)) return false;
+  return !WINDOWS_RESERVED_NAMES.test(name);
 }
 
 // Etiketleri trim + küçük harf + sıra koruyarak tekilleştir.
@@ -286,7 +294,29 @@ function cmdSetupList({ resolved = resolveConfig(), refresh = false, source = nu
   return failedRefresh ? 1 : 0;
 }
 
-function cmdSetupPublish({ file, resolved = resolveConfig(), log = console.log, err = console.error } = {}) {
+// Yayın özeti: hedef dosya + mevcut hub tanımına göre değişen alanlar (önizleme metni için).
+function publishChanges(existing, setup) {
+  if (!existing) return null;
+  const changes = [];
+  const fmt = (v) => (Array.isArray(v) ? `[${v.join(', ')}]` : v === null ? 'null' : JSON.stringify(v));
+  for (const field of ['description', 'recommendedBy', 'tags', 'skills', 'agents', 'mcp']) {
+    const before = existing[field];
+    const after = setup[field];
+    if (JSON.stringify(before) !== JSON.stringify(after)) {
+      changes.push({ field, before: fmt(before), after: fmt(after) });
+    }
+  }
+  return changes;
+}
+
+/**
+ * setup publish: varsayılan önizleme (hedef yol + değişecek alanlar); yalnız --apply yazar.
+ * Apply: statik güvenlik taraması (high/medium bulgu → security-blocked, exit 1), ezmeyen yedek,
+ * atomik yazma ve tek geri alma kaydı (command: 'setup publish').
+ */
+function cmdSetupPublish({
+  file, apply = false, resolved = resolveConfig(), log = console.log, err = console.error, now = new Date(),
+} = {}) {
   const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
   if (typeof file !== 'string' || !file || !fs.existsSync(file)) {
     err(t(lang, 'setup.publish.fileMissing', { path: file || '' }));
@@ -303,14 +333,36 @@ function cmdSetupPublish({ file, resolved = resolveConfig(), log = console.log, 
     throw e;
   }
 
+  // Statik güvenlik taraması (registry gönderimiyle aynı desenler); high/medium bulgu yayınlayamaz.
+  let scan = null;
+  try {
+    const { scanSubmission } = require('./submissions.js');
+    scan = scanSubmission(setup);
+  } catch { /* submissions modülü yoksa tarama atlanır */ }
+  if (scan) {
+    const blocking = scan.findings.filter((f) => f.severity === 'high' || f.severity === 'medium');
+    if (blocking.length) {
+      err(t(lang, 'setup2.publish.securityBlocked', { high: scan.high, medium: scan.medium }));
+      for (const f of blocking) err(t(lang, 'setup2.publish.securityFinding', f));
+      return 1;
+    }
+    if (scan.low > 0) {
+      log(t(lang, 'setup2.publish.securityLow', { low: scan.low }));
+      for (const f of scan.findings) log(t(lang, 'setup2.publish.securityFinding', f));
+    } else {
+      log(t(lang, 'setup2.publish.securityClean', { scanned: scan.scanned }));
+    }
+  }
+
   const { paths } = resolved;
   const target = path.join(paths.setupsDir, `${setup.name}.json`);
   if (isSymlink(target)) {
     err(t(lang, 'setup.publish.targetSymlink', { path: target }));
     return 1;
   }
-  if (fs.existsSync(target)) {
-    let existing = null;
+  const targetExists = fs.existsSync(target);
+  let existing = null;
+  if (targetExists) {
     try {
       existing = readSetupFile(target, { expectedName: setup.name });
     } catch (e) {
@@ -322,14 +374,39 @@ function cmdSetupPublish({ file, resolved = resolveConfig(), log = console.log, 
       log(t(lang, 'setup.publish.identical', { name: setup.name, target }));
       return 0;
     }
-    const backup = path.join(paths.backupDir, 'hub', 'setups', `${setup.name}.json`);
-    fs.mkdirSync(path.dirname(backup), { recursive: true });
-    fs.copyFileSync(target, backup);
-    log(t(lang, 'setup.publish.backedUp', { backup }));
+  }
+  const changes = publishChanges(existing, setup);
+  if (!apply) {
+    log(t(lang, targetExists ? 'setup2.publish.previewOverwrite' : 'setup2.publish.previewCreate', { target }));
+    if (changes) {
+      log(t(lang, 'setup2.publish.changeHeader'));
+      if (changes.length === 0) log(t(lang, 'setup2.publish.noFieldChanges'));
+      for (const c of changes) log(t(lang, 'setup2.publish.changeField', c));
+    }
+    log(t(lang, 'setup2.publish.previewHint', { file }));
+    return 0;
   }
 
-  fs.mkdirSync(paths.setupsDir, { recursive: true });
-  fs.writeFileSync(target, JSON.stringify(setup, null, 2) + '\n', 'utf8');
+  // --- apply ---
+  const entries = [];
+  let backup = null;
+  if (targetExists) {
+    const b = backupFile(target, { backupDir: paths.backupDir, segments: ['hub', 'setups', `${setup.name}.json`] });
+    if (!b.backup) {
+      err(t(lang, 'setup2.publish.writeFailed', { message: `backup-${b.status}: ${target}` }));
+      return 1;
+    }
+    backup = b.backup;
+    entries.push({ original: target, backup });
+    log(t(lang, 'setup.publish.backedUp', { backup }));
+  }
+  writeFileAtomic(target, `${JSON.stringify(setup, null, 2)}\n`, 'utf8');
+  const journal = appendJournal({
+    backupDir: paths.backupDir, command: 'setup publish', entries, created: targetExists ? [] : [target], now,
+    extra: { setup: setup.name },
+  });
+  if (journal.ok) log(t(lang, 'setup2.journal', journal));
+  else log(t(lang, 'setup2.journalFailed', { error: journal.error }));
   log(t(lang, 'setup.publish.done', { target }));
   log(t(lang, 'setup.publish.gitHint', { hubRoot: paths.hubRoot, file: `${setup.name}.json` }));
   return 0;

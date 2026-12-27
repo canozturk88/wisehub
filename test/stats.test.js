@@ -155,10 +155,11 @@ test('stats CLI entegrasyonu (use/error) + setup install sayacı', () => {
   const read = readStats({ resolved });
   assert.equal(read.ok, true);
   const uses = read.entries.filter((e) => e.event === 'use');
-  assert.deepEqual(uses.map((e) => [e.command, e.status]), [['version', 'ok'], ['registry', 'error']]);
+  // 1.20 (registry slice): alt komutlar etikete dahil edilir ("registry gate"); pozisyonel argümanlar hâlâ yazılmaz.
+  assert.deepEqual(uses.map((e) => [e.command, e.status]), [['version', 'ok'], ['registry gate', 'error']]);
   const raw = fs.readFileSync(resolved.paths.statsFile, 'utf8');
   assert.ok(!raw.includes('--json'));
-  assert.ok(!raw.includes('gate'));
+  assert.ok(raw.includes('registry gate'));
   assert.ok(!raw.includes(home));
   const agg = aggregateStats(read.entries, { enabled: true });
   assert.equal(agg.uses, 2);
@@ -197,4 +198,65 @@ test('stats CLI entegrasyonu (use/error) + setup install sayacı', () => {
   const installRaw = fs.readFileSync(installResolved.paths.statsFile, 'utf8');
   assert.ok(!installRaw.includes('expo'));
   assert.ok(installRaw.includes('"event":"install"'));
+});
+
+test('stats: alt komut etiketi (registry queue) + dosya sınırında capped', () => {
+  const { resolved } = mkHub({ stats: true });
+  assert.equal(recordUse({ resolved, command: 'registry', subcommand: 'queue', env: {} }), true);
+  assert.equal(recordUse({ resolved, command: 'registry', subcommand: 'queue', status: 'error', env: {} }), true);
+  assert.equal(recordUse({ resolved, command: 'registry', subcommand: '--json', env: {} }), true, 'bayrak alt komut değildir');
+  assert.equal(recordUse({ resolved, command: 'Registry Queue', env: {} }), true, 'tek dize olarak da kabul');
+  assert.equal(recordUse({ resolved, command: 'registry', subcommand: 'a b', env: {} }), true);
+  const read = readStats({ resolved });
+  assert.deepEqual(read.entries.map((e) => e.command), ['registry queue', 'registry queue', 'registry', 'registry queue', 'registry']);
+  const agg = aggregateStats(read.entries, { enabled: true });
+  assert.deepEqual(agg.byCommand, { registry: 2, 'registry queue': 3 });
+  assert.equal(agg.capped, false);
+  assert.equal(agg.errors, 1);
+  const jsonRun = run(cmdRegistryStats, { resolved, env: {}, json: true });
+  assert.equal(JSON.parse(jsonRun.out).capped, false);
+  const statsMod = require('../src/stats.js');
+  assert.equal(statsMod.normalizeCommandLabel('setup', 'install'), 'setup install');
+  assert.equal(statsMod.normalizeCommandLabel('bad cmd! --secret'), 'unknown');
+  assert.equal(statsMod.normalizeCommandLabel('registry', 'queue list'), 'registry');
+
+  // Sınır: dosya ~512 KB → kayıt durur, `capped` işareti yazılır, okuyucular capped: true döner
+  const capHome = tmpdir();
+  const capHub = path.join(capHome, 'hub');
+  writeJson(path.join(capHome, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: capHub }, lang: 'en', stats: true });
+  const capResolved = resolveConfig({ homeDir: capHome });
+  const filler = JSON.stringify({ ts: '2026-01-01T00:00:00.000Z', event: 'use', command: 'setup', status: 'ok', pad: 'x'.repeat(480) }) + '\n';
+  const fillerBytes = Buffer.byteLength(filler);
+  const keep = Math.floor(statsMod.MAX_STATS_BYTES / fillerBytes);
+  fs.mkdirSync(path.dirname(capResolved.paths.statsFile), { recursive: true });
+  fs.writeFileSync(capResolved.paths.statsFile, filler.repeat(keep));
+  // Kalan yeri 68 bayta indir: `capped` işaret satırı (~53 bayt) sığar, yeni bir use satırı (~78 bayt) sığmaz.
+  const remaining = statsMod.MAX_STATS_BYTES - fs.statSync(capResolved.paths.statsFile).size;
+  if (remaining >= 78) {
+    const target = remaining - 68;
+    const head = '{"ts":"2026-01-01T00:00:00.000Z","event":"use","command":"setup","status":"ok","pad":"';
+    fs.appendFileSync(capResolved.paths.statsFile, head + 'y'.repeat(target - head.length - 3) + '"}\n');
+  }
+  const left = statsMod.MAX_STATS_BYTES - fs.statSync(capResolved.paths.statsFile).size;
+  assert.ok(left >= 64 && left < 78, `kalan bayt: ${left}`);
+  const useLinesBefore = fs.readFileSync(capResolved.paths.statsFile, 'utf8').trim().split('\n').length;
+  const state = {};
+  assert.equal(recordUse({ resolved: capResolved, command: 'doctor', env: {}, state }), false, 'sızan kayıt yazılmaz');
+  assert.equal(state.capped, true);
+  const raw = fs.readFileSync(capResolved.paths.statsFile, 'utf8');
+  assert.ok(fs.statSync(capResolved.paths.statsFile).size <= statsMod.MAX_STATS_BYTES);
+  assert.equal(raw.trim().split('\n').filter((l) => l.includes('"event":"capped"')).length, 1, 'işaret satırı bir kez');
+  assert.equal(raw.includes('"doctor"'), false);
+  assert.equal(recordUse({ resolved: capResolved, command: 'doctor', env: {} }), false);
+  assert.equal(raw.trim().split('\n').filter((l) => l.includes('"event":"capped"')).length, 1, 'işaret yinelenmez');
+  const cappedRead = readStats({ resolved: capResolved });
+  assert.equal(cappedRead.ok, true);
+  assert.equal(cappedRead.capped, true);
+  assert.equal(cappedRead.entries.length, useLinesBefore, 'işaret satırı olay sayılmaz');
+  const cappedJson = run(cmdRegistryStats, { resolved: capResolved, env: {}, json: true });
+  assert.equal(JSON.parse(cappedJson.out).capped, true);
+  assert.equal(JSON.parse(cappedJson.out).uses, useLinesBefore);
+  const cappedHuman = run(cmdRegistryStats, { resolved: capResolved, env: {} });
+  assert.equal(cappedHuman.code, 0);
+  assert.ok(cappedHuman.out.includes('size cap'));
 });

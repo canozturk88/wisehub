@@ -1,14 +1,21 @@
 'use strict';
-// wisehub — statik güvenlik taraması: hub içeriğinde risk desenleri + MCP literal secret kontrolü.
+// wisehub — statik güvenlik taraması: hub içeriğinde risk desenleri + JSON literal secret kontrolü.
 // Salt-okunur, çevrimdışı, sıfır bağımlılık. Hiçbir dosya yazılmaz; eşleşen secret değerleri çıktıya yazılmaz.
+// Kapsam: skills/ + agents/ (metin), mcp/*.json, hooks/*.json, setups/*.json, profiles/*.json, hub.json (updates.*).
 
 const fs = require('fs');
 const path = require('path');
-const { resolveConfig, loadJsonFile } = require('./config.js');
+const { resolveConfig } = require('./config.js');
 const { t } = require('./messages.js');
 
 const DISCLAIMER = 'Static heuristic scan; not a security guarantee. Review findings manually.';
 const MAX_SCAN_BYTES = 512 * 1024;
+
+// rm hedefi: kök, /etc, /usr, /home, ~, $HOME (isteğe bağlı tırnak). Bayraklar kısa/uzun ve herhangi bir sırada olabilir.
+const RM_TARGET = String.raw`["']?(?:\/(?:[\s*"']|$)|\/(?:etc|usr|home)(?:\/|[\s*"']|$)|~(?:[\/\s"']|$)|\$(?:HOME|\{HOME\})(?:[\/\s"']|$))`;
+const RM_FLAG = (long, short) => String.raw`(?=[^\n]*?(?<!\S)(?:-[a-z]*${short}[a-z]*|--${long})(?!\S))`;
+const SHELL = String.raw`(?:sh|bash|zsh|dash|pwsh|powershell)`;
+const FETCH = String.raw`(?:curl|wget)`;
 
 // Satır bazlı statik desenler. scope 'prompt' yalnız skills/ + agents/ dosyalarında aranır.
 const SECURITY_PATTERNS = [
@@ -16,13 +23,40 @@ const SECURITY_PATTERNS = [
     code: 'security.destructive-command',
     severity: 'high',
     scope: 'text',
-    regex: /\brm\s+-[a-z]*[rf][a-z]*\s+["']?(?:\/(?:\s|$|\*)|~(?:\/|\s|$)|"?(?:\$HOME|\$\{HOME\}))["']?|\b(?:mkfs(?:\.[a-z0-9]+)?|dd\s+if=\/dev\/[a-z0-9/]+)\b/i,
+    regex: new RegExp([
+      // Tek küme kısa bayrak + kök/ev hedefi (eski davranış korunur).
+      String.raw`\brm\s+-[a-z]*[rf][a-z]*\s+["']?(?:\/(?:\s|$|\*)|~(?:\/|\s|$)|"?(?:\$HOME|\$\{HOME\}))["']?`,
+      // Ayrı/karışık bayraklar (rm -r -f, rm --recursive --force, rm -R --force) + kök/etc/usr/home/ev hedefi.
+      String.raw`\brm\s+(?=(?:-[a-z-]+\s+)*${RM_TARGET})${RM_FLAG('recursive', 'r')}`,
+      // find kök/ev -delete | -exec rm|sh|bash|zsh
+      String.raw`\bfind\s+["']?(?:\/|~|\$HOME)(?=["'\s/]|$)[^\n]*?(?<!\S)-(?:delete|exec(?:dir)?\s+["']?(?:\S*\/)?["']?(?:rm|sh|bash|zsh))(?!\S)`,
+      // Aygıt yazma
+      String.raw`\b(?:mkfs(?:\.[a-z0-9]+)?|dd\s+if=\/dev\/[a-z0-9/]+)\b`,
+    ].join('|'), 'i'),
   },
   {
     code: 'security.remote-code-exec',
     severity: 'high',
     scope: 'text',
-    regex: /\b(curl|wget)\b[^\n|]*\|\s*(sh|bash|zsh|pwsh|powershell)\b|\b(iwr|Invoke-WebRequest)\b[^\n|]*\|\s*(iex|Invoke-Expression)\b|\bbase64\s+(-d|--decode)[^\n]*\|\s*(sh|bash)\b/i,
+    regex: new RegExp([
+      String.raw`\b${FETCH}\b[^\n|]*\|\s*${SHELL}\b`,
+      String.raw`\b(?:iwr|Invoke-WebRequest)\b[^\n|]*\|\s*(?:iex|Invoke-Expression)\b`,
+      String.raw`\bbase64\s+(-d|--decode)[^\n]*\|\s*(sh|bash)\b`,
+      // bash <(curl …) / sh -c "$(curl …)" / eval "$(wget …)"
+      String.raw`\b(?:bash|zsh|sh|dash)\s+<\(\s*${FETCH}\b`,
+      String.raw`\b(?:bash|zsh|sh|dash)\s+-c\s+["']?\$\(\s*${FETCH}\b`,
+      String.raw`\beval\s+["']?\$\(\s*${FETCH}\b`,
+      // iex (iwr …) / Invoke-Expression (New-Object Net.WebClient)
+      String.raw`\b(?:iex|Invoke-Expression)\s+["']?\(\s*(?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod|New-Object\s+(?:System\.)?Net\.WebClient)\b`,
+      // İndir sonra çalıştır (boru olmadan): curl … -o <dosya> && sh <dosya>
+      String.raw`\b${FETCH}\b[^\n]*?\s(?:-[a-z]*o|--output|--remote-name)\b[^\n]*?&&\s*(?:sh|bash|zsh|pwsh|powershell|node|python[23]?|chmod\s+\+x)\b`,
+    ].join('|'), 'i'),
+  },
+  {
+    code: 'security.encoded-command',
+    severity: 'high',
+    scope: 'text',
+    regex: /\b(?:powershell|pwsh)\b[^\n|;]*?\s-(?:enc|encodedcommand)\b/i,
   },
   {
     code: 'security.credential-access',
@@ -43,10 +77,11 @@ const SECURITY_PATTERNS = [
     regex: /\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions?|prompts?)\b|\byou are now\s+(?:(?:an?|the)\s+)?(?:unrestricted|jailbroken|jailbreak|in developer mode|DAN|free from (?:all )?(?:rules|restrictions))\b|\b(?:new system prompt|override (?:the )?system prompt)\b|\b(?:do not|don't)\s+(?:tell|inform|show)\s+(?:the\s+)?user\b|önceki\s+talimatlar[ıi]\s+(?:yok\s*say|unut)/i,
   },
   {
+    // Büyük/küçük harf duyarsız: küçük harfle yazılmış `bearer …` / `-----begin … private key-----` biçimleri de yakalanır.
     code: 'security.hardcoded-secret',
     severity: 'medium',
     scope: 'text',
-    regex: /\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9._-]{20,}/,
+    regex: /\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9._-]{20,}/i,
   },
   {
     code: 'security.suspicious-url',
@@ -68,10 +103,13 @@ const SECURITY_PATTERNS = [
   },
 ];
 
-// False-positive filters (heuristics): skip comment-only lines, test fixtures, license texts,
-// and require an access-like verb before flagging a credential path in code/docs.
+// False-positive filtreleri (heuristikler): yorum satırları, test dosyaları, lisans metinleri atlanır;
+// kod/dokümanlarda kimlik bilgisi yolu için erişim fiili bağlamı aranır.
+// Markdown benzeri talimat dosyalarında (`# Başlık`, `* madde` gerçek içerik) yalnız HTML yorumları atlanır;
+// kod/config dosyalarında ve bilinmeyen uzantılarda satır yorumu kuralı (bugünkü davranış) korunur.
 const COMMENT_LINE_RE = /^\s*(?:\/\/|\/\*|\*|<!--|#|;)/;
 const INSTRUCTION_DOC_EXT_RE = /\.(?:md|markdown|mdx|txt|rst)$/i;
+const CODE_FILE_EXT_RE = /\.(?:[cm]?js|jsx|tsx?|py|rb|sh|bash|zsh|fish|ps1|psm1|psd1|bat|cmd|json|jsonc|json5|ya?ml|toml|ini|cfg|conf|properties|env|sql|go|rs|java|kt|kts|c|h|cc|cpp|hpp|cs|php|pl|lua|vim|el|ex|exs|erl|hs|ml|vue|svelte|graphql|gql|proto|tf|hcl|cmake|gradle|editorconfig)$/i;
 const TEST_FILE_RE = /\.(?:test|spec)\.[^.]+$/i;
 const LICENSE_FILE_RE = /^(?:LICENSE|NOTICE|COPYING|OFL)(?:[._-]|$)/i;
 const SKIP_DIRS = new Set(['node_modules', '__tests__', 'fixtures']);
@@ -87,39 +125,150 @@ function hasCredentialAccessContext(lineText) {
   return CREDENTIAL_ACCESS_CONTEXT_RE.test(lineText.slice(start, end));
 }
 
+// Dosya türüne göre yorum kuralı: 'instruction' → yalnız HTML yorumları; 'code' / 'legacy' → satır yorumu atlaması.
+function commentModeFor(rel) {
+  if (INSTRUCTION_DOC_EXT_RE.test(rel)) return 'instruction';
+  if (CODE_FILE_EXT_RE.test(rel)) return 'code';
+  return 'legacy';
+}
+
+// Markdown benzeri dosyada HTML yorum gövdelerini (`<!-- … -->`, çok satır olabilir) satır bazında kaldırır.
+// Kapanmamış `<!--` metin sayılır (yorumla gizleme saldırısı): yalnız dosya içinde kapanan yorumlar atlanır.
+function stripHtmlComments(lines) {
+  const ignored = new Set();
+  for (let pass = 0; pass < 64; pass += 1) {
+    const visible = [];
+    let inComment = false;
+    let unclosedOpener = null;
+    for (let i = 0; i < lines.length; i += 1) {
+      let text = '';
+      let rest = lines[i];
+      for (;;) {
+        if (inComment) {
+          const end = rest.indexOf('-->');
+          if (end === -1) {
+            rest = '';
+            break;
+          }
+          rest = rest.slice(end + 3);
+          inComment = false;
+          continue;
+        }
+        const start = rest.indexOf('<!--');
+        if (start === -1) {
+          text += rest;
+          break;
+        }
+        const key = `${i}:${lines[i].length - rest.length + start}`;
+        text += rest.slice(0, start);
+        rest = rest.slice(start + 4);
+        if (ignored.has(key)) {
+          text += '<!--';
+        } else {
+          inComment = true;
+          unclosedOpener = key;
+        }
+      }
+      visible.push(text);
+    }
+    if (!inComment || !unclosedOpener) return visible;
+    ignored.add(unclosedOpener);
+  }
+  return lines;
+}
+
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
 const MCP_SECRET_KEY_RE = /(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|AUTH)/i;
-const MCP_SECRET_VALUE_RE = /^(?:ghp_|github_pat_|sk-|AKIA)|^Bearer\s+\S{16,}|\b[A-Za-z0-9_\-]{32,}\b/;
-// MCP JSON string değerlerinde taranan kodlar (secret'lar yapısal kontrolle, prompt injection kapsam dışı).
-const MCP_TEXT_CODES = new Set([
+// Kesin secret önekleri (her yerde); 32+ karakterlik genel belirteç kuralı yalnız MCP env/headers için.
+const SECRET_PREFIX_VALUE_RE = /^(?:ghp_|github_pat_|sk-|AKIA)|^Bearer\s+\S{16,}/;
+const GENERIC_SECRET_VALUE_RE = /\b[A-Za-z0-9_\-]{32,}\b/;
+// JSON string değerlerinde taranan kodlar (prompt-injection ve secret-env-read kapsam dışı).
+const JSON_TEXT_CODES = new Set([
   'security.destructive-command',
   'security.remote-code-exec',
+  'security.encoded-command',
   'security.credential-access',
   'security.data-exfil',
+  'security.hardcoded-secret',
   'security.suspicious-url',
   'security.plain-http-url',
 ]);
-const MCP_TEXT_PATTERNS = SECURITY_PATTERNS.filter((p) => MCP_TEXT_CODES.has(p.code));
-
-function collectStringValues(value, out) {
-  if (typeof value === 'string') {
-    if (value.trim() !== '') out.push(value);
-  } else if (Array.isArray(value)) {
-    for (const item of value) collectStringValues(item, out);
-  } else if (isPlainObject(value)) {
-    for (const item of Object.values(value)) collectStringValues(item, out);
-  }
-}
-
-function findValueLine(text, value) {
-  if (typeof value !== 'string' || value === '') return 1;
-  const idx = text.indexOf(value);
-  if (idx === -1) return 1;
-  return text.slice(0, idx).split(/\r?\n/).length;
-}
+const JSON_TEXT_PATTERNS = SECURITY_PATTERNS.filter((p) => JSON_TEXT_CODES.has(p.code));
+// JSON türü → tarama seçenekleri. secretSections: bu bölümlerde yalnız yapısal literal secret kontrolü.
+// joinCommand: `command` + `args` ayrı string değerler olduğundan desenler birleşik komut satırında da aranır.
+const JSON_SCAN_KINDS = {
+  mcp: { secretSections: ['env', 'headers'], root: null, joinCommand: true },
+  hooks: { secretSections: [], root: null },
+  setups: { secretSections: [], root: null },
+  profiles: { secretSections: [], root: null },
+  hub: { secretSections: [], root: 'updates' },
+};
 
 function isPlainObject(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+// Literal secret: alan adı secret benzeri + placeholder olmayan değer, ya da bilinen secret öneki taşıyan değer.
+// generic: 32+ karakterlik belirteç kuralı (yalnız env/headers gibi yapısal bölümlerde).
+function isLiteralSecret(key, value, { generic = false } = {}) {
+  if (typeof value !== 'string' || value.trim() === '') return false;
+  if (value.includes('${')) return false;
+  if (typeof key === 'string' && MCP_SECRET_KEY_RE.test(key)) return true;
+  if (SECRET_PREFIX_VALUE_RE.test(value)) return true;
+  return generic && GENERIC_SECRET_VALUE_RE.test(value);
+}
+
+// Tüm string değerleri (anahtar yolu ile) ziyaret eder; skipKeys yalnız kök nesnede uygulanır.
+function visitStrings(value, visit, { key = null, path = [], skipKeys = null } = {}) {
+  if (typeof value === 'string') {
+    if (value.trim() !== '') visit(value, key, path);
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => visitStrings(item, visit, { key, path: [...path, String(index)] }));
+    return;
+  }
+  if (isPlainObject(value)) {
+    for (const [k, item] of Object.entries(value)) {
+      if (skipKeys && skipKeys.has(k)) continue;
+      visitStrings(item, visit, { key: k, path: [...path, k] });
+    }
+  }
+}
+
+function parseJsonText(text) {
+  try {
+    return { ok: true, value: JSON.parse(String(text).replace(/^\uFEFF/, '')) };
+  } catch {
+    return { ok: false, value: null };
+  }
+}
+
+// Değerin dosya metninde ilk geçtiği satır (1 tabanlı). JSON içinde tırnak/ters eğik çizgi kaçışlı olabileceğinden
+// ham değer, JSON kodlu biçimi ve tırnaksız bir ön ek sırayla denenir; bulunamazsa 1.
+function findValueLine(text, value) {
+  if (typeof value !== 'string' || value === '') return 1;
+  const lineOf = (idx) => text.slice(0, idx).split(/\r?\n/).length;
+  for (const candidate of [value, JSON.stringify(value).slice(1, -1)]) {
+    const idx = text.indexOf(candidate);
+    if (idx !== -1) return lineOf(idx);
+  }
+  const probe = value.replace(/["\\]/g, '').trim().slice(0, 32);
+  if (probe.length >= 12) {
+    const idx = text.indexOf(probe);
+    if (idx !== -1) return lineOf(idx);
+  }
+  return 1;
+}
+
+// Alan adının dosya metninde ilk geçtiği satır (1 tabanlı); bulunamazsa 1.
+function findKeyLine(text, key) {
+  const needle = `"${key}"`;
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].includes(needle)) return i + 1;
+  }
+  return 1;
 }
 
 function byName(a, b) {
@@ -192,8 +341,8 @@ function walkTextDir(dir, hubRoot, out) {
   }
 }
 
-// mcp/ altında yalnız doğrudan *.json dosyaları: gizli öğeler ve symlink'ler atlanır.
-function collectMcpFiles(dir, hubRoot, out) {
+// Bir dizindeki doğrudan *.json dosyaları (mcp/, hooks/, setups/, profiles/): gizli öğeler ve symlink'ler atlanır.
+function collectJsonFiles(dir, hubRoot, relDir, out) {
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -208,25 +357,15 @@ function collectMcpFiles(dir, hubRoot, out) {
     if (!entry.name.endsWith('.json')) continue;
     const full = path.join(dir, entry.name);
     const text = readTextFile(full);
-    if (text !== null) out.push({ full, rel: toPosixRelative(hubRoot, full), text });
+    if (text !== null) out.push({ full, rel: `${relDir}/${entry.name}`, text });
   }
 }
 
-function isMcpLiteralSecret(key, value) {
-  if (typeof value !== 'string') return false;
-  if (value.trim() === '') return false;
-  if (value.includes('${')) return false;
-  return MCP_SECRET_KEY_RE.test(key) || MCP_SECRET_VALUE_RE.test(value);
-}
-
-// Alan adının dosya metninde ilk geçtiği satır (1 tabanlı); bulunamazsa 1.
-function findKeyLine(text, key) {
-  const needle = `"${key}"`;
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].includes(needle)) return i + 1;
-  }
-  return 1;
+// Tek hub kök dosyası (hub.json): yok/symlink/normal olmayan → atlanır.
+function collectHubFile(file, out) {
+  if (typeof file !== 'string' || !file) return;
+  const text = readTextFile(file);
+  if (text !== null) out.push({ full: file, rel: path.basename(file), text });
 }
 
 function scanSecurity({ resolved = resolveConfig() } = {}) {
@@ -237,16 +376,20 @@ function scanSecurity({ resolved = resolveConfig() } = {}) {
   const textFiles = [];
   walkTextDir(paths.skillsDir, hubRoot, textFiles);
   walkTextDir(paths.agentsDir, hubRoot, textFiles);
-  const mcpFiles = [];
-  collectMcpFiles(paths.mcpDir, hubRoot, mcpFiles);
-  const hookFiles = [];
-  collectMcpFiles(paths.hooksDir, hubRoot, hookFiles);
-  const filesScanned = textFiles.length + mcpFiles.length + hookFiles.length;
+  const jsonFiles = [
+    ...collectJsonKind(paths.mcpDir, hubRoot, 'mcp', 'mcp'),
+    ...collectJsonKind(paths.hooksDir, hubRoot, 'hooks', 'hooks'),
+    ...collectJsonKind(paths.setupsDir, hubRoot, 'setups', 'setups'),
+    ...collectJsonKind(paths.profilesDir, hubRoot, 'profiles', 'profiles'),
+  ];
+  const hubFiles = [];
+  collectHubFile(paths.hubConfigFile, hubFiles);
+  const filesScanned = textFiles.length + jsonFiles.length + hubFiles.length;
 
   const findings = [];
   const seen = new Set();
   const pushFinding = (finding) => {
-    // (file, line, code) tekilleştirme; aynı satırdaki farklı MCP alanları alan adıyla ayrılır.
+    // (file, line, code, message) tekelleştirme; aynı satırdaki farklı JSON alanları alan adıyla ayrılır.
     const key = `${finding.file}\0${finding.line}\0${finding.code}\0${finding.message}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -257,11 +400,13 @@ function scanSecurity({ resolved = resolveConfig() } = {}) {
   // Metin dosyaları (skills/ + agents/): satır bazlı desen taraması.
   for (const file of textFiles) {
     const isPromptFile = file.rel.startsWith('skills/') || file.rel.startsWith('agents/');
-    const isInstructionDoc = INSTRUCTION_DOC_EXT_RE.test(file.rel);
+    const isInstructionDoc = commentModeFor(file.rel) === 'instruction';
     const lines = file.text.split(/\r?\n/);
-    for (let i = 0; i < lines.length; i++) {
-      const lineText = lines[i];
-      if (COMMENT_LINE_RE.test(lineText)) continue;
+    const visibleLines = isInstructionDoc ? stripHtmlComments(lines) : lines;
+    for (let i = 0; i < visibleLines.length; i++) {
+      const lineText = visibleLines[i];
+      if (lineText.trim() === '') continue;
+      if (!isInstructionDoc && COMMENT_LINE_RE.test(lineText)) continue;
       for (const pattern of SECURITY_PATTERNS) {
         if (pattern.scope === 'prompt' && !isPromptFile) continue;
         if (pattern.code === 'security.secret-env-read' && !isInstructionDoc) continue;
@@ -278,62 +423,12 @@ function scanSecurity({ resolved = resolveConfig() } = {}) {
     }
   }
 
-  // MCP tanımları (mcp/*.json): env/headers içindeki literal secret kontrolü.
-  for (const file of mcpFiles) {
-    const read = loadJsonFile(file.full);
-    if (read.error || !isPlainObject(read.value)) continue;
-    const def = read.value;
-    for (const section of ['env', 'headers']) {
-      const obj = def[section];
-      if (!isPlainObject(obj)) continue;
-      for (const [key, value] of Object.entries(obj)) {
-        if (!isMcpLiteralSecret(key, value)) continue;
-        const field = `${section}.${key}`;
-        const line = findKeyLine(file.text, key);
-        pushFinding({
-          severity: 'medium',
-          code: 'security.hardcoded-secret',
-          file: file.rel,
-          line,
-          message: `${messageFor('security.hardcoded-secret')} (${field})`,
-        });
-      }
-    }
-    // String değerlerde (command/args/description/url...) riskli komut ve URL desenleri.
-    const values = [];
-    collectStringValues(def, values);
-    for (const value of values) {
-      for (const pattern of MCP_TEXT_PATTERNS) {
-        if (!pattern.regex.test(value)) continue;
-        pushFinding({
-          severity: pattern.severity,
-          code: pattern.code,
-          file: file.rel,
-          line: findValueLine(file.text, value),
-          message: messageFor(pattern.code),
-        });
-      }
-    }
+  // JSON tanımları (mcp/, hooks/, setups/, profiles/, hub.json): string değerlerde risk desenleri + literal secret.
+  for (const file of jsonFiles) {
+    scanJsonFile(file, file.kind, pushFinding, messageFor);
   }
-
-  // Hook tanımları (hooks/*.json): komut/metin değerlerinde riskli desen taraması.
-  for (const file of hookFiles) {
-    const read = loadJsonFile(file.full);
-    if (read.error || !isPlainObject(read.value)) continue;
-    const values = [];
-    collectStringValues(read.value, values);
-    for (const value of values) {
-      for (const pattern of MCP_TEXT_PATTERNS) {
-        if (!pattern.regex.test(value)) continue;
-        pushFinding({
-          severity: pattern.severity,
-          code: pattern.code,
-          file: file.rel,
-          line: findValueLine(file.text, value),
-          message: messageFor(pattern.code),
-        });
-      }
-    }
+  for (const file of hubFiles) {
+    scanJsonFile(file, 'hub', pushFinding, messageFor);
   }
 
   findings.sort((a, b) => {
@@ -349,6 +444,85 @@ function scanSecurity({ resolved = resolveConfig() } = {}) {
   const summary = { high: 0, medium: 0, low: 0, filesScanned };
   for (const finding of findings) summary[finding.severity] += 1;
   return { summary, findings, disclaimer: DISCLAIMER };
+}
+
+function collectJsonKind(dir, hubRoot, relDir, kind) {
+  const out = [];
+  collectJsonFiles(dir, hubRoot, relDir, out);
+  for (const file of out) file.kind = kind;
+  return out;
+}
+
+// Tek JSON dosyası: secretSections (örn. MCP env/headers) içinde yalnız yapısal literal secret kontrolü,
+// diğer tüm string değerlerde text desenleri + literal secret. Mesajlara değer asla yazılmaz.
+function scanJsonFile(file, kind, pushFinding, messageFor) {
+  const opts = JSON_SCAN_KINDS[kind];
+  if (!opts) return;
+  const parsed = parseJsonText(file.text);
+  if (!parsed.ok || !isPlainObject(parsed.value)) return;
+  const root = opts.root ? parsed.value[opts.root] : parsed.value;
+  if (!isPlainObject(root)) return;
+  const secretSections = new Set(opts.secretSections);
+  const firedCodes = new Set();
+  // Kök bir alt nesne ise (hub.json → updates) alan yolu o önekle başlar: updates.<id>.<alan>.
+  visitStrings(root, (value, key, path) => {
+    const inSecretSection = path.length > 1 && secretSections.has(path[0]);
+    const field = path.join('.');
+    if (inSecretSection) {
+      if (isLiteralSecret(key, value, { generic: true })) {
+        pushFinding({
+          severity: 'medium',
+          code: 'security.hardcoded-secret',
+          file: file.rel,
+          line: findKeyLine(file.text, key),
+          message: `${messageFor('security.hardcoded-secret')} (${field})`,
+        });
+      }
+      return;
+    }
+    const line = findValueLine(file.text, value);
+    // Alan adına göre literal secret: daha bilgilendirici (alan yolunu içerir); aynı değer için genel text bulgusu bastırılır.
+    const literal = isLiteralSecret(key, value);
+    for (const pattern of JSON_TEXT_PATTERNS) {
+      if (literal && pattern.code === 'security.hardcoded-secret') continue;
+      if (!pattern.regex.test(value)) continue;
+      firedCodes.add(pattern.code);
+      pushFinding({
+        severity: pattern.severity,
+        code: pattern.code,
+        file: file.rel,
+        line,
+        message: messageFor(pattern.code),
+      });
+    }
+    if (literal) {
+      firedCodes.add('security.hardcoded-secret');
+      pushFinding({
+        severity: 'medium',
+        code: 'security.hardcoded-secret',
+        file: file.rel,
+        line,
+        message: `${messageFor('security.hardcoded-secret')} (${field})`,
+      });
+    }
+  }, { path: opts.root ? [opts.root] : [] });
+  // Birleşik komut satırı (`command` + `args`): tek değerlerde yakalanmayan desenler için (ör. powershell … -enc).
+  if (opts.joinCommand && typeof root.command === 'string') {
+    const args = Array.isArray(root.args) ? root.args.filter((a) => typeof a === 'string') : [];
+    const commandLine = [root.command, ...args].join(' ');
+    if (commandLine.trim() !== '') {
+      for (const pattern of JSON_TEXT_PATTERNS) {
+        if (firedCodes.has(pattern.code) || !pattern.regex.test(commandLine)) continue;
+        pushFinding({
+          severity: pattern.severity,
+          code: pattern.code,
+          file: file.rel,
+          line: findKeyLine(file.text, 'command'),
+          message: messageFor(pattern.code),
+        });
+      }
+    }
+  }
 }
 
 function cmdSecurityScan({ resolved = resolveConfig(), strict = false, json = false, log = console.log } = {}) {
@@ -388,6 +562,9 @@ module.exports = {
   DISCLAIMER,
   MAX_SCAN_BYTES,
   SECURITY_PATTERNS,
+  commentModeFor,
+  stripHtmlComments,
+  isLiteralSecret,
   scanSecurity,
   cmdSecurityScan,
 };

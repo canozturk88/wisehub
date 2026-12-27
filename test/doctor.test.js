@@ -2,7 +2,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
-const { parseSkillFrontmatter, runDoctor, resolveConfig } = require('../wisehub.js');
+const { parseSkillFrontmatter, runDoctor, cmdDoctor, resolveConfig } = require('../wisehub.js');
+const { stripFencedCodeBlocks, stripInlineCode, stripCode, BROKEN_REFERENCE_WARN_CAP } = require('../src/doctor.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-doctor-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -105,23 +106,28 @@ test('runDoctor: agent/mcp/setup sorunları + harness uyumu', () => {
   assert.ok(res.summary.agents === 2 && res.summary.mcp === 2 && res.summary.setups === 2);
 });
 
-test('runDoctor: harness uyarıları (boş/kısmi hub) + scoring/grad sınırları', () => {
+test('runDoctor: harness uyarıları (boş/kısmi hub) machine bölümünde — hub skorunun DIŞINDA + scoring/grad sınırları', () => {
   const empty = mkHub({}, { homeDirs: [] });
   const e = runDoctor({ resolved: empty });
-  assert.ok(e.issues.some(i => i.code === 'hub.no-harness-enabled' && i.scope === 'hub'));
+  assert.ok(e.issues.every(i => i.code !== 'hub.no-harness-enabled'), 'makine bulgusu issues içinde olmaz');
+  assert.equal(e.machine.compatible, false);
+  assert.ok(e.machine.issues.some(i => i.code === 'hub.no-harness-enabled' && i.scope === 'hub' && i.severity === 'warn'));
   assert.equal(e.summary.skills, 0);
-  const score0 = e.score;
-  assert.ok(score0 >= 0 && score0 <= 100);
-  // pi-only: agents/mcp desteklenmez
+  assert.equal(e.summary.warnings, 0);
+  assert.equal(e.score, 100, 'boş hub: makine bulgusu puan düşürmez'); assert.equal(e.grade, 'A');
+  // pi-only: agents/mcp desteklenmez → makine bulgusu, puan değil
   const pi = mkHub({
     'skills/ok/SKILL.md': skillMd('ok'),
     'agents/a.md': '---\nname: a\ndescription: A\n---\n\nBody\n',
     'mcp/m.json': JSON.stringify({ command: 'npx', args: ['x'] }),
   }, { homeDirs: ['.pi/agent'] });
   const p = runDoctor({ resolved: pi });
-  assert.ok(p.issues.some(i => i.code === 'harness.agent-unsupported'));
-  assert.ok(p.issues.some(i => i.code === 'harness.mcp-unsupported'));
-  // skor formülü: 2 warn + 1 info → 100-6-1 = 93 grade A; 1 error + 7 warn → 100-10-21=69 grade D
+  assert.deepEqual(p.issues, []);
+  assert.equal(p.machine.compatible, false);
+  assert.deepEqual(p.machine.issues.map(i => i.code), ['harness.agent-unsupported', 'harness.mcp-unsupported']);
+  assert.ok(p.machine.issues.every(i => i.severity === 'warn' && i.name === null));
+  assert.equal(p.score, 100); assert.equal(p.grade, 'A');
+  // skor formülü: 3 warn + 1 info → 100-9-1 = 90 grade A (yalnız hub içeriği)
   const twoWarnOneInfo = mkHub({
     'skills/s/SKILL.md': skillMd('other', 'D', '\nBody\n'),
     'skills/s/references/unused.md': 'x',
@@ -131,6 +137,65 @@ test('runDoctor: harness uyarıları (boş/kısmi hub) + scoring/grad sınırlar
   // name-mismatch warn + missing-description warn + missing-recommended-by warn + unused info = 3 warn + 1 info → 100-9-1=90
   assert.equal(r2.summary.warnings, 3); assert.equal(r2.summary.infos, 1);
   assert.equal(r2.score, 90); assert.equal(r2.grade, 'A');
+  assert.equal(r2.machine.compatible, true); assert.deepEqual(r2.machine.issues, []);
+});
+
+test('runDoctor: kırık referans uyarısı skill başına 3 ile sınırlı — fazlası info olarak raporlanır', () => {
+  assert.equal(BROKEN_REFERENCE_WARN_CAP, 3);
+  const links = [1, 2, 3, 4, 5].map((n) => `[m${n}](references/missing-${n}.md)`).join(' ');
+  const res = runDoctor({ resolved: mkHub({ 'skills/many/SKILL.md': skillMd('many', 'Many', `\n${links}\n`) }) });
+  const broken = res.issues.filter((i) => i.code === 'skill.broken-reference' && i.name === 'many');
+  assert.equal(broken.length, 5, 'hepsi raporlanır');
+  assert.equal(broken.filter((i) => i.severity === 'warn').length, 3);
+  assert.equal(broken.filter((i) => i.severity === 'info').length, 2);
+  assert.equal(res.summary.warnings, 3); assert.equal(res.summary.infos, 2);
+  assert.equal(res.score, 100 - 9 - 2, '3 warn (-9) + 2 info (-2)');
+  // sınır skill başına: iki skill'in 2+1 uyarısının hepsi warn sayılır
+  const two = mkHub({
+    'skills/a/SKILL.md': skillMd('a', 'A', '\n[x](references/none.md) [y](references/none2.md)\n'),
+    'skills/b/SKILL.md': skillMd('b', 'B', '\n[z](references/none.md)\n'),
+  });
+  const r2 = runDoctor({ resolved: two });
+  assert.equal(r2.summary.warnings, 3); assert.equal(r2.summary.infos, 0);
+});
+
+test('runDoctor --spec: Agent Skills spec lint info bulguları; spec kapalıyken yok', () => {
+  const longDesc = 'x'.repeat(1025);
+  const longName = 'n'.repeat(65);
+  const files = {
+    [`skills/${longName}/SKILL.md`]: skillMd(longName, 'Long name'),
+    'skills/Bad_Name/SKILL.md': skillMd('Bad_Name', 'Bad charset', '\n# Body\n\ntext\n'),
+    'skills/double--hyphen/SKILL.md': skillMd('double--hyphen', 'Double hyphen', '\n# Body\n\ntext\n'),
+    'skills/longdesc/SKILL.md': skillMd('longdesc', longDesc, '\n# Body\n\ntext\n'),
+    'skills/extra/SKILL.md': [
+      '---', 'name: extra', 'description: Extra fields', 'version: 1.2.3', 'foo: bar',
+      'license: MIT', 'compatibility: ' + 'c'.repeat(501), 'metadata:', '  version: 1.0.0', 'allowed-tools:', '  - Bash', '---', '\n# Body\n',
+    ].join('\n'),
+    'skills/clean/SKILL.md': skillMd('clean', 'Clean skill', '\nSee [docs](references/api.md).\n'),
+  };
+  const plain = runDoctor({ resolved: mkHub(files) });
+  assert.ok(plain.issues.every((i) => !i.code.startsWith('spec.')), 'spec kapalı');
+  const res = runDoctor({ resolved: mkHub(files), spec: true });
+  const spec = (code, name) => res.issues.find((i) => i.code === code && (name === undefined || i.name === name));
+  const has = (code, name) => !!spec(code, name);
+  assert.ok(has('spec.name-length', longName), 'name > 64');
+  assert.equal(spec('spec.name-length', longName).message, 'Spec: name must be at most 64 characters (current: 65).');
+  assert.ok(has('spec.name-format', 'Bad_Name'), 'büyük harf/alt çizgi');
+  assert.ok(has('spec.name-hyphens', 'double--hyphen'), 'ardışık tire');
+  assert.ok(has('spec.description-length', 'longdesc'), 'description > 1024');
+  assert.ok(has('spec.version-field', 'extra'), 'üst düzey version → metadata.version ipucu');
+  assert.ok(spec('spec.version-field', 'extra').message.includes('metadata.version'));
+  assert.ok(has('spec.unknown-field', 'extra') && spec('spec.unknown-field', 'extra').message.includes('"foo"'));
+  assert.ok(has('spec.compatibility-length', 'extra'), 'compatibility > 500');
+  const specIssues = res.issues.filter((i) => i.code.startsWith('spec.'));
+  assert.ok(specIssues.every((i) => i.severity === 'info' && i.scope === 'skill'));
+  assert.equal(specIssues.length, 7);
+  assert.ok(!res.issues.some((i) => i.code.startsWith('spec.') && i.name === 'clean'), 'temiz skill');
+  assert.equal(res.summary.infos, plain.summary.infos + 7, 'spec yalnız info ekler');
+  assert.deepEqual(res.summary, { ...plain.summary, infos: plain.summary.infos + 7 });
+  const out = [];
+  assert.equal(cmdDoctor({ resolved: mkHub(files), spec: true, log: (l) => out.push(l) }), 0, 'spec bulguları info: exit kodunu değiştirmez');
+  assert.ok(out.join('\n').includes('[spec.unknown-field] skill/extra'));
 });
 
 test('runDoctor: skill.missing-name — description var ama name yok (error)', () => {
@@ -300,5 +365,154 @@ test('runDoctor: Codex TOML MCP destekler (mcp-unsupported uyarısı yok)', () =
     'mcp/m.json': JSON.stringify({ command: 'npx', args: ['-y', 'x'] }),
   }, { homeDirs: ['.codex'] });
   const res = runDoctor({ resolved: codexOnly });
-  assert.ok(!res.issues.some(i => i.code === 'harness.mcp-unsupported'));
+  assert.ok(!res.machine.issues.some(i => i.code === 'harness.mcp-unsupported'));
+  assert.equal(res.machine.compatible, true);
+});
+
+test('cmdDoctor: makine bloğu ayrı yazdırılır, JSON machine içerir, --strict yalnız hub uyarılarında 1 döner', () => {
+  const empty = mkHub({}, { homeDirs: [] });
+  const out = [];
+  assert.equal(cmdDoctor({ resolved: empty, strict: true, log: (l) => out.push(l) }), 0, 'makine bulgusu --strict\'i tetiklemez');
+  const text = out.join('\n');
+  assert.ok(text.includes('Machine compatibility (not scored):'));
+  assert.ok(text.includes('[hub.no-harness-enabled] hub/-'));
+  assert.ok(text.includes('Health: 100/100 (A) — 0 error(s), 0 warning(s), 0 info'));
+  const trOut = [];
+  cmdDoctor({ resolved: mkHub({}, { homeDirs: [], cfg: { lang: 'tr' } }), log: (l) => trOut.push(l) });
+  const trText = trOut.join('\n');
+  assert.ok(trText.includes('Makine uyumu (puanlanmaz):'));
+  assert.ok(trText.includes('[hub.no-harness-enabled] hub/-'));
+  const jOut = [];
+  cmdDoctor({ resolved: empty, json: true, log: (l) => jOut.push(l) });
+  const parsed = JSON.parse(jOut.join('\n'));
+  assert.deepEqual(Object.keys(parsed).sort(), ['grade', 'issues', 'machine', 'score', 'summary']);
+  assert.deepEqual(parsed.machine, {
+    compatible: false,
+    issues: [{ severity: 'warn', code: 'hub.no-harness-enabled', scope: 'hub', name: null, message: 'No harness is enabled.' }],
+  });
+  // hub uyarısı: --strict ile 1, aksi halde 0; makine uyumlu hubda "OK" satırı
+  const warned = mkHub({ 'skills/mismatch/SKILL.md': skillMd('other') });
+  assert.equal(cmdDoctor({ resolved: warned, strict: true, log: () => {} }), 1);
+  assert.equal(cmdDoctor({ resolved: warned, log: () => {} }), 0);
+  const okOut = [];
+  cmdDoctor({ resolved: warned, log: (l) => okOut.push(l) });
+  assert.ok(okOut.join('\n').includes('OK — enabled harnesses cover the hub content.'));
+});
+
+test('parseSkillFrontmatter: satır içi yorum (#) tırnak dışında ayıklanır; keys/extras ek alanları', () => {
+  const p = parseSkillFrontmatter('---\nname: foo # comment\ndescription: "Hash # here" # trailing\nlicense: MIT\nmetadata:\n  version: 1.0.0\n---\nbody\n');
+  assert.equal(p.ok, true);
+  assert.equal(p.fields.name, 'foo');
+  assert.equal(p.fields.description, 'Hash # here');
+  assert.deepEqual(p.keys, ['name', 'description', 'license', 'metadata']);
+  assert.equal(p.extras.license, 'MIT');
+  const q = parseSkillFrontmatter("---\nname: 'q' # c\ndescription: a#b\nversion: 2.0.0 # v\n---\nbody\n");
+  assert.equal(q.fields.name, 'q');
+  assert.equal(q.fields.description, 'a#b', "boşluksuz '#' değerdir (YAML)");
+  assert.equal(q.fields.version, '2.0.0');
+  assert.equal(parseSkillFrontmatter('---\nname: q\ndescription: a #b\n---\n').fields.description, 'a', "boşlukla ayrılan '#' yorum başlatır (YAML)");
+  const r = parseSkillFrontmatter('---\nname: r\ndescription: first line\n  second # comment\n---\n');
+  assert.equal(r.fields.description, 'first line second', 'devam satırında da yorum ayıklanır');
+  const s = parseSkillFrontmatter('---\nname: "unterminated\ndescription: x\n---\n');
+  assert.equal(s.fields.name, '"unterminated', 'kapanmamış tırnak olduğu gibi kalır');
+  assert.deepEqual(parseSkillFrontmatter('nope'), { ok: false, fields: {}, keys: [], extras: {}, body: '', error: 'Frontmatter must start with ---' });
+});
+
+test('stripFencedCodeBlocks/stripInlineCode/stripCode: çit uzunluğu (kapanış >= açılış), bilgi dizgesi, satır içi kod', () => {
+  const text = [
+    '# Title',
+    '````bash',
+    '# not a heading',
+    '- not a list',
+    '```',
+    'still code',
+    '````',
+    'Text with `inline code` here.',
+    '~~~~',
+    '```',
+    '~~~',
+    'After',
+    '```',
+    'unclosed tail',
+  ].join('\n');
+  const fenced = stripFencedCodeBlocks(text);
+  assert.equal(fenced.split('\n').length, 14, 'satır sayısı korunur');
+  // ~~~~ (4) bloğunu ~~~ (3) kapatamaz: 'After' ve sonrası da çit içinde kalır
+  assert.equal(fenced.split('\n').filter((l) => l !== '').join('|'), '# Title|Text with `inline code` here.');
+  const prose = stripCode(text);
+  assert.ok(!prose.includes('inline code'));
+  assert.ok(prose.includes('Text with   here.'));
+  assert.ok(!prose.includes('After'));
+  assert.equal(stripInlineCode('a ``x`y`` b `z` c'), 'a   b   c');
+  assert.equal(stripInlineCode('lone ` tick'), 'lone ` tick');
+});
+
+test('runDoctor: çit uzunluğu duyarlı fenced code — ``` içindeki ```` kapanmaz, ~~~ ayrı karakter', () => {
+  const body = [
+    '',
+    '````md',
+    '[inside](references/inside-long.md)',
+    '```',
+    'still inside',
+    '````',
+    '[outside](references/outside.md)',
+    '[outside-missing](references/outside-missing.md)',
+    '',
+    '~~~~',
+    '```',
+    '[inside-tilde](references/inside-tilde.md)',
+    '```',
+    '~~~~',
+    '[after](references/after.md)',
+    '',
+  ].join('\n');
+  const res = runDoctor({ resolved: mkHub({
+    'skills/f/SKILL.md': skillMd('f', 'Fences', body),
+    'skills/f/references/outside.md': 'ok',
+    'skills/f/references/after.md': 'ok',
+  }) });
+  const msgs = res.issues.filter((i) => i.code === 'skill.broken-reference' && i.name === 'f').map((i) => i.message);
+  assert.deepEqual(msgs, ['Referenced path does not exist: references/outside-missing.md'], msgs.join('\n'));
+});
+
+test('runDoctor: broken-reference — percent-decode, parantezli hedef, ftp/file/www atlama, referans tarzı linkler', () => {
+  const res = runDoctor({ resolved: mkHub({
+    'skills/l/SKILL.md': skillMd('l', 'Links', [
+      '',
+      '[enc-ok](references/my%20file.md)',
+      '[enc-missing](references/no%20such.md)',
+      '[paren-ok](references/api(1).md)',
+      '[paren-missing](references/miss(ing).md)',
+      '[ftp](ftp://x/y.md) [file](file:///C:/x.md) [www](www.example.com/x.md)',
+      '[ref ok][api] [ref-missing][nope] [collapsed][] [undefined][nope2]',
+      '',
+      '[api]: references/api.md "Title"',
+      '[nope]: references/ref-missing.md',
+      '[COLLAPSED]:   <references/collapsed-missing.md>',
+      '',
+    ].join('\n')),
+    'skills/l/references/my file.md': 'ok',
+    'skills/l/references/api(1).md': 'ok',
+    'skills/l/references/api.md': 'ok',
+  }) });
+  const msgs = res.issues.filter((i) => i.code === 'skill.broken-reference' && i.name === 'l').map((i) => i.message);
+  assert.equal(msgs.length, 4, msgs.join('\n'));
+  assert.ok(msgs.some((m) => m.includes('references/no%20such.md')), 'mesaj orijinal (percent-kodlu) hedefi gösterir');
+  assert.ok(msgs.some((m) => m.includes('references/miss(ing).md')));
+  assert.ok(msgs.some((m) => m.includes('references/ref-missing.md')));
+  assert.ok(msgs.some((m) => m.includes('references/collapsed-missing.md')), 'etiket büyük/küçük harf duyarsız');
+  assert.ok(!msgs.some((m) => m.includes('references/my%20file.md')), 'percent kodu çözülen mevcut dosya kırık değil');
+});
+
+test('runDoctor: hook.relative-command — göreli komutlu geçerli hook tanımı uyarı verir, mutlak komut vermez', () => {
+  const res = runDoctor({ resolved: mkHub({
+    'skills/ok/SKILL.md': skillMd('ok'),
+    'hooks/rel.json': JSON.stringify({ name: 'rel', event: 'SessionStart', command: './scripts/run.sh --flag' }),
+    'hooks/abs.json': JSON.stringify({ name: 'abs', event: 'SessionStart', command: 'node /abs/run.js' }),
+  }) });
+  const rel = res.issues.filter((i) => i.code === 'hook.relative-command');
+  assert.equal(rel.length, 1);
+  assert.equal(rel[0].name, 'rel'); assert.equal(rel[0].severity, 'warn'); assert.equal(rel[0].scope, 'hook');
+  assert.ok(rel[0].message.includes('relative path'));
+  assert.equal(res.summary.warnings, 1);
 });

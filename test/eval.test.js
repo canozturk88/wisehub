@@ -8,6 +8,7 @@ const {
   resolveConfig, evaluateSkills, gradeFor, parseMinScore, cmdEval,
   validateScenarios, normalizeModels,
 } = require('../wisehub.js');
+const { CHECKS, tokenizeWords, descriptionAlignment, ALIGNMENT_THRESHOLD } = require('../src/eval.js');
 
 const GOOD_SKILL = `---
 name: good-skill
@@ -470,4 +471,81 @@ test('eval --model çoklu model: modelReviews/modelScenarios, karşılaştırma,
   assert.ok(text.includes('Model comparison'));
   assert.ok(text.includes('model-a') && text.includes('model-b'));
   assert.ok(text.includes('Best model: model-b'));
+});
+
+test('eval rubric: toplam 100 puan, boyut üst limitleri sabit; description-alignment 5 puan', () => {
+  assert.equal(CHECKS.reduce((sum, c) => sum + c.points, 0), 100);
+  const dims = {};
+  for (const c of CHECKS) dims[c.dimension] = (dims[c.dimension] || 0) + c.points;
+  assert.deepEqual(dims, { metadata: 25, structure: 25, documentation: 20, safety: 20, clarity: 10 });
+  const byId = Object.fromEntries(CHECKS.map((c) => [c.id, c.points]));
+  assert.equal(byId['documentation.description-alignment'], 5);
+  assert.equal(byId['documentation.example'], 2);
+  assert.equal(byId['documentation.command'], 3);
+  assert.equal(ALIGNMENT_THRESHOLD, 0.3);
+});
+
+test('eval: tokenizeWords + descriptionAlignment — stopword, Türkçe karakter, çekim eşleşmesi', () => {
+  assert.deepEqual(tokenizeWords(' ve Bu BİR Türkçe TEST-test x an abc123'), ['türkçe', 'test', 'test', 'abc123']);
+  assert.deepEqual(tokenizeWords(''), []);
+  assert.equal(descriptionAlignment('', 'anything'), 1, 'ölçülebilir token yok → ceza yok');
+  assert.equal(descriptionAlignment('the and for', 'x'), 1);
+  assert.equal(descriptionAlignment('short', 'hi'), 0);
+  assert.equal(descriptionAlignment('short', 'Short and shorts'), 1);
+  assert.ok(Math.abs(descriptionAlignment('Comprehensive tests', 'evaluation test of the suite') - 0.5) < 1e-9, 'test/tests çekimi eşleşir');
+});
+
+const PROSE_INTRO = 'This skill runs database migrations for the project. It wraps the migration runner, applies pending migrations in order, and writes an audit log entry for every step so that rollback decisions stay traceable later on in the project history. It also records the applied checksum of every step and refuses to continue when an earlier step has failed, which keeps the schema state consistent.';
+const CODE_BLOCK = ['```bash', '# Migration heading', '', '- item one', '- item two', '# TODO: implement this', '```'].join('\n');
+const MIGRATION_FM = '---\nname: migrate\ndescription: Runs the database migration runner with rollback support and audit logging.\n---\n';
+
+test('eval: düz yazı ölçümü — kod bloğundaki başlık/liste/TODO sayılmaz, düz yazıda olanlar sayılır', () => {
+  const fm = (name) => MIGRATION_FM.replace('name: migrate\n', `name: ${name}\n`);
+  const { resolved } = mkHub({
+    // başlık/liste/TODO yalnız kod bloğunda
+    'skills/migrate/SKILL.md': `${fm('migrate')}\n${PROSE_INTRO}\n\n${CODE_BLOCK}\n`,
+    // aynı işaretleme hem düz yazıda hem kod bloğunda + düz yazıda satır başı TODO:
+    'skills/migrate-2/SKILL.md': `${fm('migrate-2')}\n${PROSE_INTRO}\n\n# Migration heading\n\n- item one\n- item two\n\nTODO: implement this\n\n${CODE_BLOCK}\n`,
+    // satır içi koddaki TODO: görev işareti değil
+    'skills/migrate-3/SKILL.md': `${fm('migrate-3')}\n${PROSE_INTRO}\n\nRun \`TODO: not a task marker\` here.\n\n${CODE_BLOCK}\n`,
+    // düz yazıda gerçek başlıklar + liste (TODO yok)
+    'skills/migrate-4/SKILL.md': `${fm('migrate-4')}\n${PROSE_INTRO}\n\n# Migration heading\n\n## Steps\n\n- item one\n- item two\n\n${CODE_BLOCK}\n`,
+  });
+  const res = evaluateSkills({ resolved });
+  const byName = Object.fromEntries(res.skills.map((s) => [s.name, s]));
+  const check = (name, id) => byName[name].checks.find((c) => c.id === id).passed;
+  // kod bloğunda: başlık/liste/sections yok sayılır, TODO yok sayılır, kod var
+  assert.equal(check('migrate', 'structure.heading'), false);
+  assert.equal(check('migrate', 'structure.list'), false);
+  assert.equal(check('migrate', 'documentation.sections'), false);
+  assert.equal(check('migrate', 'documentation.no-placeholders'), true);
+  assert.equal(check('migrate', 'structure.code'), true);
+  assert.equal(check('migrate', 'documentation.description-alignment'), true);
+  // düz yazıda: hepsi sayılır
+  assert.equal(check('migrate-2', 'structure.heading'), true);
+  assert.equal(check('migrate-2', 'structure.list'), true);
+  assert.equal(check('migrate-2', 'documentation.sections'), false, 'tek başlık');
+  assert.equal(check('migrate-2', 'documentation.no-placeholders'), false, 'satır başı TODO: düz yazıda');
+  // satır içi kodda TODO: görev işareti değil
+  assert.equal(check('migrate-3', 'documentation.no-placeholders'), true);
+  assert.equal(check('migrate-3', 'documentation.command'), true, 'command ham gövdede satır içi kod arar');
+  assert.equal(check('migrate', 'documentation.command'), false);
+  // puan farkları yalnız düz yazıdaki işaretlemelerden gelir
+  assert.equal(byName['migrate-4'].score - byName['migrate'].score, 15, 'heading 5 + list 5 + sections 5');
+  assert.equal(byName['migrate-2'].score - byName['migrate'].score, 5, 'heading 5 + list 5 - no-placeholders 5');
+  assert.equal(byName['migrate-3'].score - byName['migrate'].score, 3, 'yalnız documentation.command (+3)');
+});
+
+test('eval: description-alignment — açıklama gövdeyle alakasızsa düşer, uzun ```` çit içindeki içerik düz yazı sayılmaz', () => {
+  const { resolved } = mkHub({
+    'skills/coffee/SKILL.md': '---\nname: coffee\ndescription: Brews specialty coffee with latte art techniques and bean selection.\n---\n\n# Databases\n\nThis skill handles relational database schema design, index planning and query optimisation for large tables.\n\n````md\n# Latte art\nBrews specialty coffee with latte art techniques and bean selection.\n- grind\n- steam\n````\n',
+  });
+  const res = evaluateSkills({ resolved });
+  const s = res.skills[0];
+  const check = (id) => s.checks.find((c) => c.id === id).passed;
+  assert.equal(check('documentation.description-alignment'), false, 'açıklama tokenları düz yazıda yok');
+  assert.equal(check('structure.heading'), true, '# Databases düz yazıda');
+  assert.equal(check('structure.list'), false, 'liste dörtlü çitin içinde');
+  assert.equal(check('documentation.sections'), false, 'tek başlık');
+  assert.equal(check('documentation.no-placeholders'), true);
 });

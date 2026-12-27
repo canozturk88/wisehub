@@ -213,28 +213,117 @@ test('cmdInit: kişisel hub + URL → şirket aktif, kişisel dokunulmaz; eski l
   assert.equal(fs.readlinkSync(path.join(home, '.claude', 'skills', 'personal')), oldTarget);
 });
 
-test('cmdInit: kişisel hub var, URL yok → legacy-adopt config; onay yoksa link yok; onayla legacy 3 ajan linklenir', async () => {
+test('cmdInit: kişisel hub var, URL yok → legacy-adopt; onay red → config geri alınır (hiçbir şey kalmaz); onayla legacy 3 ajan linklenir', async () => {
   const home = tmpdir();
   mkSkill(path.join(home, '.agents', 'skills'), 'personal', 'P');
-  const declined = await cmdInit({ yes: false }, { homeDir: home, promptImpl: async () => 'n', log: () => {}, err: () => {} });
+  const logs = [];
+  const tr = { LC_ALL: 'tr_TR.UTF-8' };
+  const declined = await cmdInit({ yes: false }, { homeDir: home, promptImpl: async () => 'n', log: (...a) => logs.push(a.join(' ')), err: () => {}, env: tr });
   assert.equal(declined, 0);
-  const cfg = JSON.parse(fs.readFileSync(path.join(home, '.wise-skill-hub', 'config.json'), 'utf8'));
-  assert.equal(cfg.hub.root, path.join(home, '.agents'));
-  assert.deepEqual(cfg.protected, ['aso', 'ego-browser']);
-  assert.deepEqual(cfg.updates, {});
-  assert.equal(cfg.lang, 'tr');
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub', 'config.json')), 'onay red → yazılan config silindi');
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub')), 'boş ~/.wise-skill-hub kaldırıldı');
+  assert.ok(logs.join('\n').includes('config'), 'geri alma özeti loglandı: ' + logs.join('\n'));
+  assert.ok(!logs.join('\n').includes('Config was written'), 'eski "config yazıldı" mesajı yok');
   assert.ok(!fs.existsSync(path.join(home, '.pi', 'agent', 'skills', 'personal')), 'onaysız sync yok');
+  // reddedilen init tekrar çalıştırılabilir (config yok)
+  assert.equal(await cmdInit({ yes: false }, { homeDir: home, promptImpl: async () => 'n', log: () => {}, err: () => {}, env: tr }), 0);
 
   const home2 = tmpdir();
   mkSkill(path.join(home2, '.agents', 'skills'), 'personal', 'P');
   fs.mkdirSync(path.join(home2, '.claude'));
   fs.mkdirSync(path.join(home2, '.config', 'opencode'), { recursive: true });
   fs.mkdirSync(path.join(home2, '.pi', 'agent'), { recursive: true });
-  const accepted = await cmdInit({ yes: true }, { homeDir: home2, log: () => {}, err: () => {} });
+  const accepted = await cmdInit({ yes: true }, { homeDir: home2, log: () => {}, err: () => {}, env: tr });
   assert.equal(accepted, 0);
+  const cfg = JSON.parse(fs.readFileSync(path.join(home2, '.wise-skill-hub', 'config.json'), 'utf8'));
+  assert.equal(cfg.hub.root, path.join(home2, '.agents'));
+  assert.deepEqual(cfg.protected, ['aso', 'ego-browser']);
+  assert.deepEqual(cfg.updates, {});
+  assert.equal(cfg.lang, 'tr', 'dil env yerel ayarından (deterministik)');
   for (const p of ['.claude/skills', '.config/opencode/skills', '.pi/agent/skills']) {
     assert.equal(fs.readFileSync(path.join(home2, p, 'personal', 'SKILL.md'), 'utf8'), 'P', p);
   }
+  // İngilizce sistem yerel ayarı → lang en
+  const home3 = tmpdir();
+  mkSkill(path.join(home3, '.agents', 'skills'), 'personal', 'P');
+  assert.equal(await cmdInit({ yes: true }, { homeDir: home3, log: () => {}, err: () => {}, env: { LC_ALL: 'en_US.UTF-8' } }), 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home3, '.wise-skill-hub', 'config.json'), 'utf8')).lang, 'en');
+});
+
+test('cmdInit --dry-run: klon yok, yazma yok; mod/hub/config/harness satırları; --json tek JSON', async () => {
+  const home = tmpdir();
+  fs.mkdirSync(path.join(home, '.claude'));
+  let cloneCalls = 0;
+  const logs = [];
+  const code = await cmdInit(
+    { hubUrl: 'https://x/y.git', yes: true, dryRun: true },
+    { homeDir: home, gitImpl: () => { cloneCalls++; return { status: 0 }; }, log: (...a) => logs.push(a.join(' ')), err: () => {} },
+  );
+  assert.equal(code, 0);
+  assert.equal(cloneCalls, 0, 'dry-run klonlamaz');
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub')), 'dry-run hiçbir dizin/dosya oluşturmaz');
+  const text = logs.join('\n');
+  for (const needle of ['company', path.join(home, '.wise-skill-hub', 'hub'), path.join(home, '.wise-skill-hub', 'config.json'), 'claude']) {
+    assert.ok(text.includes(needle), `dry-run çıktısı ${needle} içerir:\n${text}`);
+  }
+  assert.ok(!text.includes('cursor'), 'algılanmayan harness listelenmez');
+
+  const jLogs = [];
+  const jCode = await cmdInit(
+    { hubUrl: 'https://x/y.git', dryRun: true, json: true },
+    { homeDir: home, gitImpl: () => { cloneCalls++; return { status: 0 }; }, log: (...a) => jLogs.push(a.join(' ')), err: () => {} },
+  );
+  assert.equal(jCode, 0);
+  const parsed = JSON.parse(jLogs.join('\n'));
+  assert.equal(jLogs.length, 1, 'json modda stdout tek parça');
+  assert.equal(parsed.mode, 'company');
+  assert.equal(parsed.hubRoot, path.join(home, '.wise-skill-hub', 'hub'));
+  assert.equal(parsed.configPath, path.join(home, '.wise-skill-hub', 'config.json'));
+  assert.deepEqual(parsed.harnesses.find(h => h.id === 'claude'), { id: 'claude', enabled: true, detected: true });
+  assert.deepEqual(parsed.plan, []);
+  assert.deepEqual(parsed.defaultSetups, []);
+  assert.equal(parsed.applied, 0);
+  assert.equal(cloneCalls, 0);
+});
+
+test('cmdInit --json: tek JSON nesnesi (mode/hubRoot/configPath/harnesses/plan/defaultSetups/applied/failed); onay red → klon + config geri alınır', async () => {
+  const home = tmpdir();
+  fs.mkdirSync(path.join(home, '.claude'));
+  const jLogs = [];
+  const declined = await cmdInit(
+    { hubUrl: 'https://x/y.git', json: true },
+    { homeDir: home, gitImpl: fakeClone(), promptImpl: async () => 'no', log: (...a) => jLogs.push(a.join(' ')), err: () => {} },
+  );
+  assert.equal(declined, 0);
+  const parsed = JSON.parse(jLogs.join('\n'));
+  assert.equal(parsed.applied, 0);
+  assert.equal(parsed.mode, 'company');
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub')), 'onay red → klon ve config kaldırıldı');
+
+  const home2 = tmpdir();
+  fs.mkdirSync(path.join(home2, '.claude'));
+  const jLogs2 = [];
+  const accepted = await cmdInit(
+    { hubUrl: 'https://x/y.git', yes: true, json: true },
+    { homeDir: home2, gitImpl: fakeClone({ a: 'A', b: 'B' }), log: (...a) => jLogs2.push(a.join(' ')), err: () => {} },
+  );
+  assert.equal(accepted, 0);
+  const res = JSON.parse(jLogs2.join('\n'));
+  assert.equal(res.mode, 'company');
+  assert.equal(res.applied, 2);
+  assert.equal(res.failed, 0);
+  assert.deepEqual(res.plan.map(a => `${a.kind} ${a.agent}/${a.name}`), ['link claude/a', 'link claude/b']);
+  assert.deepEqual(res.defaultSetups, []);
+  assert.ok(fs.existsSync(path.join(home2, '.claude', 'skills', 'a', 'SKILL.md')));
+});
+
+test('cmdInit onay red (fresh-local): oluşturulan boş hub + config + ~/.wise-skill-hub kaldırılır', async () => {
+  const home = tmpdir();
+  const logs = [];
+  const code = await cmdInit({ yes: false, lang: 'tr' }, { homeDir: home, promptImpl: async () => '', log: (...a) => logs.push(a.join(' ')), err: () => {} });
+  assert.equal(code, 0);
+  assert.ok(!fs.existsSync(path.join(home, '.wise-skill-hub')), 'hiçbir şey bırakılmadı');
+  assert.ok(logs.join('\n').includes('Vazgeçildi'), logs.join('\n'));
 });
 
 test('cmdInit: ne kişisel hub ne URL → boş fresh-local hub (~/.wise-skill-hub/hub), config yazılır', async () => {

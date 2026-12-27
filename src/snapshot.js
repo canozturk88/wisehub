@@ -108,11 +108,12 @@ function toPathParts(rel) {
 
 // Hub'daki kapsam dosyalarını toplar: kök dosyalar + SNAPSHOT_ROOTS altında recursive düzenli dosyalar.
 // Gizli ('.') adlar (kök dosyalar hariç), symlink/junction'lar ve .git atlanır.
+// mode: dosyanın izin bitleri (0755 scripts/run.sh geri yüklemede korunur; Windows'ta yalnız salt-okunur biti anlamlı).
 function collectHubFiles(hubRoot) {
   const out = [];
 
   function addFile(rel, full, st) {
-    out.push({ path: rel, full, size: st.size });
+    out.push({ path: rel, full, size: st.size, mode: st.mode & 0o777 });
   }
 
   for (const name of SNAPSHOT_ROOT_FILES) {
@@ -213,6 +214,10 @@ function validateManifest(manifest, expectedId) {
     if (!isNonNegInt(entry.size)) throw invalid(`Invalid snapshot size for ${entry.path}`);
     if (typeof entry.sha256 !== 'string' || !SHA256_RE.test(entry.sha256)) {
       throw invalid(`Invalid snapshot sha256 for ${entry.path}`);
+    }
+    // Sürüm 1 uzantısı: mode isteğe bağlı (eski manifestlerde yok → geri yüklemede chmod yapılmaz).
+    if (entry.mode !== undefined && entry.mode !== null && !(isNonNegInt(entry.mode) && entry.mode <= 0o777)) {
+      throw invalid(`Invalid snapshot mode for ${entry.path}`);
     }
   }
   return manifest;
@@ -326,10 +331,11 @@ function createSnapshot({ resolved = resolveConfig(), label = null, now = new Da
       const buf = fs.readFileSync(hubFile.full);
       const digest = sha256Hex(buf);
       const size = buf.length;
+      const mode = Number.isInteger(hubFile.mode) ? hubFile.mode : null;
       const dest = path.join(contentDir, ...toPathParts(hubFile.path));
       fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, buf);
-      files.push({ path: hubFile.path, size, sha256: digest });
+      fs.writeFileSync(dest, buf, mode === null ? undefined : { mode });
+      files.push(mode === null ? { path: hubFile.path, size, sha256: digest } : { path: hubFile.path, size, sha256: digest, mode });
       totalBytes += size;
       const parts = toPathParts(hubFile.path);
       if (parts[0] === 'skills' && parts[1]) skillNames.add(parts[1]);
@@ -352,7 +358,9 @@ function createSnapshot({ resolved = resolveConfig(), label = null, now = new Da
   }
 }
 
-function listSnapshots({ resolved = resolveConfig() } = {}) {
+// Tüm geçerli snapshot manifestlerini (doğrulanmış, yeni→eski) tek geçişte okur. history.js bunu kullanır:
+// her manifest yalnız bir kez yüklenir (eski akışta list + load ile iki kez okunuyordu).
+function listSnapshotManifests({ resolved = resolveConfig() } = {}) {
   const snapshotsDir = resolved.paths.snapshotsDir;
   const dirStat = lstatOrNull(snapshotsDir);
   if (!dirStat || dirStat.isSymbolicLink() || !dirStat.isDirectory()) return [];
@@ -376,10 +384,55 @@ function listSnapshots({ resolved = resolveConfig() } = {}) {
     } catch {
       continue;
     }
-    out.push({ id: manifest.id, createdAt: manifest.createdAt, label: manifest.label, summary: manifest.summary });
+    out.push(manifest);
   }
   out.sort((a, b) => compareSnapshotIds(b.id, a.id));
   return out;
+}
+
+function listSnapshots({ resolved = resolveConfig() } = {}) {
+  return listSnapshotManifests({ resolved })
+    .map((manifest) => ({ id: manifest.id, createdAt: manifest.createdAt, label: manifest.label, summary: manifest.summary }));
+}
+
+// keep: en yeni kaç snapshot korunur (>= 0 tam sayı ya da rakam dizisi, CLI'dan '2' gibi gelir).
+function parseKeep(raw) {
+  if (isNonNegInt(raw)) return { ok: true, value: raw };
+  if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) return { ok: true, value: Number(raw.trim()) };
+  return { ok: false };
+}
+
+// keep: en yeni kaç snapshot korunur (>= 0). Varsayılan önizleme; apply=true siler.
+// Sonuç: { applied, keep, kept:[id], removed|wouldRemove:[id], failed:[{id,error}] } | { ok:false, error:'invalid-keep' }
+function pruneSnapshots({ resolved = resolveConfig(), keep, apply = false } = {}) {
+  const parsed = parseKeep(keep);
+  if (!parsed.ok) return { ok: false, error: 'invalid-keep', keep };
+  const keepN = parsed.value;
+  const manifests = listSnapshotManifests({ resolved });
+  const kept = manifests.slice(0, keepN);
+  const victims = manifests.slice(keepN);
+  const result = { ok: true, applied: !!apply, keep: keepN, kept: kept.map((m) => m.id), removed: [], wouldRemove: [], failed: [] };
+  if (!apply) {
+    result.wouldRemove = victims.map((m) => m.id);
+    return result;
+  }
+  const snapshotsDir = resolved.paths.snapshotsDir;
+  for (const m of victims) {
+    const dir = path.join(snapshotsDir, m.id);
+    // Silmeden hemen önce yeniden denetle: yalnız gerçek dizin; symlink/junction asla izlenmez/silinmez.
+    const st = lstatOrNull(dir);
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) {
+      result.failed.push({ id: m.id, error: 'unsafe-target' });
+      continue;
+    }
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      result.removed.push(m.id);
+    } catch (err) {
+      result.failed.push({ id: m.id, error: (err && err.code) || 'failed' });
+    }
+  }
+  return result;
 }
 
 function diffSnapshot({ resolved = resolveConfig(), id = null } = {}) {
@@ -541,6 +594,11 @@ function restoreSnapshot({ resolved = resolveConfig(), id, apply = false, backup
         }
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.copyFileSync(source, target);
+        // İzin bitleri manifestten geri gelir (eski sürüm 1 manifestlerde mode yok → chmod yok).
+        // Windows'ta chmod anlamsız (yalnız salt-okunur biti); uygulanmaz.
+        if (process.platform !== 'win32' && Number.isInteger(entry.mode)) {
+          try { fs.chmodSync(target, entry.mode); } catch { /* izin uygulanamazsa içerik yine yazıldı */ }
+        }
       } catch (err) {
         bumpSummary(summary, action, -1);
         summary.failed++;
@@ -786,6 +844,43 @@ function cmdSnapshotRestore({ id, apply = false, resolved = resolveConfig(), jso
   return result.failures.length ? 1 : 0;
 }
 
+function cmdSnapshotPrune({ keep, apply = false, resolved = resolveConfig(), json = false, log = console.log, errorLog = console.error } = {}) {
+  const lang = langOf(resolved);
+  let result;
+  try {
+    result = pruneSnapshots({ resolved, keep, apply });
+  } catch (err) {
+    errorLog(errorMessageFor(lang, null, err));
+    return 1;
+  }
+  if (!result.ok) {
+    errorLog(t(lang, 'snapshot.pruneInvalidKeep', { value: keep === undefined ? '--keep' : String(keep) }));
+    return 1;
+  }
+  const victims = apply ? result.removed : result.wouldRemove;
+  const all = result.kept.length + victims.length + result.failed.length;
+  if (json) {
+    log(JSON.stringify(result, null, 2));
+    return result.failed.length ? 1 : 0;
+  }
+  if (victims.length === 0 && result.failed.length === 0) {
+    log(t(lang, 'snapshot.pruneNothing', { count: all, keep: result.keep }));
+    return 0;
+  }
+  log(t(lang, 'snapshot.pruneHeader', { keep: result.keep }));
+  for (const m of listSnapshotManifests({ resolved })) {
+    if (!victims.includes(m.id)) continue;
+    log(t(lang, 'snapshot.pruneLine', { id: m.id, label: m.label ? ` — ${m.label}` : '' }));
+  }
+  if (apply) {
+    log(t(lang, 'snapshot.pruneApplied', { removed: result.removed.length, kept: result.kept.length }));
+    for (const f of result.failed) log(t(lang, 'snapshot.pruneFailed', { id: f.id, error: f.error }));
+  } else {
+    log(t(lang, 'snapshot.prunePreview', { keep: result.keep }));
+  }
+  return result.failed.length ? 1 : 0;
+}
+
 module.exports = {
   SNAPSHOT_VERSION,
   SNAPSHOT_ROOTS,
@@ -795,7 +890,9 @@ module.exports = {
   collectHubFiles,
   loadManifest,
   createSnapshot,
+  listSnapshotManifests,
   listSnapshots,
+  pruneSnapshots,
   diffSnapshot,
   verifySnapshot,
   restoreSnapshot,
@@ -805,4 +902,5 @@ module.exports = {
   cmdSnapshotDiff,
   cmdSnapshotVerify,
   cmdSnapshotRestore,
+  cmdSnapshotPrune,
 };

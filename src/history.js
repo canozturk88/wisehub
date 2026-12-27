@@ -9,7 +9,7 @@ const { isValidName } = require('./setups.js');
 const { ITEM_TYPES, DEFAULT_STATUS, loadCatalogMetadata } = require('./catalog-meta.js');
 const { collectCatalogData } = require('./site.js');
 const { collectProfiles } = require('./profiles.js');
-const { collectHubFiles, listSnapshots, loadManifest } = require('./snapshot.js');
+const { collectHubFiles, listSnapshotManifests } = require('./snapshot.js');
 const {
   readSkillVersion,
   skillFingerprint,
@@ -268,20 +268,22 @@ function getItemHistory({ resolved = resolveConfig(), item, limit = HISTORY_LIMI
     metadata,
   };
 
-  // Snapshots (newest first; only those containing the item).
+  // Snapshots (newest first; only those containing the item). Manifestler tek geçişte yüklenir
+  // (listSnapshotManifests); MAX_SNAPSHOT_SCAN sınırı artık sessiz değil: truncated/scanned raporlanır.
   const snapshots = [];
-  let allSnapshots = [];
-  try { allSnapshots = listSnapshots({ resolved }); } catch { allSnapshots = []; }
-  for (const snap of allSnapshots.slice(0, MAX_SNAPSHOT_SCAN)) {
-    let manifest;
-    try { manifest = loadManifest(resolved, snap.id); } catch { continue; }
+  let allManifests = [];
+  try { allManifests = listSnapshotManifests({ resolved }); } catch { allManifests = []; }
+  const snapshotsTotal = allManifests.length;
+  const scanned = allManifests.slice(0, MAX_SNAPSHOT_SCAN);
+  const snapshotsTruncated = snapshotsTotal > scanned.length;
+  for (const manifest of scanned) {
     const match = snapshotItemHash(manifest, type, name);
     if (match.files === 0) continue;
-    const version = type === 'skills' ? snapshotSkillVersion(resolved, snap.id, name) : null;
+    const version = type === 'skills' ? snapshotSkillVersion(resolved, manifest.id, name) : null;
     snapshots.push({
-      id: snap.id,
-      createdAt: snap.createdAt,
-      label: snap.label,
+      id: manifest.id,
+      createdAt: manifest.createdAt,
+      label: manifest.label,
       sha256: match.hash,
       version,
     });
@@ -373,6 +375,9 @@ function getItemHistory({ resolved = resolveConfig(), item, limit = HISTORY_LIMI
     current,
     lock,
     snapshots,
+    snapshotsScanned: scanned.length,
+    snapshotsTotal,
+    snapshotsTruncated,
     git,
     versions,
     warnings,
@@ -436,6 +441,12 @@ function cmdRegistryHistory({
         sha: formatSha(snap.sha256),
       }));
     }
+  }
+  if (res.snapshotsTruncated) {
+    log(t(lang, 'registry.history.snapshotsTruncated', {
+      count: res.snapshotsTotal - res.snapshotsScanned,
+      scanned: res.snapshotsScanned,
+    }));
   }
   if (!res.git.available) {
     log(t(lang, 'registry.history.gitUnavailable', { error: res.git.error || 'git-failed' }));

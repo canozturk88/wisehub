@@ -5,6 +5,7 @@ const fs = require('fs'); const path = require('path'); const os = require('os')
 const {
   stripMcpDef, expandMcpEnv, mergeMcpServer, readMcpConfig, SERVER_FIELDS,
 } = require('../wisehub.js');
+const { removeMcpServer, deepEqual } = require('../src/mcp.js');
 
 test('stripMcpDef: yalnız server alanları; metadata atılır; geçersiz EINVALID', () => {
   const { server } = stripMcpDef({
@@ -122,4 +123,52 @@ test('readMcpConfig: hata alanı dolu ve value null', () => {
   const good = path.join(dir, 'good.json'); fs.writeFileSync(good, '{"mcpServers":{}}');
   const g = readMcpConfig(good);
   assert.deepEqual(g, { ok: true, exists: true, value: { mcpServers: {} }, error: null });
+});
+
+// --- T2: string haritası, sırasız identical, removeMcpServer ---
+
+test('stripMcpDef: sayı/boolean env ve headers değerleri EINVALID (string haritası beklenir)', () => {
+  assert.throws(() => stripMcpDef({ command: 'x', env: { PORT: 8080 } }), (e) => e.code === 'EINVALID' && /env/.test(e.message));
+  assert.throws(() => stripMcpDef({ command: 'x', env: { DEBUG: true } }), (e) => e.code === 'EINVALID');
+  assert.throws(() => stripMcpDef({ url: 'https://x', headers: { 'X-Trace': 1, A: 'ok' } }), (e) => e.code === 'EINVALID' && /headers/.test(e.message));
+  assert.throws(() => stripMcpDef({ command: 'x', env: [1] }), (e) => e.code === 'EINVALID');
+  assert.deepEqual(stripMcpDef({ command: 'x', env: { PORT: '8080' }, headers: { A: '1' } }).server, { command: 'x', env: { PORT: '8080' }, headers: { A: '1' } });
+  assert.deepEqual(stripMcpDef({ command: 'x', env: {} }).server, { command: 'x', env: {} });
+});
+
+test('deepEqual + mergeMcpServer: anahtar sırası farkı identical sayılır (yedek/spurious changed yok)', () => {
+  assert.equal(deepEqual({ a: 1, b: [1, { c: 2 }] }, { b: [1, { c: 2 }], a: 1 }), true);
+  assert.equal(deepEqual({ a: 1 }, { a: '1' }), false);
+  assert.equal(deepEqual([1, 2], [2, 1]), false);
+  assert.equal(deepEqual({ a: 1 }, { a: 1, b: undefined }), false);
+  const existing = { mcpServers: { pg: { env: { D: 'x' }, args: ['-y'], command: 'npx' }, other: { url: 'u' } } };
+  const reordered = mergeMcpServer(existing, ['mcpServers'], 'pg', { command: 'npx', args: ['-y'], env: { D: 'x' } });
+  assert.equal(reordered.status, 'identical');
+  assert.deepEqual(reordered.config, existing);
+  const changed = mergeMcpServer(existing, ['mcpServers'], 'pg', { command: 'npx', args: ['-y', 'x'], env: { D: 'x' } });
+  assert.equal(changed.status, 'changed');
+  assert.equal(changed.config.mcpServers.pg.args[1], 'x');
+  assert.equal(existing.mcpServers.pg.args.length, 1, 'girdi mutate edilmedi');
+});
+
+test('removeMcpServer: removed/absent, derin keyPath, girdi değişmez, geçersiz argümanlar', () => {
+  const config = { theme: 'dark', mcpServers: { pg: { command: 'npx' }, other: { url: 'u' } } };
+  const snapshot = JSON.stringify(config);
+  const r = removeMcpServer(config, ['mcpServers'], 'pg');
+  assert.equal(r.status, 'removed');
+  assert.deepEqual(r.config, { theme: 'dark', mcpServers: { other: { url: 'u' } } });
+  assert.equal(JSON.stringify(config), snapshot, 'girdi mutate edilmedi');
+  assert.deepEqual(removeMcpServer(r.config, ['mcpServers'], 'pg'), { status: 'absent', config: r.config });
+  assert.deepEqual(removeMcpServer(null, ['mcpServers'], 'pg'), { status: 'absent', config: {} });
+  assert.deepEqual(removeMcpServer({ a: { b: {} } }, ['a', 'b', 'c'], 'x'), { status: 'absent', config: { a: { b: {} } } });
+  const deep = removeMcpServer({ a: { b: { x: { command: 'c' }, y: 1 } } }, ['a', 'b'], 'x');
+  assert.equal(deep.status, 'removed');
+  assert.deepEqual(deep.config, { a: { b: { y: 1 } } });
+  // keyPath altındaki düğüm nesne değilse çakışma; yol yoksa absent
+  assert.throws(() => removeMcpServer({ a: { b: 'str' } }, ['a', 'b'], 'x'), (e) => e.code === 'EINVALID');
+  assert.deepEqual(removeMcpServer({ a: 'str' }, ['a', 'b'], 'x'), { status: 'absent', config: { a: 'str' } });
+  assert.throws(() => removeMcpServer([], ['a'], 'x'), (e) => e.code === 'EINVALID');
+  assert.throws(() => removeMcpServer({}, 'a', 'x'), (e) => e.code === 'EINVALID');
+  assert.throws(() => removeMcpServer({}, [], 'x'), (e) => e.code === 'EINVALID');
+  assert.throws(() => removeMcpServer({}, ['a'], ''), (e) => e.code === 'EINVALID');
 });

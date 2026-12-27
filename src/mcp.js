@@ -34,6 +34,40 @@ function deepClone(value) {
   return value;
 }
 
+// Anahtar sırasına duyarsız derin eşitlik (JSON.stringify karşılaştırması sahte "changed" üretiyordu).
+function deepEqual(a, b) {
+  if (a === b) return true;
+  if (typeof a === 'number' && typeof b === 'number' && Number.isNaN(a) && Number.isNaN(b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!deepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const ka = Object.keys(a);
+    const kb = Object.keys(b);
+    if (ka.length !== kb.length) return false;
+    for (const key of ka) {
+      if (!Object.prototype.hasOwnProperty.call(b, key) || !deepEqual(a[key], b[key])) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+// env / headers birer string haritası olmalı: Claude Code/Codex sayı veya boolean değerleri yükleyemez.
+function assertStringMap(field, value) {
+  if (value === undefined) return;
+  if (!isPlainObject(value)) throw invalidError(`MCP "${field}" alanı JSON nesnesi olmalı`);
+  for (const key of Object.keys(value)) {
+    if (typeof value[key] !== 'string') {
+      throw invalidError(`MCP "${field}" değerleri metin (string) olmalı: "${key}"`);
+    }
+  }
+}
+
 // Setup/agent MCP tanımından yalnız server alanlarını kopyala; metadata atılır.
 function stripMcpDef(def) {
   if (!isPlainObject(def)) throw invalidError('MCP tanımı JSON nesnesi olmalı');
@@ -58,11 +92,8 @@ function stripMcpDef(def) {
       throw invalidError('MCP "args" alanı string dizisi olmalı');
     }
   }
-  for (const field of ['env', 'headers']) {
-    if (server[field] !== undefined && !isPlainObject(server[field])) {
-      throw invalidError(`MCP "${field}" alanı JSON nesnesi olmalı`);
-    }
-  }
+  assertStringMap('env', server.env);
+  assertStringMap('headers', server.headers);
   return { server };
 }
 
@@ -133,11 +164,54 @@ function mergeMcpServer(existingConfig, keyPath, serverName, server) {
     assignKey(node, serverName, deepClone(server));
     return { status: 'added', config };
   }
-  if (JSON.stringify(node[serverName]) === JSON.stringify(server)) {
+  // Anahtar sırasına duyarsız karşılaştırma: farklı sırada aynı tanım "changed" + yedek üretmemeli.
+  if (deepEqual(node[serverName], server)) {
     return { status: 'identical', config };
   }
   assignKey(node, serverName, deepClone(server));
   return { status: 'changed', config };
+}
+
+function validateServerName(serverName) {
+  if (typeof serverName !== 'string' || serverName === '') {
+    throw invalidError('MCP sunucu adı boş olamaz');
+  }
+}
+
+// keyPath boyunca incele; yol eksikse/nesne değilse { node: null }.
+function findContainer(config, keyPath) {
+  let node = config;
+  for (const key of keyPath) {
+    if (!isPlainObject(node) || !Object.prototype.hasOwnProperty.call(node, key)
+      || node[key] === null || node[key] === undefined) {
+      return { node: null, conflict: false };
+    }
+    node = node[key];
+  }
+  if (!isPlainObject(node)) return { node: null, conflict: true };
+  return { node, conflict: false };
+}
+
+/**
+ * JSON harness config'den (ör. ~/.claude.json mcpServers.<name>) bir MCP girdisini kaldırır.
+ * Girdi yoksa hiçbir şey değişmez. Sonuç: { status: 'removed'|'absent', config }.
+ */
+function removeMcpServer(existingConfig, keyPath, serverName) {
+  const base = existingConfig === null || existingConfig === undefined ? {} : existingConfig;
+  if (!isPlainObject(base)) throw invalidError('MCP config JSON nesnesi olmalı');
+  if (!Array.isArray(keyPath) || keyPath.length === 0
+    || keyPath.some((k) => typeof k !== 'string' || k === '')) {
+    throw invalidError('MCP keyPath boş olmayan string dizisi olmalı');
+  }
+  validateServerName(serverName);
+  const config = deepClone(base);
+  const found = findContainer(config, keyPath);
+  if (found.conflict) throw invalidError(`MCP config yolu çakışıyor: "${keyPath.join('.')}" bir nesne değil`);
+  if (!found.node || !Object.prototype.hasOwnProperty.call(found.node, serverName)) {
+    return { status: 'absent', config };
+  }
+  delete found.node[serverName];
+  return { status: 'removed', config };
 }
 
 // MCP config dosyasını oku: yok → ok; bozuk/nesne değil → ok:false + error.
@@ -153,8 +227,10 @@ function readMcpConfig(file) {
 
 module.exports = {
   SERVER_FIELDS,
+  deepEqual,
   stripMcpDef,
   expandMcpEnv,
   mergeMcpServer,
+  removeMcpServer,
   readMcpConfig,
 };

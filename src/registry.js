@@ -17,6 +17,8 @@ const {
 const { parsePort } = require('./serve.js');
 const { collectEnvSnapshot } = require('./env.js');
 const { checkCatalogUpstream } = require('./updates.js');
+const { verifyHubSignatures } = require('./signing.js');
+const { createRegistryCache } = require('./registry-cache.js');
 const { t } = require('./messages.js');
 const {
   ITEM_TYPES,
@@ -24,11 +26,13 @@ const {
   DEFAULT_STATUS,
   loadCatalogMetadata,
 } = require('./catalog-meta.js');
-const { buildCatalog, searchCatalog } = require('./catalog.js');
+const { buildCatalog, searchCatalog, DISPLAY_STATUSES, UNKNOWN_STATUS } = require('./catalog.js');
 const {
   parseAuditLimit,
   appendAuditEntry,
   readAuditLog,
+  verifyAuditLog,
+  auditState,
 } = require('./audit.js');
 const {
   DEFAULT_TRUSTED_PROXIES,
@@ -53,18 +57,30 @@ const {
 
 const REGISTRY_SCHEMA_VERSION = 1;
 const MAX_BODY_BYTES = 64 * 1024;
-
+// Tüm yanıtlarda: sniff yok, çerçeveleme yok, referrer yok. HTML'de ayrıca CSP (dashboard'ın satır içi
+// script/style'ına izin verir; harici kaynak yüklemez, fetch yalnız aynı origin).
+const CONTENT_SECURITY_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'";
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+};
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'no-store',
-  'X-Content-Type-Options': 'nosniff',
+  ...SECURITY_HEADERS,
 };
 const HTML_HEADERS = {
   'Content-Type': 'text/html; charset=utf-8',
   'Cache-Control': 'no-store',
-  'X-Content-Type-Options': 'nosniff',
+  ...SECURITY_HEADERS,
+  'Content-Security-Policy': CONTENT_SECURITY_POLICY,
 };
-const TEXT_HEADERS = { 'Content-Type': 'text/plain; charset=utf-8' };
+const TEXT_HEADERS = {
+  'Content-Type': 'text/plain; charset=utf-8',
+  'Cache-Control': 'no-store',
+  ...SECURITY_HEADERS,
+};
 
 function buildRegistry({ resolved = resolveConfig(), now = new Date() } = {}) {
   const catalogData = collectCatalogData({ resolved, now });
@@ -104,6 +120,12 @@ function buildRegistry({ resolved = resolveConfig(), now = new Date() } = {}) {
     items,
     catalog,
   };
+}
+
+// Sunucu yolu: önbellek verilmişse hub parmak izi + TTL ile memo (bkz. registry-cache.js); yoksa her zaman taze build.
+function getRegistry({ resolved = resolveConfig(), now = new Date(), cache = null } = {}) {
+  if (!cache) return buildRegistry({ resolved, now });
+  return cache.get(resolved, () => buildRegistry({ resolved, now }), now).value;
 }
 
 function send(res, method, status, headers, body) {
@@ -161,7 +183,8 @@ function publishItem({ resolved, type, raw }) {
     const detail = validated.error === 'invalid-type'
       ? (submissionType === 'setup' ? 'invalid setup' : 'invalid profile')
       : validated.error;
-    return { status: 422, body: { error: 'invalid', detail } };
+    // detail: diğer modüllerin ham mesajı (geriye dönük uyum); code: kararlı, türetilmiş kod.
+    return { status: 422, body: { error: 'invalid', code: stableInvalidCode(detail), detail } };
   }
   const scan = scanSubmission(validated.normalized);
   if (!scan.ok) {
@@ -193,7 +216,8 @@ function publishItem({ resolved, type, raw }) {
   };
 }
 
-function auditPublish({ resolved, now, type, status, outcome, name = null, file = null, backup = false }) {
+// actor: yalnız auditActor açıkken kimlik doğrulanmış kullanıcı (varsayılan null: audit'te kimlik yok).
+function auditPublish({ resolved, now, type, status, outcome, name = null, file = null, backup = false, actor = null }) {
   let date;
   try {
     date = typeof now === 'function' ? now() : new Date();
@@ -210,19 +234,18 @@ function auditPublish({ resolved, now, type, status, outcome, name = null, file 
   const safeFile = typeof file === 'string' && /^(?:setups|profiles)\/[a-z0-9][a-z0-9._-]*\.json$/.test(file)
     ? file
     : null;
-  appendAuditEntry({
-    resolved,
-    entry: {
-      ts,
-      event: 'publish',
-      type: eventType,
-      name: isValidName(name) ? name : null,
-      file: safeFile,
-      status: Number.isInteger(status) ? status : null,
-      outcome: safeOutcome,
-      ...(backup === true ? { backup: true } : {}),
-    },
-  });
+  const entry = {
+    ts,
+    event: 'publish',
+    type: eventType,
+    name: isValidName(name) ? name : null,
+    file: safeFile,
+    status: Number.isInteger(status) ? status : null,
+    outcome: safeOutcome,
+    ...(backup === true ? { backup: true } : {}),
+  };
+  if (actor === null || actor === undefined) return appendAuditEntry({ resolved, entry });
+  return appendAuditEntry({ resolved, entry, actor });
 }
 
 const DASHBOARD_SECTIONS = [
@@ -313,7 +336,7 @@ function dashCard(section, item, catalogEntry, options = {}) {
   const inGroup = !!(options && options.inGroup);
   const metadata = catalogEntry && catalogEntry.metadata ? catalogEntry.metadata : { status: DEFAULT_STATUS };
   const badges = catalogEntry && catalogEntry.badges ? catalogEntry.badges : {};
-  const status = CATALOG_STATUSES.includes(metadata.status) ? metadata.status : DEFAULT_STATUS;
+  const status = DISPLAY_STATUSES.includes(metadata.status) ? metadata.status : DEFAULT_STATUS;
   const name = escapeHtml(item.name || '?');
   const desc = item.description ? `<p class="card-desc">${escapeHtml(item.description)}</p>` : '';
 
@@ -527,7 +550,7 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
     .concat(DASHBOARD_SECTIONS.map((s) => `<option value="${escapeHtml(s.key)}">${escapeHtml(s.label)}</option>`))
     .join('');
   const statusOptions = ['<option value="">All statuses</option>']
-    .concat(CATALOG_STATUSES.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`))
+    .concat(DISPLAY_STATUSES.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`))
     .join('');
   const tagOptions = ['<option value="">All tags</option>']
     .concat(allTags.map((tg) => `<option value="${escapeHtml(tg)}">${escapeHtml(tg)}</option>`))
@@ -547,7 +570,7 @@ function renderDashboard({ registry, writesEnabled, hubName = '', machine = null
 
   let metadataNotice = '';
   if (metadata && metadata.status !== 'ok' && metadata.status !== 'missing') {
-    metadataNotice = `<div class="notice warn" role="status">catalog.json metadata could not be applied (${escapeHtml(metadata.status)}${metadata.error ? `: ${escapeHtml(metadata.error)}` : ''}). Default item statuses are in use.</div>`;
+    metadataNotice = `<div class="notice warn" role="status">catalog.json metadata could not be applied (${escapeHtml(metadata.status)}${metadata.error ? `: ${escapeHtml(metadata.error)}` : ''}). Item statuses are shown as <code>unknown</code> until the file is fixed.</div>`;
   } else if (metadata && Array.isArray(metadata.orphans) && metadata.orphans.length > 0) {
     metadataNotice = `<div class="notice" role="status">${metadata.orphans.length} catalog.json entr${metadata.orphans.length === 1 ? 'y does' : 'ies do'} not match a hub item and ${metadata.orphans.length === 1 ? 'was' : 'were'} ignored.</div>`;
   }
@@ -764,6 +787,7 @@ a.badge-link:hover{border-color:var(--accent);color:var(--accent)}
 .badge.status-draft{color:var(--muted)}
 .badge.status-deprecated{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border)}
 .badge.status-quarantined{color:var(--err);background:var(--err-bg);border-color:var(--err-border)}
+.badge.status-unknown{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border);border-style:dashed}
 .badges.trust{margin:4px 0 8px}
 .mini-stats{display:flex;gap:12px;font-size:12.5px;color:var(--muted);margin-bottom:4px}
 .mini-stats b{color:var(--text);font-variant-numeric:tabular-nums}
@@ -947,6 +971,7 @@ a.badge-link:hover{border-color:var(--accent);color:var(--accent)}
         <summary>Info — what do the badges mean?</summary>
         <div class="info-grid">
           <div class="info-item"><span class="badge status status-approved">approved</span><span><strong>Catalog status.</strong> Approved item; alternatives are <code>draft</code>, <code>deprecated</code>, <code>quarantined</code> (from <code>catalog.json</code>; default is approved).</span></div>
+          <div class="info-item"><span class="badge status status-unknown">unknown</span><span><strong>Status unknown.</strong> <code>catalog.json</code> could not be read or is invalid, so no item status can be trusted (quarantines included). Fix the file; until then nothing is treated as approved by default.</span></div>
           <div class="info-item"><span class="badge ok">doctor: ok</span><span><strong>Static health.</strong> No errors or warnings; informational findings are advisory.</span></div>
           <div class="info-item"><span class="badge ok">security: ok</span><span><strong>Static heuristic scan.</strong> No risky pattern found; high/medium/low counts, low-only is advisory.</span></div>
           <div class="info-item"><span class="badge ok">eval: A (95)</span><span><strong>Offline quality score</strong> 0-100 (A-F): metadata, structure, documentation, safety, clarity.</span></div>
@@ -1649,7 +1674,7 @@ function sendQueueSubmitHttpError(res, method, result) {
       sendJson(res, method, 422, { error: result.error });
       return;
     case 'invalid':
-      sendJson(res, method, 422, { error: 'invalid', detail: result.detail || 'invalid' });
+      sendJson(res, method, 422, { error: 'invalid', code: stableInvalidCode(result.detail), detail: result.detail || 'invalid' });
       return;
     case 'security-blocked':
       sendJson(res, method, 422, {
@@ -1662,6 +1687,9 @@ function sendQueueSubmitHttpError(res, method, result) {
       return;
     case 'queue-full':
       sendJson(res, method, 409, { error: 'queue-full' });
+      return;
+    case 'queue-changed':
+      sendJson(res, method, 409, { error: 'queue-changed' });
       return;
     case 'too-large':
       sendJson(res, method, 409, { error: 'queue-too-large' });
@@ -1694,7 +1722,7 @@ function sendQueueDecisionHttpError(res, method, result) {
       sendJson(res, method, 422, { error: result.error });
       return;
     case 'invalid-payload':
-      sendJson(res, method, 422, { error: 'invalid', detail: result.detail || 'invalid' });
+      sendJson(res, method, 422, { error: 'invalid', code: stableInvalidCode(result.detail), detail: result.detail || 'invalid' });
       return;
     case 'security-blocked':
       sendJson(res, method, 422, {
@@ -1704,6 +1732,15 @@ function sendQueueDecisionHttpError(res, method, result) {
       return;
     case 'unsafe-target':
       sendJson(res, method, 409, { error: 'unsafe-target' });
+      return;
+    case 'queue-changed':
+      sendJson(res, method, 409, {
+        error: 'queue-changed',
+        ...(result.hubWritten ? { hubWritten: true, fileAction: result.fileAction || null } : {}),
+      });
+      return;
+    case 'too-large':
+      sendJson(res, method, 409, { error: 'queue-too-large' });
       return;
     case 'queue-unsafe':
     case 'queue-invalid':
@@ -1718,6 +1755,113 @@ function sendQueueDecisionHttpError(res, method, result) {
   }
 }
 
+// --- İstek işleme yardımcıları ---
+
+const REGISTRY_TTL_MS = 2000;
+const UPDATES_TTL_MS = 60 * 1000;
+const DEFAULT_TIMEOUTS = { requestTimeout: 30000, headersTimeout: 15000, keepAliveTimeout: 5000 };
+const STABLE_FIELD_CODES = ['recommendedby', 'description', 'tags', 'skills', 'agents', 'mcp', 'setups', 'version'];
+
+// Ham doğrulama mesajından (başka modüllerden, yerel dilde) kararlı bir kod türetir. detail aynen kalır.
+function stableInvalidCode(detail) {
+  const d = typeof detail === 'string' ? detail : '';
+  if (/^invalid-type$/i.test(d)) return 'invalid-type';
+  if (/payload is required/i.test(d)) return 'payload-required';
+  if (/JSON nesnesi|JSON object/i.test(d)) return 'invalid-object';
+  if (/Unknown field/i.test(d)) return 'unknown-field';
+  for (const field of STABLE_FIELD_CODES) {
+    if (new RegExp(`\\b${field}\\b`, 'i').test(d)) return `invalid-${field}`;
+  }
+  // Türkçe "adı": JS \b ASCII kelime karakteri kullanır (ı hariç) → alt dize araması.
+  if (/adı|\bname\b/i.test(d)) return 'invalid-name';
+  if (/\bnotes\b/i.test(d)) return 'invalid-notes';
+  return 'invalid-field';
+}
+
+// --- Host (DNS rebinding) koruması ---
+
+function parseAllowedHosts(raw) {
+  if (raw === undefined || raw === null || raw === '') return { ok: true, hosts: [] };
+  const list = Array.isArray(raw) ? raw : (typeof raw === 'string' ? raw.split(/[\s,]+/) : null);
+  if (!list) return { ok: false, error: 'invalid' };
+  const hosts = [];
+  for (const item of list) {
+    if (typeof item !== 'string') return { ok: false, error: 'invalid' };
+    const host = item.trim().toLowerCase().replace(/\.$/, '');
+    if (!host) continue;
+    if (host.length > 253 || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(host)) return { ok: false, error: 'invalid' };
+    if (!hosts.includes(host)) hosts.push(host);
+  }
+  if (hosts.length > 50) return { ok: false, error: 'too-many' };
+  return { ok: true, hosts };
+}
+
+// Host başlığı: loopback adı/IP (127.0.0.1, localhost, [::1]; opsiyonel port) veya --allowed-hosts girdisi.
+function isAllowedHost(hostHeader, extraHosts = []) {
+  if (typeof hostHeader !== 'string' || !hostHeader.trim()) return false;
+  let host = hostHeader.trim().toLowerCase();
+  if (host.startsWith('[')) {
+    const end = host.indexOf(']');
+    if (end === -1) return false;
+    host = host.slice(1, end);
+  } else {
+    const colon = host.indexOf(':');
+    if (colon !== -1) host = host.slice(0, colon);
+  }
+  if (!host) return false;
+  if (host === 'localhost') return true;
+  if (Array.isArray(extraHosts) && extraHosts.includes(host)) return true;
+  return isLoopbackAddress(host);
+}
+
+// --- /api/v1/updates: TTL önbelleği + uçuşta tekilleştirme ---
+
+function createUpdatesCache(run, { ttlMs = UPDATES_TTL_MS, now } = {}) {
+  const state = { at: null, value: null, inflight: null };
+  return async () => {
+    const current = () => (typeof now === 'function' ? now() : new Date()).getTime();
+    if (state.value !== null && state.at !== null && current() - state.at <= ttlMs) {
+      return { value: state.value, cached: true };
+    }
+    if (state.inflight) return state.inflight.then((value) => ({ value, cached: true }));
+    state.inflight = (async () => {
+      const result = await run();
+      const value = { ...result };
+      state.value = value;
+      state.at = current();
+      return value;
+    })();
+    try {
+      const value = await state.inflight;
+      return { value, cached: false };
+    } finally {
+      state.inflight = null;
+    }
+  };
+}
+
+// --- İmza durumu: health için, pahalı doğrulama TTL ile önbelleklenir ---
+
+function signatureStatusOf(verification) {
+  if (!verification || typeof verification !== 'object') return { status: 'unavailable', error: 'verify-failed' };
+  const errors = Array.isArray(verification.errors) ? verification.errors.filter((e) => typeof e === 'string') : [];
+  const checks = verification.checks && typeof verification.checks === 'object' ? verification.checks : null;
+  let status = 'invalid';
+  if (verification.ok === true) status = 'ok';
+  else if (errors.includes('signature-missing')) status = 'missing';
+  return {
+    status,
+    trusted: verification.trusted === true,
+    keyId: typeof verification.keyId === 'string' ? verification.keyId : null,
+    algorithm: typeof verification.algorithm === 'string' ? verification.algorithm : null,
+    checks: {
+      catalogSummary: !!(checks && checks.catalogSummary && checks.catalogSummary.ok),
+      lock: !!(checks && checks.lock && checks.lock.ok),
+    },
+    errors,
+  };
+}
+
 function createRegistryServer({
   resolved = resolveConfig(),
   now = () => new Date(),
@@ -1729,14 +1873,29 @@ function createRegistryServer({
   jwtIssuer = null,
   jwtAudience = null,
   rateLimit = 0,
+  allowedHosts = [],
+  hostCheck = null,
+  auditActor = false,
   fetchImpl = fetch,
+  registryTtlMs = REGISTRY_TTL_MS,
+  updatesTtlMs = UPDATES_TTL_MS,
+  signatureVerifier = verifyHubSignatures,
+  timeouts = DEFAULT_TIMEOUTS,
 } = {}) {
   const writeToken = trustedProxy ? null : (token !== undefined ? token : (process.env.WISE_SKILL_HUB_REGISTRY_TOKEN || null));
   const proxyResult = parseTrustedProxies(trustedProxies);
   const proxyCidrs = proxyResult.ok ? proxyResult.cidrs : parseTrustedProxies(DEFAULT_TRUSTED_PROXIES).cidrs;
   const rolesConfig = roles && typeof roles === 'object' ? roles : DEFAULT_ROLES;
   const limit = Number.isInteger(rateLimit) && rateLimit > 0 ? rateLimit : 0;
-  const rateBuckets = new Map();
+  // Kimlik doğrulamasından ÖNCE ayrı, daha yüksek sınırlı IP kovası (yalnız proxy modunda): 0 = kapalı.
+  const preAuthLimit = trustedProxy && limit > 0 ? Math.max(limit * 5, 300) : 0;
+  // Loopback bind + proxy modu değil → Host başlığı loopback/izinli olmalı (DNS rebinding). Varsayılan: proxy olmayan modda açık.
+  const enforceHost = hostCheck === null ? !trustedProxy : !!hostCheck;
+  const extraHosts = parseAllowedHosts(allowedHosts).hosts;
+  const userBuckets = new Map();
+  const preAuthBuckets = new Map();
+  const registryCache = createRegistryCache({ ttlMs: registryTtlMs });
+  const signatureCache = { at: null, value: null };
   const currentDate = () => {
     try {
       const d = typeof now === 'function' ? now() : now;
@@ -1745,38 +1904,109 @@ function createRegistryServer({
       return new Date();
     }
   };
-  const checkRate = (key) => {
-    if (!limit) return { ok: true };
+  const checkRate = (buckets, key, max) => {
+    if (!max) return { ok: true };
     const ms = currentDate().getTime();
     const windowMs = 60 * 1000;
     const start = Math.floor(ms / windowMs) * windowMs;
-    let bucket = rateBuckets.get(key);
+    let bucket = buckets.get(key);
     if (!bucket || bucket.start !== start) {
       bucket = { start, count: 0 };
-      rateBuckets.set(key, bucket);
-      if (rateBuckets.size > 5000) {
-        for (const [k, b] of rateBuckets) {
-          if (b.start !== start) rateBuckets.delete(k);
+      buckets.set(key, bucket);
+      if (buckets.size > 5000) {
+        for (const [k, b] of buckets) {
+          if (b.start !== start) buckets.delete(k);
         }
       }
     }
     bucket.count += 1;
-    if (bucket.count > limit) {
+    if (bucket.count > max) {
       return { ok: false, retryAfter: Math.max(1, Math.ceil((start + windowMs - ms) / 1000)) };
     }
     return { ok: true };
   };
-
-  return http.createServer(async (req, res) => {
-    const method = req.method || 'GET';
+  const currentRegistry = () => getRegistry({ resolved, now: currentDate(), cache: registryCache });
+  const invalidateRegistry = () => registryCache.invalidate();
+  // Audit kimliği: yalnız açıkça istendiğinde (auditActor) ve kimlik doğrulanmışsa.
+  const actorOf = (identity) => (auditActor && identity && typeof identity.user === 'string' ? identity.user : null);
+  const getUpdates = createUpdatesCache(
+    async () => {
+      const result = await checkCatalogUpstream({ resolved, fetchImpl });
+      return { generatedAt: currentDate().toISOString(), ...result };
+    },
+    { ttlMs: updatesTtlMs, now: currentDate },
+  );
+  const getSignatureState = () => {
+    const ms = currentDate().getTime();
+    if (signatureCache.value && signatureCache.at !== null && ms - signatureCache.at <= updatesTtlMs) return signatureCache.value;
+    let value;
     try {
-      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      value = signatureStatusOf(signatureVerifier({ resolved }));
+    } catch {
+      value = { status: 'unavailable', error: 'verify-failed' };
+    }
+    signatureCache.value = value;
+    signatureCache.at = ms;
+    return value;
+  };
+  const healthSnapshot = () => {
+    const info = getVersionInfo({ resolved });
+    const metadata = loadCatalogMetadata({ resolved });
+    const queue = loadQueue({ resolved });
+    let queueState;
+    if (queue.status === 'ok' || queue.status === 'missing') {
+      const count = (status) => queue.submissions.filter((s) => s.status === status).length;
+      queueState = {
+        status: queue.status,
+        pending: count('pending'),
+        approved: count('approved'),
+        rejected: count('rejected'),
+        total: queue.submissions.length,
+      };
+    } else {
+      queueState = { status: queue.status, error: queue.error || 'invalid', pending: null, approved: null, rejected: null, total: null };
+    }
+    return {
+      ok: true,
+      name: 'wisehub',
+      version: info.version,
+      schemaVersion: REGISTRY_SCHEMA_VERSION,
+      auth: trustedProxy ? 'trusted-proxy' : (writeToken ? 'token' : 'none'),
+      queue: { ...queueState, http: trustedProxy ? 'enabled' : 'disabled' },
+      catalog: { status: metadata.status, error: metadata.error, count: metadata.count || 0 },
+      signatures: getSignatureState(),
+      time: currentDate().toISOString(),
+    };
+  };
+
+  const server = http.createServer(async (req, res) => {
+    const method = req.method || 'GET';
+    const remoteAddress = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : '';
+    try {
+      // Bozuk istek hedefi (ör. geçersiz %-kaçışı) 500 yerine 400; hatalı girdi yanıta yansıtılmaz.
+      let url;
+      try {
+        url = new URL(req.url || '/', 'http://127.0.0.1');
+      } catch {
+        sendJson(res, method, 400, { error: 'invalid-request-target' });
+        return;
+      }
       const pathname = url.pathname;
+      if (enforceHost && !isAllowedHost(req.headers.host, extraHosts)) {
+        sendJson(res, method, 403, { error: 'invalid-host' });
+        return;
+      }
       const openHealth = pathname === '/api/v1/health' && (method === 'GET' || method === 'HEAD');
       let identity = null;
       if (trustedProxy) {
         if (!openHealth) {
-          const remoteAddress = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : '';
+          // 1) Kimlik doğrulamasından önce IP kovası: 401 seli ve pahalı JWT doğrulaması sınırlanır.
+          const pre = checkRate(preAuthBuckets, `ip:${remoteAddress}`, preAuthLimit);
+          if (!pre.ok) {
+            sendJson(res, method, 429, { error: 'rate-limited' }, { 'Retry-After': String(pre.retryAfter) });
+            return;
+          }
+          // 2) Kimlik doğrulama
           identity = authenticateRequest({
             req,
             remoteAddress,
@@ -1791,15 +2021,15 @@ function createRegistryServer({
             return;
           }
           identity.role = resolveRole({ roles: rolesConfig, user: identity.user, groups: identity.groups });
-          const rl = checkRate(identity.user);
+          // 3) Kimlik doğrulamasından sonra kullanıcı kovası
+          const rl = checkRate(userBuckets, identity.user, limit);
           if (!rl.ok) {
             sendJson(res, method, 429, { error: 'rate-limited' }, { 'Retry-After': String(rl.retryAfter) });
             return;
           }
         }
       } else if (limit > 0 && !openHealth) {
-        const remoteAddress = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : '';
-        const rl = checkRate(`ip:${remoteAddress}`);
+        const rl = checkRate(userBuckets, `ip:${remoteAddress}`, limit);
         if (!rl.ok) {
           sendJson(res, method, 429, { error: 'rate-limited' }, { 'Retry-After': String(rl.retryAfter) });
           return;
@@ -1813,7 +2043,7 @@ function createRegistryServer({
         if (type) {
           if (trustedProxy) {
             if (!identity || !hasCapability(identity.role, 'publish')) {
-              auditPublish({ resolved, now, type, status: 403, outcome: 'forbidden' });
+              auditPublish({ resolved, now, type, status: 403, outcome: 'forbidden', actor: actorOf(identity) });
               sendJson(res, method, 403, { error: 'forbidden', role: identity ? identity.role : null });
               return;
             }
@@ -1833,7 +2063,7 @@ function createRegistryServer({
           const body = await readBody(req);
           if (!body.ok) {
             const status = body.error === 'payload-too-large' ? 413 : 400;
-            auditPublish({ resolved, now, type, status, outcome: body.error });
+            auditPublish({ resolved, now, type, status, outcome: body.error, actor: actorOf(identity) });
             sendJson(res, method, status, { error: body.error });
             return;
           }
@@ -1841,7 +2071,7 @@ function createRegistryServer({
           try {
             raw = JSON.parse(body.body);
           } catch {
-            auditPublish({ resolved, now, type, status: 400, outcome: 'invalid-json' });
+            auditPublish({ resolved, now, type, status: 400, outcome: 'invalid-json', actor: actorOf(identity) });
             sendJson(res, method, 400, { error: 'invalid-json' });
             return;
           }
@@ -1861,7 +2091,10 @@ function createRegistryServer({
             name,
             file: name ? `${dirName}/${name}.json` : null,
             backup: resultBody.backup ? true : false,
+            actor: actorOf(identity),
           });
+          // Hub'a yazıldı: önbellek geçersiz (parmak izi de değişir; açıkça temizlenir).
+          if (result.status === 200 || result.status === 201) invalidateRegistry();
           sendJson(res, method, result.status, result.body);
           return;
         }
@@ -1882,9 +2115,10 @@ function createRegistryServer({
             }
             const body = parsed.value;
             if (!Object.prototype.hasOwnProperty.call(body, 'payload')) {
-              sendJson(res, method, 422, { error: 'invalid', detail: 'payload is required' });
+              sendJson(res, method, 422, { error: 'invalid', code: 'payload-required', detail: 'payload is required' });
               return;
             }
+            // Kimlik doğrulanmış kullanıcı: kimlik kurallarıyla (≤200, secret deseni yok) submittedBy olarak yazılır.
             const queued = submitQueuePayload({
               resolved,
               raw: body.payload,
@@ -1893,6 +2127,8 @@ function createRegistryServer({
               submittedBy: identity.user,
               apply: true,
               now: currentDate(),
+              authenticated: true,
+              actor: actorOf(identity),
             });
             if (!queued.ok) {
               sendQueueSubmitHttpError(res, method, queued);
@@ -1927,11 +2163,15 @@ function createRegistryServer({
             by: identity.user,
             apply: body.apply === true,
             now: currentDate(),
+            authenticated: true,
+            actor: actorOf(identity),
           });
           if (!decision.ok) {
             sendQueueDecisionHttpError(res, method, decision);
             return;
           }
+          // Onay uygulandı: hub'a setup/profil yazıldı, önbellek geçersiz.
+          if (decision.applied && decision.action === 'approve') invalidateRegistry();
           const payload = { ...decision };
           delete payload.lang;
           sendJson(res, method, 200, payload);
@@ -1961,7 +2201,7 @@ function createRegistryServer({
           machine = null;
         }
         const html = renderDashboard({
-          registry: buildRegistry({ resolved, now: currentDate() }),
+          registry: currentRegistry(),
           writesEnabled: trustedProxy ? !!(identity && hasCapability(identity.role, 'publish')) : !!writeToken,
           hubName: path.basename(resolved.paths.hubRoot || 'hub'),
           machine,
@@ -1971,20 +2211,17 @@ function createRegistryServer({
       }
 
       if (pathname === '/api/v1/health') {
-        const info = getVersionInfo({ resolved });
-        send(res, method, 200, JSON_HEADERS, JSON.stringify({ ok: true, name: 'wisehub', version: info.version }));
+        sendJson(res, method, 200, healthSnapshot());
         return;
       }
 
       if (pathname === '/api/v1/catalog') {
-        const registry = buildRegistry({ resolved, now: currentDate() });
-        send(res, method, 200, JSON_HEADERS, JSON.stringify(registry, null, 2));
+        send(res, method, 200, JSON_HEADERS, JSON.stringify(currentRegistry(), null, 2));
         return;
       }
 
       if (pathname === '/api/v1/search') {
-        const registry = buildRegistry({ resolved, now: currentDate() });
-        const result = searchCatalog(registry, url.searchParams);
+        const result = searchCatalog(currentRegistry(), url.searchParams);
         if (!result.ok) {
           sendJson(res, method, 400, { error: 'invalid-query', detail: result.field });
           return;
@@ -1995,16 +2232,13 @@ function createRegistryServer({
       }
 
       if (pathname === '/api/v1/updates') {
-        const result = await checkCatalogUpstream({ resolved, fetchImpl });
-        sendJson(res, method, 200, {
-          generatedAt: currentDate().toISOString(),
-          ...result,
-        });
+        const { value, cached } = await getUpdates();
+        sendJson(res, method, 200, { ...value, cached });
         return;
       }
 
       if (pathname === '/api/v1/issues') {
-        const registry = buildRegistry({ resolved, now: currentDate() });
+        const registry = currentRegistry();
         const catalogItems = registry.catalog && registry.catalog.items ? registry.catalog.items : {};
         const items = {};
         for (const [key, entry] of Object.entries(catalogItems)) {
@@ -2039,6 +2273,8 @@ function createRegistryServer({
           entries: audit.entries,
           total: audit.total,
           limit: audit.limit,
+          rotated: audit.rotated,
+          capped: audit.capped,
           ...(audit.error ? { error: audit.error } : {}),
         });
         return;
@@ -2133,20 +2369,23 @@ function createRegistryServer({
             type = '';
             name = '';
           }
-          const registry = buildRegistry({ resolved, now: currentDate() });
-          const item = findItem(registry, type, name);
-          if (item) {
-            const key = `${type}/${name}`;
-            const entry = registry.catalog && registry.catalog.items ? registry.catalog.items[key] : null;
-            sendJson(res, method, 200, {
-              type,
-              name,
-              item,
-              metadata: entry && entry.metadata ? entry.metadata : { status: DEFAULT_STATUS },
-              badges: entry && entry.badges ? entry.badges : {},
-              details: entry && entry.details ? entry.details : {},
-            });
-            return;
+          // Tip/ad önce doğrulanır: geçersizse pahalı build hiç çalışmaz.
+          if (ITEM_TYPES.includes(type) && isValidName(name)) {
+            const registry = currentRegistry();
+            const item = findItem(registry, type, name);
+            if (item) {
+              const key = `${type}/${name}`;
+              const entry = registry.catalog && registry.catalog.items ? registry.catalog.items[key] : null;
+              sendJson(res, method, 200, {
+                type,
+                name,
+                item,
+                metadata: entry && entry.metadata ? entry.metadata : { status: DEFAULT_STATUS },
+                badges: entry && entry.badges ? entry.badges : {},
+                details: entry && entry.details ? entry.details : {},
+              });
+              return;
+            }
           }
         }
         sendJson(res, method, 404, { error: 'not-found' });
@@ -2160,6 +2399,16 @@ function createRegistryServer({
       else res.end(JSON.stringify({ error: 'internal-error' }));
     }
   });
+
+  // Açık sunucu zaman aşımları: yarım kalan bağlantılar sonsuza dek açık kalmaz.
+  if (timeouts && typeof timeouts === 'object') {
+    for (const key of ['requestTimeout', 'headersTimeout', 'keepAliveTimeout']) {
+      const value = timeouts[key];
+      if (Number.isInteger(value) && value >= 0) server[key] = value;
+    }
+  }
+  server.registryCache = registryCache;
+  return server;
 }
 
 function formatHealthValues(catalog) {
@@ -2227,10 +2476,12 @@ function cmdRegistryIndex({ resolved = resolveConfig(), json = false, log = cons
   return 0;
 }
 
+// Denetim günlüğünü listeler. verify=true: hash zincirini doğrular (ilk kırık halka), kırıksa çıkış 1.
 function cmdRegistryAudit({
   resolved = resolveConfig(),
   limit,
   json = false,
+  verify = false,
   log = console.log,
   errorLog = console.error,
 } = {}) {
@@ -2242,25 +2493,60 @@ function cmdRegistryAudit({
     return 1;
   }
   const audit = readAuditLog({ resolved, limit: parsedLimit.value });
+  const state = auditState({ resolved });
+  const fileName = path.basename(resolved && resolved.paths && resolved.paths.auditLogFile ? resolved.paths.auditLogFile : 'registry-audit.jsonl');
+  const verification = verify ? verifyAuditLog({ resolved }) : null;
   if (json) {
-    log(JSON.stringify({ entries: audit.entries, total: audit.total, limit: parsedLimit.value }, null, 2));
-    return 0;
+    log(JSON.stringify({
+      entries: audit.entries,
+      total: audit.total,
+      limit: parsedLimit.value,
+      file: fileName,
+      size: state.size,
+      maxBytes: state.maxBytes,
+      rotated: state.rotated,
+      capped: state.capped,
+      ...(audit.error ? { error: audit.error } : {}),
+      ...(verification ? { verify: verification } : {}),
+    }, null, 2));
+    return verification && !verification.ok ? 1 : 0;
+  }
+  if (audit.error) {
+    errorLog(t(lang, 'registry.audit.readFailed', { error: audit.error }));
+    return 1;
   }
   if (audit.total === 0) {
     log(t(lang, 'registry.auditEmpty'));
-    return 0;
+  } else {
+    log(t(lang, 'registry.auditHeader', { count: audit.entries.length, total: audit.total }));
+    for (const entry of audit.entries) {
+      log(t(lang, 'registry.auditRow', {
+        ts: entry.ts || '-',
+        event: entry.event || '-',
+        id: entry.id || '-',
+        type: entry.type || '-',
+        name: entry.name || '-',
+        status: entry.status === undefined ? '-' : entry.status,
+        outcome: entry.outcome || '-',
+      }));
+    }
   }
-  log(t(lang, 'registry.auditHeader', { count: audit.entries.length, total: audit.total }));
-  for (const entry of audit.entries) {
-    log(t(lang, 'registry.auditRow', {
-      ts: entry.ts || '-',
-      event: entry.event || '-',
-      id: entry.id || '-',
-      type: entry.type || '-',
-      name: entry.name || '-',
-      status: entry.status === undefined ? '-' : entry.status,
-      outcome: entry.outcome || '-',
-    }));
+  log(t(lang, 'registry.audit.state', {
+    file: fileName, size: state.size, rotated: state.rotated, max: state.maxBytes, capped: state.capped ? 'true' : 'false',
+  }));
+  if (verification) {
+    if (verification.ok) {
+      log(t(lang, 'registry.audit.verifyOk', {
+        verified: verification.verified, lines: verification.lines, legacy: verification.legacy,
+      }));
+      if (verification.anchored) log(t(lang, 'registry.audit.verifyAnchored'));
+    } else {
+      const broken = verification.broken || {};
+      errorLog(t(lang, 'registry.audit.verifyBroken', {
+        file: path.basename(String(broken.file || fileName)), line: broken.line === undefined ? '-' : broken.line, reason: broken.reason || 'unknown',
+      }));
+      return 1;
+    }
   }
   return 0;
 }
@@ -2279,6 +2565,8 @@ function cmdRegistryServe({
   jwtIssuer = null,
   jwtAudience = null,
   rateLimit,
+  allowedHosts,
+  auditActor = false,
 } = {}) {
   const lang = (resolved && resolved.config && resolved.config.lang) || 'en';
   let parsedPort;
@@ -2301,6 +2589,7 @@ function cmdRegistryServe({
     ['--jwks-file', jwksFile],
     ['--jwt-issuer', jwtIssuer],
     ['--jwt-audience', jwtAudience],
+    ['--audit-actor', auditActor ? true : undefined],
   ];
   if (!trustedProxy) {
     for (const [flag, value] of authOnlyFlags) {
@@ -2309,6 +2598,18 @@ function cmdRegistryServe({
         return Promise.resolve(1);
       }
     }
+  }
+  // --allowed-hosts: virgülle ayrılmış ana bilgisayar adları (DNS rebinding korumasında ek izinliler).
+  let parsedHosts = [];
+  if (allowedHosts !== undefined && allowedHosts !== null) {
+    const hosts = parseAllowedHosts(allowedHosts);
+    if (!hosts.ok) {
+      err(t(lang, 'registry.auth.invalidHosts', {
+        value: allowedHosts === false ? '--allowed-hosts' : String(allowedHosts),
+      }));
+      return Promise.resolve(1);
+    }
+    parsedHosts = hosts.hosts;
   }
   let parsedProxies = parseTrustedProxies(DEFAULT_TRUSTED_PROXIES).cidrs;
   let roles = DEFAULT_ROLES;
@@ -2398,6 +2699,9 @@ function cmdRegistryServe({
         jwtIssuer: issuer,
         jwtAudience: audience,
         rateLimit: parsedRate,
+        allowedHosts: parsedHosts,
+        hostCheck: !trustedProxy && loopbackBind,
+        auditActor: !!auditActor,
       });
     } catch (e) {
       err(t(lang, 'registry.failed', { message: e && e.message ? e.message : String(e) }));
@@ -2432,9 +2736,25 @@ function cmdRegistryServe({
 
 module.exports = {
   REGISTRY_SCHEMA_VERSION,
+  REGISTRY_TTL_MS,
+  UPDATES_TTL_MS,
+  DEFAULT_TIMEOUTS,
+  CONTENT_SECURITY_POLICY,
   ITEM_TYPES,
+  CATALOG_STATUSES,
+  DISPLAY_STATUSES,
+  UNKNOWN_STATUS,
   buildRegistry,
+  getRegistry,
   createRegistryServer,
+  parseAllowedHosts,
+  isAllowedHost,
+  stableInvalidCode,
+  createUpdatesCache,
+  sendQueueSubmitHttpError,
+  sendQueueDecisionHttpError,
+  verifyAuditLog,
+  auditState,
   cmdRegistryIndex,
   cmdRegistryServe,
   cmdRegistryAudit,

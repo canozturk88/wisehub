@@ -12,12 +12,15 @@ const { validateAgentFile, agentFileForHarness, sameText } = require('./agents.j
 const { stripMcpDef, expandMcpEnv, mergeMcpServer, readMcpConfig } = require('./mcp.js');
 const { readTomlMcpConfig, mergeTomlMcpServer, toTomlMcpServer } = require('./toml.js');
 const {
-  readHubLock, buildLock, computeOutdated, diffLockSkills, fingerprintSkillDir, readSkillVersionFromDir,
+  readHubLock, buildLock, computeOutdated, diffLockSkills, fingerprintSkillDir, readSkillVersionFromDir, readSkillVersion,
 } = require('./versioning.js');
+const { writeFileAtomic, writeJsonAtomic, backupFile, backupTree, appendJournal } = require('./safe-write.js');
 const { t } = require('./messages.js');
 
 const LOCK_FAILURE_KINDS = new Set(['lock-missing', 'lock-invalid', 'lock-mismatch']);
 const FAILURE_KINDS = new Set(['item-missing', 'item-invalid', 'env-missing', 'mcp-config-invalid', ...LOCK_FAILURE_KINDS]);
+// Bilgi aksiyonları: apply hiçbir şey yazmaz, yalnız listelenir (harness-mcp-backup dahil; yedeği apply kendisi alır).
+const INFO_KINDS = new Set(['harness-mcp-backup']);
 
 function langOf(resolved) {
   return (resolved && resolved.config && resolved.config.lang) || 'en';
@@ -38,6 +41,48 @@ function isDirectory(p) {
 
 function readTextOrNull(file) {
   try { return fs.readFileSync(file, 'utf8'); } catch { return null; }
+}
+
+// Dizin içindeki symlink girdilerini (gizli adlar hariç) göreli yollarla listeler; kök yoksa boş.
+function listSymlinks(root, rel = '', out = []) {
+  let entries;
+  try {
+    entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    if (!entry || entry.name.startsWith('.')) continue;
+    const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+    if (entry.isSymbolicLink()) {
+      out.push(childRel);
+      continue;
+    }
+    if (entry.isDirectory()) listSymlinks(root, childRel, out);
+  }
+  return out;
+}
+
+// Kaynak skill dizinini hub'a kopyalar; symlink girdiler (dosya/dizin) KOPYALANMAZ, izlemeye uymaz.
+// Dönüş: atlanan symlink'lerin göreli yolları. Hedef önceden var olmamalı.
+function copyDirNoSymlinks(fromDir, toDir) {
+  const skipped = [];
+  fs.mkdirSync(toDir, { recursive: true });
+  for (const entry of fs.readdirSync(fromDir, { withFileTypes: true })) {
+    if (!entry) continue;
+    const from = path.join(fromDir, entry.name);
+    const to = path.join(toDir, entry.name);
+    if (entry.isSymbolicLink()) {
+      skipped.push(entry.name);
+      continue;
+    }
+    if (entry.isDirectory()) {
+      skipped.push(...copyDirNoSymlinks(from, to).map(s => `${entry.name}/${s}`));
+      continue;
+    }
+    if (entry.isFile()) fs.copyFileSync(from, to);
+  }
+  return skipped;
 }
 
 // Kaynak (hub dışı) öğe symlink ise reddedilir; kaynak dosya yoksa hub dosyasına düşülür.
@@ -97,6 +142,7 @@ function buildInstallPlan({ entry, resolved, env = process.env, locked = false }
   }).filter(h => h && h.enabled);
 
   const actions = [];
+  const warnings = [];
   const fromSource = entry.source !== 'hub';
 
   // --- Skill aksiyonları ---
@@ -116,6 +162,11 @@ function buildInstallPlan({ entry, resolved, env = process.env, locked = false }
       continue;
     }
     const desiredFromSource = fromSource && isDirectory(sourceSkillDir);
+    // Kaynak skill içindeki iç symlink'ler hub'a kopyalanmaz (her harness'e linklenmesin); önizlemede uyarılır.
+    if (desiredFromSource && !fs.existsSync(hubSkillDir)) {
+      const links = listSymlinks(sourceSkillDir);
+      if (links.length) warnings.push({ code: 'source-symlink', name, paths: links.join(', ') });
+    }
     if (!fs.existsSync(hubSkillDir)) {
       if (desiredFromSource) actions.push({ kind: 'hub-skill-copy', name, fromDir: sourceSkillDir, toDir: hubSkillDir });
       else actions.push({ kind: 'item-missing', type: 'skill', name });
@@ -199,6 +250,14 @@ function buildInstallPlan({ entry, resolved, env = process.env, locked = false }
   // Aynı harness config yoluna yazılan sunucular sırayla birikir: her merge başarılı
   // olduktan sonra bekleyen config güncellenir; apply aksiyonları son hali yazsın diye.
   const pendingMcp = new Map();
+  // Mevcut harness config dosyası bu çalışmada ilk yazılmadan önce bir kez yedeklenir; plan da bunu bir kez listeler.
+  const announcedBackups = new Set();
+  const announceBackup = (h, serverName) => {
+    if (announcedBackups.has(h.mcp.configPath)) return;
+    announcedBackups.add(h.mcp.configPath);
+    actions.push({ kind: 'harness-mcp-backup', harness: h.id, name: serverName, file: h.mcp.configPath });
+  };
+  const mcpWriteKind = (status) => (status === 'added' ? 'harness-mcp-add' : 'harness-mcp-update');
   for (const name of setup.mcp || []) {
     const sourceMcpFile = path.join(entry.sourceDir, 'mcp', `${name}.json`);
     const hubMcpFile = path.join(paths.mcpDir, `${name}.json`);
@@ -290,8 +349,9 @@ function buildInstallPlan({ entry, resolved, env = process.env, locked = false }
         if (merged.status === 'identical') {
           actions.push({ kind: 'harness-mcp-identical', harness: h.id, name, file: h.mcp.configPath });
         } else {
+          if (fs.existsSync(h.mcp.configPath)) announceBackup(h, name);
           actions.push({
-            kind: merged.status === 'added' ? 'harness-mcp-add' : 'harness-mcp-update',
+            kind: mcpWriteKind(merged.status),
             harness: h.id, name, file: h.mcp.configPath, format: 'toml', content: merged.content,
           });
         }
@@ -311,23 +371,25 @@ function buildInstallPlan({ entry, resolved, env = process.env, locked = false }
       if (merged.status === 'identical') {
         actions.push({ kind: 'harness-mcp-identical', harness: h.id, name, file: h.mcp.configPath });
       } else {
+        if (fs.existsSync(h.mcp.configPath)) announceBackup(h, name);
         actions.push({
-          kind: merged.status === 'added' ? 'harness-mcp-add' : 'harness-mcp-update',
+          kind: mcpWriteKind(merged.status),
           harness: h.id, name, file: h.mcp.configPath, format: 'json', config: merged.config,
         });
       }
     }
   }
 
+  const base = { setupName: setup.name, source: entry.source, actions, warnings };
   if (locked) {
     const lockActions = lockVerificationActions({ resolved, actions });
     if (lockActions.length > 0) {
       actions.push(...lockActions);
-      return { setupName: setup.name, source: entry.source, actions, locked: true, lockedBlocked: true };
+      return { ...base, locked: true, lockedBlocked: true };
     }
-    return { setupName: setup.name, source: entry.source, actions, locked: true, lockedBlocked: false };
+    return { ...base, locked: true, lockedBlocked: false };
   }
-  return { setupName: setup.name, source: entry.source, actions };
+  return base;
 }
 
 function resolvePlanContext({ input, resolved, env, locked = false }) {
@@ -345,7 +407,7 @@ function loadSetupPlan({ input, resolved = resolveConfig(), env = process.env, l
 
 function isInfoKind(kind) {
   return typeof kind === 'string'
-    && (kind.includes('skip') || kind.includes('identical') || kind.includes('unsupported'));
+    && (kind.includes('skip') || kind.includes('identical') || kind.includes('unsupported') || INFO_KINDS.has(kind));
 }
 
 function actionDetail(a) {
@@ -382,6 +444,11 @@ function applyInstallPlan(plan, { resolved, now = new Date(), log = () => {} } =
   const backupRoot = paths.backupDir;
   const lang = langOf(resolved);
   const actions = plan && Array.isArray(plan.actions) ? plan.actions : [];
+  // Geri alma günlüğü: backups = [{ original, backup }] (geri alındığında yedek → original),
+  // created = bu apply'nin yeni oluşturduğu yollar (geri alındığında kaldırılır).
+  const backups = [];
+  const created = [];
+  const backedUp = new Map();
   // Yazma aksiyonlarının hedefi: apply anında symlink'e dönüşmüşse asla takip etme.
   const writeDestOf = {
     'hub-skill-copy': (a) => a.toDir,
@@ -411,14 +478,37 @@ function applyInstallPlan(plan, { resolved, now = new Date(), log = () => {} } =
   const emit = (icon, action, detail = '') => {
     log(t(lang, 'setup.action', actionLineParams(action, icon, detail)));
   };
-  const copyFileToBackup = (src, dest) => {
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(src, dest);
+  // Ezmeden yedek: aynı hedef bu çalışmada bir kez yedeklenir (ikinci aksiyon aynı yedeği kullanır).
+  const backupOnce = (original, segments, tree = false) => {
+    if (backedUp.has(original)) return backedUp.get(original);
+    let out;
+    try {
+      const res = tree
+        ? backupTree(original, { backupDir: backupRoot, segments })
+        : backupFile(original, { backupDir: backupRoot, segments });
+      out = { backup: res.backup, status: res.status };
+    } catch (e) {
+      out = { backup: null, status: 'unsafe', error: e && e.message ? e.message : String(e) };
+    }
+    backedUp.set(original, out);
+    if (out.backup) backups.push({ original, backup: out.backup });
+    return out;
   };
-  const copyDirToBackup = (src, dest) => {
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.cpSync(src, dest, { recursive: true });
+  // Var olan hedef yedeklenmeden ezilmez; hedef yoksa "oluşturuldu" olarak günlüğe girer.
+  const beforeWrite = (target, segments, tree = false) => {
+    if (!fs.existsSync(target)) {
+      if (!created.includes(target)) created.push(target);
+      return { ok: true };
+    }
+    const b = backupOnce(target, segments, tree);
+    if (!b.backup) return { ok: false, error: `backup-${b.status}${b.error ? `: ${b.error}` : ''}` };
+    return { ok: true };
   };
+  const copyHubSkill = (a) => {
+    const skippedLinks = copyDirNoSymlinks(a.fromDir, a.toDir);
+    if (skippedLinks.length) log(t(lang, 'setup.warn.source-symlink', { name: a.name, paths: skippedLinks.join(', ') }));
+  };
+  const mcpPayload = (a) => (a.format === 'toml' ? a.content : `${JSON.stringify(a.config, null, 2)}\n`);
   const lockFailures = actions.filter((a) => a && LOCK_FAILURE_KINDS.has(a.kind));
   if ((plan && plan.lockedBlocked) || lockFailures.length > 0) {
     for (const a of lockFailures) emit('✗', a, actionDetail(a));
@@ -428,6 +518,9 @@ function applyInstallPlan(plan, { resolved, now = new Date(), log = () => {} } =
       failed: failures.length ? failures : lockFailures,
       skipped: [],
       lockedBlocked: true,
+      backups: [],
+      created: [],
+      journal: null,
     };
   }
 
@@ -454,55 +547,54 @@ function applyInstallPlan(plan, { resolved, now = new Date(), log = () => {} } =
     try {
       switch (a.kind) {
         case 'hub-skill-copy':
-          fs.mkdirSync(path.dirname(a.toDir), { recursive: true });
-          fs.cpSync(a.fromDir, a.toDir, { recursive: true });
+          beforeWrite(a.toDir, ['hub', a.name], true);
+          copyHubSkill(a);
           break;
-        case 'hub-skill-overwrite':
-          copyDirToBackup(a.toDir, path.join(backupRoot, 'hub', a.name));
+        case 'hub-skill-overwrite': {
+          const pre = beforeWrite(a.toDir, ['hub', a.name], true);
+          if (!pre.ok) throw new Error(pre.error);
           fs.rmSync(a.toDir, { recursive: true, force: true });
-          fs.mkdirSync(path.dirname(a.toDir), { recursive: true });
-          fs.cpSync(a.fromDir, a.toDir, { recursive: true });
+          copyHubSkill(a);
           break;
+        }
         case 'hub-agent-copy':
-          fs.mkdirSync(path.dirname(a.toFile), { recursive: true });
-          fs.copyFileSync(a.fromFile, a.toFile);
+          beforeWrite(a.toFile, ['hub', 'agents', `${a.name}.md`]);
+          writeFileAtomic(a.toFile, fs.readFileSync(a.fromFile));
           break;
-        case 'hub-agent-overwrite':
-          copyFileToBackup(a.toFile, path.join(backupRoot, 'hub', 'agents', `${a.name}.md`));
-          fs.mkdirSync(path.dirname(a.toFile), { recursive: true });
-          fs.copyFileSync(a.fromFile, a.toFile);
+        case 'hub-agent-overwrite': {
+          const pre = beforeWrite(a.toFile, ['hub', 'agents', `${a.name}.md`]);
+          if (!pre.ok) throw new Error(pre.error);
+          writeFileAtomic(a.toFile, fs.readFileSync(a.fromFile));
           break;
+        }
         case 'hub-mcp-copy':
-          fs.mkdirSync(path.dirname(a.toFile), { recursive: true });
-          fs.copyFileSync(a.fromFile, a.toFile);
+          beforeWrite(a.toFile, ['hub', 'mcp', `${a.name}.json`]);
+          writeFileAtomic(a.toFile, fs.readFileSync(a.fromFile));
           break;
-        case 'hub-mcp-overwrite':
-          copyFileToBackup(a.toFile, path.join(backupRoot, 'hub', 'mcp', `${a.name}.json`));
-          fs.mkdirSync(path.dirname(a.toFile), { recursive: true });
-          fs.copyFileSync(a.fromFile, a.toFile);
+        case 'hub-mcp-overwrite': {
+          const pre = beforeWrite(a.toFile, ['hub', 'mcp', `${a.name}.json`]);
+          if (!pre.ok) throw new Error(pre.error);
+          writeFileAtomic(a.toFile, fs.readFileSync(a.fromFile));
           break;
+        }
         case 'harness-agent-write':
-          fs.mkdirSync(path.dirname(a.file), { recursive: true });
-          fs.writeFileSync(a.file, a.content, 'utf8');
+          beforeWrite(a.file, ['agents', a.harness, path.basename(a.file)]);
+          writeFileAtomic(a.file, a.content, 'utf8');
           break;
-        case 'harness-agent-overwrite':
-          copyFileToBackup(a.file, path.join(backupRoot, 'agents', a.harness, path.basename(a.file)));
-          fs.mkdirSync(path.dirname(a.file), { recursive: true });
-          fs.writeFileSync(a.file, a.content, 'utf8');
+        case 'harness-agent-overwrite': {
+          const pre = beforeWrite(a.file, ['agents', a.harness, path.basename(a.file)]);
+          if (!pre.ok) throw new Error(pre.error);
+          writeFileAtomic(a.file, a.content, 'utf8');
           break;
+        }
         case 'harness-mcp-add':
-          fs.mkdirSync(path.dirname(a.file), { recursive: true });
-          if (a.format === 'toml') fs.writeFileSync(a.file, a.content, 'utf8');
-          else fs.writeFileSync(a.file, JSON.stringify(a.config, null, 2) + '\n', 'utf8');
+        case 'harness-mcp-update': {
+          // Var olan harness config (ör. ~/.claude.json) ilk yazımdan önce bir kez yedeklenir.
+          const pre = beforeWrite(a.file, ['mcp', a.harness, path.basename(a.file)]);
+          if (!pre.ok) throw new Error(pre.error);
+          writeFileAtomic(a.file, mcpPayload(a), 'utf8');
           break;
-        case 'harness-mcp-update':
-          if (fs.existsSync(a.file)) {
-            copyFileToBackup(a.file, path.join(backupRoot, 'mcp', a.harness, path.basename(a.file)));
-          }
-          fs.mkdirSync(path.dirname(a.file), { recursive: true });
-          if (a.format === 'toml') fs.writeFileSync(a.file, a.content, 'utf8');
-          else fs.writeFileSync(a.file, JSON.stringify(a.config, null, 2) + '\n', 'utf8');
-          break;
+        }
         default:
           failed.push(a);
           emit('✗', a);
@@ -517,27 +609,51 @@ function applyInstallPlan(plan, { resolved, now = new Date(), log = () => {} } =
   }
 
   const hubSkills = done.filter(a => a.kind === 'hub-skill-copy' || a.kind === 'hub-skill-overwrite');
+  let lockWritten = false;
   if (hubSkills.length > 0) {
     const lockFile = paths.lockFile;
     const lockRead = loadJsonFile(lockFile);
-    if (lockRead.exists && lockRead.error) {
-      // Bozuk lock sessizce silinmesin: üzerine yazmadan önce yedekle.
-      const lockBackup = path.join(backupRoot, 'hub', '.skill-lock.json');
-      fs.mkdirSync(path.dirname(lockBackup), { recursive: true });
-      fs.copyFileSync(lockFile, lockBackup);
+    // Var olan lock (bozuk ya da geçerli) üzerine yazılmadan önce yedeklenir; sessizce ezilmez.
+    const pre = beforeWrite(lockFile, ['hub', path.basename(lockFile)]);
+    if (!pre.ok) {
+      failed.push({ kind: 'lock-write-failed', name: path.basename(lockFile), error: pre.error });
+      emit('✗', failed[failed.length - 1], `: ${pre.error}`);
+    } else {
+      let lock = (lockRead.exists && !lockRead.error) ? lockRead.value : null;
+      if (!lock || typeof lock !== 'object' || Array.isArray(lock)) lock = { skills: {} };
+      if (!lock.skills || typeof lock.skills !== 'object' || Array.isArray(lock.skills)) lock.skills = {};
+      const installedAt = now.toISOString();
+      for (const a of hubSkills) {
+        // sha256 + version: sonraki uninstall içeriğin değişmediğini kanıtlar.
+        let sha256 = null;
+        let version = null;
+        try { sha256 = fingerprintSkillDir(a.toDir); } catch { sha256 = null; }
+        try { version = readSkillVersion(paths.skillsDir, a.name); } catch { version = null; }
+        lock.skills[a.name] = { source: `setup:${plan.setupName}`, sourceType: 'setup', installedAt, sha256, version };
+      }
+      try {
+        writeJsonAtomic(lockFile, lock, 'utf8');
+        lockWritten = true;
+      } catch (e) {
+        const lockErr = { kind: 'lock-write-failed', name: path.basename(lockFile), error: e && e.message ? e.message : String(e) };
+        failed.push(lockErr);
+        emit('✗', lockErr, `: ${lockErr.error}`);
+      }
     }
-    let lock = (lockRead.exists && !lockRead.error) ? lockRead.value : null;
-    if (!lock || typeof lock !== 'object' || Array.isArray(lock)) lock = { skills: {} };
-    if (!lock.skills || typeof lock.skills !== 'object' || Array.isArray(lock.skills)) lock.skills = {};
-    const installedAt = now.toISOString();
-    for (const a of hubSkills) {
-      lock.skills[a.name] = { source: `setup:${plan.setupName}`, sourceType: 'setup', installedAt };
-    }
-    fs.mkdirSync(path.dirname(lockFile), { recursive: true });
-    fs.writeFileSync(lockFile, JSON.stringify(lock, null, 2) + '\n', 'utf8');
   }
 
-  return { done, failed, skipped };
+  // Tek geri alma kaydı: yedekler + bu çalışmada oluşturulan yollar.
+  let journal = null;
+  if ((done.length > 0 || lockWritten) && (backups.length || created.length)) {
+    journal = appendJournal({
+      backupDir: backupRoot, command: 'setup install', entries: backups, created, now,
+      extra: { setup: plan.setupName },
+    });
+    if (journal.ok) log(t(lang, 'setup2.journal', journal));
+    else log(t(lang, 'setup2.journalFailed', { error: journal.error }));
+  }
+
+  return { done, failed, skipped, backups, created, journal };
 }
 
 function logWarnings(warnings, lang, log) {
@@ -582,6 +698,7 @@ function cmdSetupShow({ name, resolved = resolveConfig(), env = process.env, log
   }
   const { entry, plan } = ctx;
   const setup = entry.setup;
+  logWarnings(plan.warnings, lang, log);
   log(t(lang, 'setup.show.header', { name: setup.name, source: entry.source }));
   log(t(lang, 'setup.show.description', { description: setup.description || '' }));
   if (setup.recommendedBy) log(t(lang, 'setup.show.recommendedBy', { name: setup.recommendedBy }));
@@ -612,7 +729,7 @@ function cmdSetupShow({ name, resolved = resolveConfig(), env = process.env, log
 
 function cmdSetupInstall({
   name, apply = false, locked = false, resolved = resolveConfig(), env = process.env,
-  log = console.log, err = console.error, syncImpl,
+  log = console.log, err = console.error, syncImpl, now = new Date(),
 } = {}) {
   const lang = langOf(resolved);
   const ctx = resolvePlanContext({ input: name, resolved, env, locked });
@@ -622,6 +739,7 @@ function cmdSetupInstall({
     return 1;
   }
   const plan = ctx.plan;
+  logWarnings(plan.warnings, lang, log);
   for (const a of plan.actions) {
     logActionLine(a, {
       icon: FAILURE_KINDS.has(a.kind) ? '✗' : '•',
@@ -638,7 +756,7 @@ function cmdSetupInstall({
     log(t(lang, 'setup.previewHint', { name }));
     return 0;
   }
-  const res = applyInstallPlan(plan, { resolved, log });
+  const res = applyInstallPlan(plan, { resolved, log, now });
   try {
     const { recordInstall } = require('./stats.js');
     recordInstall({ resolved, installed: res.done.length, failed: res.failed.length, kind: 'setup' });
@@ -661,6 +779,9 @@ module.exports = {
   applyInstallPlan,
   lockVerificationActions,
   actionDetail,
+  logWarnings,
+  copyDirNoSymlinks,
+  listSymlinks,
   cmdSetupShow,
   cmdSetupInstall,
 };

@@ -26,8 +26,28 @@ function normalizeResult(result) {
   };
 }
 
-function gitClone(url, dir, { branch = null, gitImpl = defaultGitImpl } = {}) {
-  const args = ['clone', ...(branch ? ['--branch', branch] : []), url, dir];
+// URL hub.json setupSources[].url / init <hub-url> değerinden gelir: seçenek gibi görünen ( '-' ile başlayan)
+// ve 'ext::' transport'lu değerler reddedilir; git clone'da '--' ile konum argümanları ayrılır.
+function unsafeResult(code, message) {
+  return { ok: false, status: null, stderr: message, stdout: '', error: code };
+}
+
+function validateCloneArgs(url, branch, lang = 'en') {
+  const raw = typeof url === 'string' ? url.trim() : '';
+  if (!raw) return unsafeResult('EINVAL', t(lang, 'git.unsafeUrl', { url: String(url) }));
+  if (raw.startsWith('-')) return unsafeResult('unsafe-url', t(lang, 'git.unsafeUrl', { url: raw }));
+  if (/^ext::/i.test(raw)) return unsafeResult('unsafe-transport', t(lang, 'git.unsafeTransport', { url: raw }));
+  if (branch !== null && branch !== undefined && branch !== '') {
+    const b = String(branch);
+    if (b.startsWith('-') || /[\r\n\0]/.test(b)) return unsafeResult('unsafe-branch', t(lang, 'git.unsafeBranch', { branch: b }));
+  }
+  return null;
+}
+
+function gitClone(url, dir, { branch = null, gitImpl = defaultGitImpl, lang = 'en' } = {}) {
+  const rejected = validateCloneArgs(url, branch, lang);
+  if (rejected) return rejected;
+  const args = ['clone', ...(branch ? ['--branch', String(branch)] : []), '--', String(url).trim(), dir];
   return normalizeResult(gitImpl(args));
 }
 

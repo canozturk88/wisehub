@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { resolveConfig, parseSemver, compareSemver, getVersionInfo, cmdVersion } = require('../wisehub.js');
+const { resolveConfig, parseSemver, compareSemver, getVersionInfo, cmdVersion, HELP_EN } = require('../wisehub.js');
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-ver-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
@@ -82,7 +82,7 @@ test('package: wisehub CLI adı, wsh + legacy alias binleri ve korunan legacy du
   });
   assert.ok(pkg.files.includes('wisehub.js'));
   assert.ok(!pkg.files.includes('wise-skill-hub.js'));
-  const mainSource = fs.readFileSync(path.join(__dirname, '..', 'wisehub.js'), 'utf8');
-  assert.ok(mainSource.includes('aliases: wsh'));
-  assert.ok(mainSource.includes('legacy wise-skill-hub'));
+  // Yardım başlığı artık src/cli-spec.js'ten üretilir; facade export'u HELP_EN üzerinden doğrulanır.
+  assert.ok(HELP_EN.includes('aliases: wsh'));
+  assert.ok(HELP_EN.includes('legacy wise-skill-hub'));
 });
