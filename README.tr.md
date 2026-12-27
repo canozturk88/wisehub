@@ -20,7 +20,7 @@ _[English](README.md) · [Türkçe](README.tr.md)_ · _[Eksiksiz referans](docs/
 
 ## Fikir: bilgisayarlarınızı eşleştirin
 
-wisehub'un doğruluk kaynağı tek bir klasördür: **hub** — varsayılan olarak `~/.agents` — içinde `skills/`, `agents/`, `mcp/` ve `setups/` bulunur. `wisehub sync` hub'ı kullandığınız her araca bağlar; böylece her araç aynı dosyaları görür. Hub bir Git deposunda yaşar ve her bilgisayar içine küçük bir durum dosyası kaydeder:
+wisehub'un doğruluk kaynağı tek bir klasördür: **hub** — varsayılan olarak `~/.agents` — içinde `skills/`, `agents/`, `mcp/` ve `setups/` bulunur. `wisehub sync` hub'ı kullandığınız her araca bağlar; böylece her araç aynı dosyaları görür. Hub bir Git deposunda yaşar ve her bilgisayar oraya küçük bir durum dosyası kaydeder:
 
 ```text
   Windows 1                Mac                  Linux PC
