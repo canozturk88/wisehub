@@ -46,7 +46,11 @@ const projectMod = require('./src/project.js');
 const toml = require('./src/toml.js');
 const hooksMod = require('./src/hooks.js');
 const mcpRemove = require('./src/mcp-remove.js');
+const mcpExport = require('./src/mcp-export.js');
 const backupMod = require('./src/backup.js');
+const machineMod = require('./src/machine.js');
+const machineRepo = require('./src/machine-repo.js');
+const machineExtras = require('./src/machine-extras.js');
 const usageMod = require('./src/usage.js');
 const skillSets = require('./src/skill-sets.js');
 const fingerprintMod = require('./src/fingerprint.js');
@@ -467,6 +471,20 @@ async function runCli(argv = []) {
             removeHubDefinition: !!flags['remove-hub-definition'],
           });
         }
+        if (sub === 'export') {
+          // 1.21: bu makinedeki harness config'lerinden secretsız mcp/<ad>.json tanımları (varsayılan önizleme).
+          if (flags.harness === false || flags.harness === '') {
+            usage('wisehub mcp export [--harness <id>[,<id>]] [--overwrite] [--apply] [--json]');
+            return EXIT_CODES.USAGE;
+          }
+          return await mcpExport.cmdMcpExport({
+            resolved,
+            harnessIds: flags.harness === undefined ? null : String(flags.harness),
+            apply: !!flags.apply,
+            overwrite: !!flags.overwrite,
+            json: !!flags.json,
+          });
+        }
         if (sub === 'test') {
           if (!rest[1]) {
             usage('wisehub mcp test <name> [--live] [--timeout <ms>] [--json]');
@@ -482,7 +500,7 @@ async function runCli(argv = []) {
             json: !!flags.json,
           });
         }
-        usage('wisehub mcp <list|doctor|test|remove> ...');
+        usage('wisehub mcp <list|doctor|test|remove|export> ...');
         return EXIT_CODES.USAGE;
       }
       case 'hooks': {
@@ -589,6 +607,70 @@ async function runCli(argv = []) {
           });
         }
         usage('wisehub backup <list|undo|prune> ...');
+        return EXIT_CODES.USAGE;
+      }
+      case 'machine': {
+        // machine <save|list|compare|sync|push|pull>: alt komut rest[0]; isteğe bağlı ad/hedef rest[1] (bayrak değilse).
+        const sub = rest[0] && !rest[0].startsWith('-') ? rest[0] : null;
+        const positional = rest[1] && !rest[1].startsWith('-') ? rest[1] : null;
+        const str = (v) => (typeof v === 'string' && v ? v : null);
+        if (sub === 'save') {
+          return machineMod.cmdMachineSave({ resolved, name: positional, json: !!flags.json });
+        }
+        if (sub === 'list') {
+          return machineMod.cmdMachineList({ resolved, json: !!flags.json });
+        }
+        if (sub === 'compare') {
+          // Çıplak/boş --md → kullanım hatası (çıkış 2).
+          if (flags.md === false || flags.md === '') {
+            usage('wisehub machine compare [target] [--all] [--check-upstream] [--json] [--md <file>]');
+            return EXIT_CODES.USAGE;
+          }
+          return await machineMod.cmdMachineCompare({
+            resolved,
+            target: flags.all ? '*all*' : positional,
+            checkUpstream: !!flags['check-upstream'],
+            json: !!flags.json,
+            md: str(flags.md),
+          });
+        }
+        if (sub === 'sync') {
+          return await machineMod.cmdMachineSync({
+            resolved, target: positional, force: !!flags.force, allowInsecure: !!flags['allow-insecure'],
+            apply: !!flags.apply, json: !!flags.json,
+          });
+        }
+        if (sub === 'push') {
+          // Çıplak/boş değer bayrakları CLI katmanında reddedilir (çıkış 2).
+          if (flags.message === false || flags.message === '' || flags.tag === false || flags.tag === ''
+              || flags.repo === false || flags.repo === '') {
+            usage('wisehub machine push [name] [--apply] [--update] [--no-content] [--setup] [--message <text>] [--tag <name>] [--repo <url>] [--json]');
+            return EXIT_CODES.USAGE;
+          }
+          return await machineRepo.cmdMachinePush({
+            resolved,
+            name: rest[1] || null,
+            apply: !!flags.apply,
+            update: !!flags.update,
+            includeContent: !flags['no-content'],
+            setup: !!flags.setup,
+            message: str(flags.message),
+            tag: str(flags.tag),
+            repo: str(flags.repo),
+            json: !!flags.json,
+          });
+        }
+        if (sub === 'pull') {
+          if (flags.repo === false || flags.repo === '' || flags.target === false || flags.target === '') {
+            usage('wisehub machine pull [--repo <url>] [--target <machine>] [--allow-insecure] [--json] [--apply]');
+            return EXIT_CODES.USAGE;
+          }
+          return await machineMod.cmdMachinePull({
+            resolved, repo: str(flags.repo), target: str(flags.target), allowInsecure: !!flags['allow-insecure'],
+            apply: !!flags.apply, json: !!flags.json,
+          });
+        }
+        usage('wisehub machine <save|list|compare|sync|push|pull> ...');
         return EXIT_CODES.USAGE;
       }
       case 'version':
@@ -931,6 +1013,23 @@ module.exports = {
   readJournal: safeWrite.readJournal, undoEntry: safeWrite.undoEntry, listBackupDirs: safeWrite.listBackupDirs,
   pruneBackups: safeWrite.pruneBackups, writeFileAtomic: safeWrite.writeFileAtomic,
   writeJsonAtomic: safeWrite.writeJsonAtomic,
+  // Machine sync (1.21): save|list|compare|sync|pull + depo tarafı (push) + güvenlik ekleri
+  MACHINE_STATE_VERSION: machineMod.MACHINE_STATE_VERSION, MACHINES_DIR: machineMod.MACHINES_DIR,
+  cmdMachineSave: machineMod.cmdMachineSave, cmdMachineList: machineMod.cmdMachineList,
+  cmdMachineCompare: machineMod.cmdMachineCompare, cmdMachineSync: machineMod.cmdMachineSync,
+  cmdMachinePull: machineMod.cmdMachinePull, planMachineCompare: machineMod.planMachineCompare,
+  planMachineSync: machineMod.planMachineSync, collectMachineState: machineMod.collectMachineState,
+  writeMachineState: machineMod.writeMachineState, listMachineStates: machineMod.listMachineStates,
+  slugifyMachineName: machineMod.slugifyMachineName, readLocalIdentity: machineMod.readLocalIdentity,
+  localMachineName: machineMod.localMachineName, localMachineSlug: machineMod.localMachineSlug,
+  executeMachineSync: machineMod.executeMachineSync, resolveMachineSource: machineMod.resolveMachineSource,
+  repoSlug: machineRepo.repoSlug, ensureRepoClone: machineRepo.ensureRepoClone,
+  resolveHubRepo: machineRepo.resolveHubRepo, planMirror: machineRepo.planMirror,
+  applyMirror: machineRepo.applyMirror, setupFromState: machineRepo.setupFromState,
+  cmdMachinePush: machineRepo.cmdMachinePush, ensureByteExactCheckout: machineRepo.ensureByteExactCheckout,
+  collectMissingEnv: machineExtras.collectMissingEnv, scanIncomingSkills: machineExtras.scanIncomingSkills,
+  securityGate: machineExtras.securityGate, computeExtras: machineExtras.computeExtras,
+  securityLines: machineExtras.securityLines, extrasSections: machineExtras.extrasSections,
   // Updates modülü
   repoFromUrl: updates.repoFromUrl, checkUpstream: updates.checkUpstream,
   checkCatalogUpstream: updates.checkCatalogUpstream, compareReleaseVersions: updates.compareReleaseVersions,
@@ -990,6 +1089,10 @@ module.exports = {
   // MCP remove
   planMcpRemove: mcpRemove.planMcpRemove, applyMcpRemove: mcpRemove.applyMcpRemove,
   cmdMcpRemove: mcpRemove.cmdMcpRemove,
+  // MCP export (1.21): harness config'lerinden secretsız hub tanımları
+  placeholderizeValue: mcpExport.placeholderizeValue, placeholderizeUrl: mcpExport.placeholderizeUrl,
+  planMcpExport: mcpExport.planMcpExport, applyMcpExport: mcpExport.applyMcpExport,
+  cmdMcpExport: mcpExport.cmdMcpExport,
   // TOML modülü (Codex MCP)
   formatTomlString: toml.formatTomlString, formatTomlKey: toml.formatTomlKey,
   formatTomlTablePath: toml.formatTomlTablePath, serializeTomlValue: toml.serializeTomlValue,

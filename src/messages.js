@@ -959,6 +959,7 @@ const MESSAGE_FRAGMENTS = [
   'messages-cli', 'messages-security', 'messages-install', 'messages-registry',
   'messages-collection', 'messages-sync', 'messages-doctor', 'messages-mcp',
   'messages-usage', 'messages-marketplace', 'messages-backup', 'messages-core',
+  'messages-machine', 'messages-machine-repo', 'messages-mcp-export',
 ];
 
 for (const name of MESSAGE_FRAGMENTS) {

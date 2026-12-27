@@ -41,6 +41,7 @@ const os = require('os');
  * @property {boolean} stats
  * @property {Record<string, SkillSetDef>} sets
  * @property {string|null} activeSet
+ * @property {{ name: string|null, repo: string|null, branch: string|null, exclude: string[] }} machine  Makine senkronu (yalnız kullanıcı config'inden; asla hub.json'dan). exclude = "sadece bu makinede" skill adları (compare/sync iki taraftan çıkarır).
  */
 
 /**
@@ -68,6 +69,8 @@ const os = require('os');
  * @property {string} trustedKeysFile
  * @property {string} statsFile
  * @property {string} legacyRoot
+ * @property {string} reposDir           Paylaşılan hub repo klonları (<home>/.wise-skill-hub/repos)
+ * @property {string} machineStateFile   Bu makinenin yerel kimliği (<home>/.wise-skill-hub/machine.json)
  */
 
 /**
@@ -163,6 +166,8 @@ function configPaths({ homeDir = os.homedir(), hubRoot, userConfigPath, date = n
     trustedKeysFile: path.join(home, '.wise-skill-hub', 'trusted-keys.json'),
     statsFile: path.join(home, '.wise-skill-hub', 'stats.jsonl'),
     legacyRoot: path.join(home, '.agents'),
+    reposDir: path.join(home, '.wise-skill-hub', 'repos'),
+    machineStateFile: path.join(home, '.wise-skill-hub', 'machine.json'),
   };
 }
 
@@ -247,6 +252,46 @@ function mergeSetupSources(hubSources, userSources) {
   return out;
 }
 
+// Makine senkronu (1.21): machine = { name, repo, branch, exclude } — yalnız kullanıcı config'inden (asla hub.json'dan:
+// makine kimliği makineye özgüdür). name/repo/branch dizge veya null; boş dizge null sayılır. exclude = skill adları
+// dizisi ("sadece bu makinede kalsın" istisnaları; machine compare/sync her iki taraftan çıkarıp `excluded` altında raporlar).
+// Kötü tür/değer → ECONFIG.
+const MACHINE_EXCLUDE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function normalizeMachineExclude(raw, where) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    throw configError(`Geçersiz config alanı "machine.exclude" (${where}): skill adları dizisi olmalı`);
+  }
+  const out = [];
+  for (const item of raw) {
+    const name = typeof item === 'string' ? item.trim() : '';
+    if (!name || name.length > 200 || !MACHINE_EXCLUDE_NAME_RE.test(name) || name.includes('..') || name.endsWith('.')) {
+      throw configError(`Geçersiz config alanı "machine.exclude" (${where}): geçersiz skill adı ${JSON.stringify(item)}`);
+    }
+    if (!out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+function normalizeMachine(raw, where) {
+  const out = { name: null, repo: null, branch: null, exclude: [] };
+  if (raw === undefined || raw === null) return out;
+  if (!isPlainObject(raw)) {
+    throw configError(`Geçersiz config alanı "machine" (${where}): nesne bekleniyor`);
+  }
+  out.exclude = normalizeMachineExclude(raw.exclude, where);
+  for (const key of ['name', 'repo', 'branch']) {
+    const value = raw[key];
+    if (value === undefined || value === null) continue;
+    if (typeof value !== 'string') {
+      throw configError(`Geçersiz config alanı "machine.${key}" (${where}): dizge veya null olmalı`);
+    }
+    out[key] = value.trim() || null;
+  }
+  return out;
+}
+
 function mergeConfig({ legacy, hubConfig, userConfig, homeDir = os.homedir(), env = process.env }) {
   if (legacy === true) {
     return {
@@ -262,6 +307,7 @@ function mergeConfig({ legacy, hubConfig, userConfig, homeDir = os.homedir(), en
       stats: false,
       sets: {},
       activeSet: null,
+      machine: { name: null, repo: null, branch: null, exclude: [] },
     };
   }
   const user = isPlainObject(userConfig) ? userConfig : {};
@@ -303,6 +349,7 @@ function mergeConfig({ legacy, hubConfig, userConfig, homeDir = os.homedir(), en
     stats: user.stats === true,
     sets,
     activeSet,
+    machine: normalizeMachine(user.machine, 'config.json'),
   };
 }
 

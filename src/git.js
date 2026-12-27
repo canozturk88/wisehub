@@ -47,7 +47,8 @@ function validateCloneArgs(url, branch, lang = 'en') {
 function gitClone(url, dir, { branch = null, gitImpl = defaultGitImpl, lang = 'en' } = {}) {
   const rejected = validateCloneArgs(url, branch, lang);
   if (rejected) return rejected;
-  const args = ['clone', ...(branch ? ['--branch', String(branch)] : []), '--', String(url).trim(), dir];
+  // core.autocrlf=false: klon dosya baytlarını değiştirmesin (Windows'ta LF → CRLF başka makinedeki sha256'ı bozar).
+  const args = ['-c', 'core.autocrlf=false', 'clone', ...(branch ? ['--branch', String(branch)] : []), '--', String(url).trim(), dir];
   return normalizeResult(gitImpl(args));
 }
 

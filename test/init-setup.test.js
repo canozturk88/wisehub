@@ -8,7 +8,7 @@ function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-init-setup
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
 function fakeClone({ hubJson = null, setups = {}, skills = {}, agents = {}, mcp = {} } = {}) {
   return (args) => {
-    if (args[0] !== 'clone') return { status: 1, stderr: 'unexpected' };
+    if (!args.includes('clone')) return { status: 1, stderr: 'unexpected' };
     const dir = args[args.length - 1];
     fs.mkdirSync(dir, { recursive: true });
     if (hubJson) writeJson(path.join(dir, 'hub.json'), hubJson);

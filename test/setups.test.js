@@ -90,7 +90,7 @@ test('refreshSources: clone/pull + hata satırları; sourceCacheDir', () => {
   assert.equal(res.results.length, 2);
   assert.equal(res.results[0].name, 'public'); assert.equal(res.results[0].ok, true);
   assert.ok(calls.some(a => a[0] === '-C')); // public cache vardı → pull
-  assert.ok(calls.some(a => a[0] === 'clone' && a.includes('https://x/bad.git')));
+  assert.ok(calls.some(a => a.includes('clone') && a.includes('https://x/bad.git')));
   assert.equal(res.results[1].ok, false);
   assert.match(res.results[1].error, /repo yok/);
 });
@@ -209,7 +209,7 @@ test('refreshSources: ilk clone öncesi sourcesDir oluşturulur', () => {
   let parentExistedAtCall = false;
   let cloneCalled = false;
   const fakeGit = (args) => {
-    if (args[0] === 'clone') {
+    if (args.includes('clone')) {
       cloneCalled = true;
       parentExistedAtCall = fs.existsSync(r.paths.sourcesDir);
     }

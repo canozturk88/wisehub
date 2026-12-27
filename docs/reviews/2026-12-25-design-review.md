@@ -116,3 +116,23 @@ Dal: `work/1.20-review-followups`. Hedef sürüm: 1.20.0.
 - Marketplace: `codex` pazar dosyası yok (resmi değer kümeleri yayımlanmamış); hook'lar eklentiye bağlanmaz; `marketplace --prune` yok; çıktı biçimleri canlı kurulumla test edilmedi.
 - Skill setleri: `env snapshot` `canonical` kaydetmez; `sync --save` legacy modda reddedilir.
 - Mimari: `agents → setups → git → signing → versioning → doctor → agents` döngüsü ve `src/registry.js` boyutu (dashboard şablonu) değişmedi.
+
+---
+
+## 1.21.0 — Makine eşleştirme (machine pairing)
+
+Dal `work/1.21.0-machine-sync`. Ürün hedefi: kullanıcı hangi bilgisayara geçerse geçsin (yeni PC, Mac, Windows) AI ortamı hazır olur — Google Play "cihaz eşleştirme" gibi: istediğiniz kadar adlandırılmış makine ("Windows 1", "Mac"), tek bir GitHub hub repo'su, her çift için simetrik karşılaştırma. Notlar: `docs/reviews/notes/machine.md`, `machine-repo.md`, `mcp-export.md`, `integration-1.21.md`.
+
+| Alan | İnen |
+|---|---|
+| Komutlar | `machine save [ad]`, `machine list`, `machine compare [hedef] [--all] [--check-upstream] [--md]`, `machine sync [hedef] [--force] [--allow-insecure] [--apply]`, `machine push [ad] [--apply] [--update] [--no-content] [--setup] [--message] [--tag] [--repo]`, `machine pull [--repo] [--target] [--allow-insecure] [--apply]`; `mcp export [--harness] [--overwrite] [--apply]` |
+| Durum | `machines/<slug>.json` (yalnız ad/sayı/içerik hash'i, platform, harness; secretsiz), yerel kimlik `~/.wise-skill-hub/machine.json`; kullanıcı config'i `machine { name, repo, branch, exclude }` |
+| İki hub modu | Git-backed hub (`wisehub init`) yerinde commit/push, `pull --ff-only`; legacy `~/.agents` hub'ı `machine.repo`/`--repo` ile `~/.wise-skill-hub/repos/<owner-repo>` altında yönetilen klon (dirty klon reddedilir) |
+| Karşılaştırma raporu | kurulacak / güncellenecek / sadece bende / farklı — karar gerekli / bende daha yeni; agent, MCP, setup, harness, işletim sistemi notları; **hariç tutulan** (`machine.exclude`), **eksik yerel env** (yalnız adlar), **güvenlik taraması — gelen skill'ler** |
+| Güvenlik kapısı | `machine sync --apply` / `pull --apply` kopyalamadan önce gelen skill'ler `security scan` ile taranır; `high` bulgusu `--allow-insecure` yoksa engeller (`blocked-security`), medium/low uyarı; önizleme == apply |
+| `mcp export` | Bu makinedeki Claude Code / Cursor / Codex MCP sunucuları hub `mcp/<ad>.json` tanımlarına; her `env`/`headers` değeri, secret-like argüman ve URL kimlik bilgisi `${VAR}` yer tutucusu (`needsLocalEnv`, `skip-unportable`); sıradan literaller (`true`, sayılar, < 8 karakter) yer tutucuya çevrilmez |
+| Satır sonları | `git clone -c core.autocrlf=false`; yerinde hub'da `machine push --apply` etkili `core.autocrlf=true`'yu yerelde kapatır + dosyaları yeniden yazdırır; `.gitattributes` (`* -text`) yoksa oluşturulur — Windows ↔ Mac hash'leri eşleşir |
+| Sürümlendirme | `.github/workflows/release.yml`: `v*` tag'lerinde test + tag/package.json eşleşmesi + `npm publish --provenance` (OIDC); yalnız depo değişkeni `NPM_TRUSTED_PUBLISHING=enabled` iken; npm trusted publisher henüz yapılandırılmadı |
+| Dokümantasyon | README EN/TR ("Machines (pair devices)" / "Makineler (eşleştirme)", `mcp export`, "Release process"), CHANGELOG 1.21.0, SKILL.md ×2, `docs/report(.tr).md`, sürüm literalleri |
+
+Kalan: arka plan/otomatik senkron yok (her pull/push açık komut); `machine sync` yalnız skill taşır (agent/MCP/setup farkları raporlanır); yerinde hub'da `machine pull` kirli çalışma ağacını reddetmez (git'in `--ff-only` koruması geçerli; klon yolu `dirty-worktree` ile reddediyor — sahip isterse hizalanabilir).

@@ -16,9 +16,9 @@ test('gitClone/gitPull: doğru argümanlar (-- ile), hata yayını', () => {
   const okImpl = (args) => { calls.push(args); return { status: 0, stdout: 'ok', stderr: '' }; };
   const r = gitClone('https://x/y.git', '/tmp/d', { gitImpl: okImpl });
   assert.equal(r.ok, true);
-  assert.deepEqual(calls[0], ['clone', '--', 'https://x/y.git', '/tmp/d'], "konum argümanları '--' ile ayrılır");
+  assert.deepEqual(calls[0], ['-c', 'core.autocrlf=false', 'clone', '--', 'https://x/y.git', '/tmp/d'], "konum argümanları '--' ile ayrılır; core.autocrlf=false klon baytlarını korur");
   gitClone('https://x/y.git', '/tmp/d2', { branch: 'dev', gitImpl: okImpl });
-  assert.deepEqual(calls[1], ['clone', '--branch', 'dev', '--', 'https://x/y.git', '/tmp/d2']);
+  assert.deepEqual(calls[1], ['-c', 'core.autocrlf=false', 'clone', '--branch', 'dev', '--', 'https://x/y.git', '/tmp/d2']);
   calls.length = 0;
   gitPull('/tmp/d', { gitImpl: okImpl });
   assert.deepEqual(calls[0], ['-C', '/tmp/d', 'pull', '--ff-only']);

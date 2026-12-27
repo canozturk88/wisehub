@@ -227,7 +227,7 @@ test('bilinmeyen bayrak: çıkış 2, EN/TR mesaj, hiçbir şey çalıştırılm
   // Grup + geçerli bayrak + bilinmeyen alt komut → bayrak hatası değil, alt komut usage hatası (çıkış 2).
   const subUsage = run(env, 'mcp', 'nope', '--json');
   assert.equal(subUsage.status, 2);
-  assert.ok(subUsage.stderr.startsWith('Usage: wisehub mcp <list|doctor|test|remove> ...'), subUsage.stderr);
+  assert.ok(subUsage.stderr.startsWith('Usage: wisehub mcp <list|doctor|test|remove|export> ...'), subUsage.stderr);
 
   // Global --verbose her komutta kabul edilir.
   assert.equal(run(env, 'config', '--verbose').status, 0);

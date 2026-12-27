@@ -12,7 +12,7 @@ function mkSkill(dir, name, content) { const d = path.join(dir, name); fs.mkdirS
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
 function fakeClone(skills = { s1: 'S1' }, hubJson = null) {
   return (args) => {
-    if (args[0] !== 'clone') return { status: 1, stderr: 'unexpected ' + args.join(' ') };
+    if (!args.includes('clone')) return { status: 1, stderr: 'unexpected ' + args.join(' ') };
     const dir = args[args.length - 1];
     fs.mkdirSync(dir, { recursive: true });
     for (const [n, c] of Object.entries(skills)) mkSkill(path.join(dir, 'skills'), n, c);

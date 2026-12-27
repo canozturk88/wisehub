@@ -25,6 +25,11 @@ _[English](README.md) · Türkçe_
 - **Registry + ansiklopedi** — `registry index` makine-okunur kataloğu isteğe bağlı hub kökü `catalog.json` metadata'sı (`owner`, `team`, `collection`, `source`, `sourceVersion`, `status`, `tags`, `notes`, `changelog`, `replacement`, `reviewedBy`, `updatedAt`) ve hesaplanan güven rozetleriyle (doctor, security scan, eval, deps, lock) zenginleştirir. Öğeler dashboard'da `collection` (veya `source` repo URL'si) bazında gruplanır; grup başlığı ve kartlarda tıklanabilir GitHub/kaynak bağlantıları ile collection/source filtreleri bulunur. `registry serve` portalı, tıklanabilir güven rozetleri düz açıklamalı detay diyalogları açan filtrelenebilir `/dashboard`'ı, koleksiyon grup başlıklarında güncelleme rozetleri/butonları ve JSON API'sini `127.0.0.1` üzerinde sunar (`/api/v1/catalog`, `/api/v1/search`, `/api/v1/items/<tür>/<ad>`, `/api/v1/issues`, `/api/v1/updates`, `/api/v1/audit`); `registry audit` yerel yayın denetim günlüğünü yazdırır; `WISE_SKILL_HUB_REGISTRY_TOKEN` ayarlanırsa token'lı setup/profil yayınlama (`POST /api/v1/publish/setup|profile`) açılır. Katkılar Git PR + CI'da `registry gate` ile ya da opsiyonel yerel JSON onay kuyruğuyla (`registry submit`, `registry queue list|show|approve|reject`) yapılır. İntranet barındırma için `registry serve --trusted-proxy` ters proxy SSO'su, grup→rol eşlemesi, isteğe bağlı yerel JWKS/JWT doğrulaması, kullanıcı başına hız sınırı ve yetkilendirilmiş kuyruk HTTP uçları ekler (uygulama hesabı/parolası/DB yok).
 - **Geçmiş, Ed25519 imza ve opt-in istatistikler** — `registry history` yerel Git commit/tag geçmişini, snapshot'ları, `hub.lock.json`'u ve katalog metadata'sını kırıcı değişiklik uyarılarıyla birleştirir; `registry keygen|sign|trust-key|verify-signature` `hub.lock.json` ve deterministik katalog özetini Ed25519 ile `hub.signatures.json` içine imzalar/doğrular (yalnız yerel güvenilen anahtarlar); `hub pull --verify-signature` doğrulama başarısızsa senkron yapmaz. Opt-in yerel `stats.jsonl` sayaçları (`registry stats`) komut kullanım/hata ve kurulum sayılarını ağsız ve PII'siz kaydeder.
 - **Web kataloğu** — `site` kendi kendine yeterli statik HTML kataloğu üretir; `serve` aynı kataloğu yalnız `127.0.0.1` üzerinde sunar.
+- **Adlandırılmış makineler, tek hub repo'su** — `wisehub machine save "Windows 1"` bilgisayarı hatırlar: secretsiz bir durum dosyası (`machines/<ad>.json`: skill/agent/MCP/setup adları, sayımlar, içerik hash'leri) hub'a yazılır; `wisehub machine list` durum kaydetmiş tüm bilgisayarları gösterir (`*` bu makine).
+- **Makine push** — `wisehub machine push "Windows 1" [--apply]` bu makinenin adlandırılmış durumunu (isteğe bağlı hub içeriği ve üretilen bir setup ile birlikte) GitHub hub deponuza kaydeder; böylece diğer her makine bir pull ile hazır olur. Git-backed hub'da yerinde, legacy `~/.agents` hub'ında `~/.wise-skill-hub/repos/` altında yönetilen klonla çalışır. Varsayılan önizleme.
+- **Makine pull** — yeni bilgisayarda `wisehub machine pull [--apply]`: hub deposini günceller (git-backed hub'da `git pull --ff-only`, değilse `--repo` / `machine.repo` yönetilen klonu), başka bir kayıtlı makineyle karşılaştırır (varsayılan: en son diğer) ve buraya ne **kurulacak**, ne **güncellenecek**, ne **sadece bende** (paylaş), ne **farklı** (karar gerekli) olduğunu; ayrıca agent/MCP/setup/harness farkları ve Windows/macOS/Linux notlarını listeler — simetrik, iki taraftan da çalıştırılabilir. `--apply` eksik ve daha yeni skill'leri repo'dan yedekleyerek kurar (geri al: `wisehub backup undo`), asla bir şey silmez, ardından `wisehub sync` çalıştırır. `--target`, `--json`, `--allow-insecure`.
+- **Güvenli gelen içerik** — gelen skill'ler `machine sync --apply` / `machine pull --apply` kopyalamadan önce güvenlik taramasından geçer: high bulgusu `--allow-insecure` yoksa skill'i engeller; medium/low bulgular uyarıdır. Rapor ayrıca MCP tanımlarının ihtiyaç duyduğu ama bu makinede ayarlı olmayan env değişkenlerini (`${VAR}`) listeler — yalnız adlar — ve bu makineye özgü kalması istenen skill'ler için kullanıcı config'indeki `machine.exclude` ayarına uyar.
+- **`wisehub mcp export [--harness <id>[,<id>]] [--overwrite] [--apply] [--json]`** — *bu* makinedeki harness config'lerindeki (Claude Code `~/.claude.json`, Cursor `~/.cursor/mcp.json`, Codex `~/.codex/config.toml`) MCP sunucularını commit'lenebilir hub `mcp/<ad>.json` tanımlarına yakalar. Varsayılan önizleme; `--apply` atomik yazar, üzerine yazdığı dosyaları yedekler ve `backup undo` için tek bir `mcp export` günlük kaydı ekler. **Tasarımı gereği secret-güvenli:** her `env`/`headers` değeri, secret-like argüman ve URL kimlik bilgisi `${VAR}` yer tutucusuna dönüşür (mümkünse bu makinenin ortam değişkeniyle eşleştirilir, değilse anahtardan türetilir, örn. `apiKey` → `${API_KEY}`); önizleme her makinede ayarlanması gereken değişkenleri **yalnız ad olarak** listeler.
 - **Varsayılan olarak güvenli** — uygulamadan önce önizleme, tarihli yedekler, drift koruması, korunan isimler, yerel symlink koruması ve deterministik çevrimdışı davranış.
 
 ## Hızlı başlangıç
@@ -37,7 +42,7 @@ npx -y github:canozturk88/wisehub --help   # …veya doğrudan GitHub'dan çalı
 npx -y github:canozturk88/wisehub init <hub-url>
 ```
 
-Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wisehub#v1.20.0` (veya `npm i -g wisehub@1.20.0`).
+Sürüm sabitlemek için tag veya commit ekleyin: `github:canozturk88/wisehub#v1.21.0` (veya `npm i -g wisehub@1.21.0`).
 
 > Aşağıdaki örnekler ana komut olan `wisehub <komut>` biçimini kullanır. `wsh` kısa alias'tır; eski `wise-skill-hub` komutu da legacy alias olarak çalışmaya devam eder. CLI PATH'te değilse `npm i -g wisehub` ile kurun ya da `wisehub` yerine `npx -y github:canozturk88/wisehub` yazın.
 >
@@ -71,6 +76,7 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 | `wisehub mcp doctor [--live] [--timeout <ms>] [--json]` | MCP sağlık raporu (hub tanımları + etkin harness config'leri; çevrimdışı; `--live` statik sağlıklı sunucuları yoklar; secret-güvenli) |
 | `wisehub mcp test <ad> [--live] [--timeout <ms>] [--json]` | Tek hub MCP sunucusunu test eder (varsayılan statik; `--live` `initialize` + `tools/list`; secret-güvenli) |
 | `wisehub mcp remove <ad> [--harness <id>] [--apply] [--json] [--remove-hub-definition]` | Kurulu girdi hâlâ hub tanımına eşiyorsa hub MCP sunucusunu harness config'lerinden kaldırır (varsayılan önizleme; `--apply` yedekler, atomik yazar, günlüğe kaydeder; değiştirilmiş girdiler atlanır) |
+| `wisehub mcp export [--harness <id>[,<id>]] [--overwrite] [--apply] [--json]` | Bu makinenin MCP sunucularını (Claude Code, Cursor, Codex config'leri) secretsiz hub `mcp/<ad>.json` tanımları olarak yakalar — her env/headers değeri, secret-like argüman ve URL kimlik bilgisi `${VAR}` yer tutucusuna dönüşür (varsayılan önizleme; `--apply` yazar, yedekler + günlüğe kaydeder; `--overwrite` farklı tanımın üzerine yazar) |
 | `wisehub hooks list [--json]` | Hub hook tanımlarını listeler (`hooks/*.json`) |
 | `wisehub hooks status [--harness <id>] [--json]` | Harness başına hook kurulum durumunu gösterir (salt-okunur) |
 | `wisehub hooks install [ad...] [--harness <id>] [--apply] [--allow-relative] [--json]` | Hub hook'larını Claude/Codex/Cursor config'lerine kurar (varsayılan önizleme; `--apply` hub imzasını doğrular, yedekleyip yazar; göreli komutlar `--allow-relative` ister) |
@@ -86,6 +92,12 @@ Skill linkleri Windows'ta junction (yönetici izni gerektirmez), macOS/Linux'ta 
 | `wisehub backup list [--limit <n>] [--json]` | Yedek klasörlerini ve en son günlüklü işlemleri listeler |
 | `wisehub backup undo [--id <id>] [--apply] [--json]` | Son (veya belirtilen) günlüklü işlemi yedeğinden geri alır (varsayılan önizleme; `--apply` geri yükler) |
 | `wisehub backup prune [--keep-days <n>] [--apply] [--json]` | N günden eski yedek klasörlerini siler (varsayılan 14; varsayılan önizleme) |
+| `wisehub machine save [ad] [--json]` | Bu bilgisayarı hatırla: secretsiz durumunu (`machines/<slug>.json`) hub'a yaz ve yerel kimlik olarak sakla |
+| `wisehub machine list [--json]` | Kayıtlı makine durumlarını listele (en yeni önce; `*` bu makine) |
+| `wisehub machine compare [hedef] [--all] [--check-upstream] [--json] [--md <dosya>]` | Bu makineyi başka bir kayıtlı makineyle karşılaştır (varsayılan: en son diğer): kurulacak / güncellenecek / sadece bende / farklı / bende daha yeni, agent, MCP, setup, harness, işletim sistemi notları, hariç tutulan skill'ler, eksik env adları, gelen skill'lerin güvenlik bulguları — simetrik |
+| `wisehub machine sync [hedef] [--force] [--allow-insecure] [--apply] [--json]` | Paylaşılan hub repo'dan eksik skill'leri kur, eskileri güncelle (varsayılan önizleme; `--apply` yedekler, asla silmez, gelen skill'leri tarar — `high` bulgusu `--allow-insecure` yoksa skill'i engeller — ardından sync çalıştırır) |
+| `wisehub machine push [ad] [--apply] [--update] [--no-content] [--setup] [--message <metin>] [--tag <ad>] [--repo <url>] [--json]` | Bu makinenin durumunu (isteğe bağlı hub içeriği + setup) hub deposuna kaydet ve push et (varsayılan önizleme; `--apply` commit edip push eder; yerinde git-backed hub veya legacy `~/.agents` hub'ı için yönetilen klon) |
+| `wisehub machine pull [--repo <url>] [--target <makine>] [--allow-insecure] [--json] [--apply]` | Bu makineyi güncelle: hub repo'yu güncelle (`git pull --ff-only` / yönetilen klon), başka bir makineyle karşılaştır, eksik env + güvenlik bulgularını listele; `--apply` sync çalıştırır |
 | `wisehub check [--json] [--strict] [--hook] [--if-stale <saat>]` | Güncelleme raporu (GitHub skill commit'leri, katalog koleksiyon release/tag'leri vs yerel sürümler, npm araç sürümleri ve `wisehub` CLI'nin kendisi güncel mi — tek `npm view` çağrısı); `--strict` güncel değil/hata durumunda 1 döner; `--hook` yalnız güncelleme varsa tek satır yazar; `--if-stale` N saatten taze önbelleği ağ çağrısı olmadan basar |
 | `wisehub collection update <ad> [--apply] [--json] [--add-new] [--accept-moved-tag]` | Katalog koleksiyonunu GitHub tag arşivinden önizler/uygular (varsayılan önizleme; `--apply` hedefleri doğrular, yedekler, günlüğe yazar, geri almayla atomik yazar; `--add-new` yerelde olmayan arşiv skill'lerini de ekler; taşınan tag'ler kabul edilmedikçe reddedilir). Varyantlar: `update --all [--fail-fast]` (güncel olmayan tüm koleksiyonlar), `update --restore [--backup-dir <dizin>]` (son güncellemeyi geri al) |
 | `wisehub collection add <owner/repo> [--name <koleksiyon>] [--path <önekin>] [--apply] [--json]` | GitHub depo arşivinden yeni koleksiyon kaydeder (önizleme eklenecek skill'leri + draft `catalog.json` girdilerini listeler; `--apply` yedekler, günlüğe yazar ve yazar) |
@@ -171,12 +183,12 @@ Herhangi bir harici araç, kullanıcı config'i veya `hub.json` içindeki generi
 
 İki katman birleştirilir; CLI bayrakları her zaman önceliklidir:
 
-1. **Kullanıcı config'i:** `~/.wise-skill-hub/config.json` — `hub.root`, `hub.remote`/`branch`, `harnesses`, `protected`, `updates`, `lang`.
+1. **Kullanıcı config'i:** `~/.wise-skill-hub/config.json` — `hub.root`, `hub.remote`/`branch`, `harnesses`, `protected`, `updates`, `lang`, `machine`.
 2. **Şirket hub config'i:** `<hubRoot>/hub.json` — `defaultSetups`, `protected`, `updates`, `lang`, `setupSources`.
 
 Öncelik: CLI bayrağı > kullanıcı config'i > `<hubRoot>/hub.json` > yerleşik varsayılanlar. `protected` birleşim (union) olarak; `updates` anahtar bazında (kullanıcı kazanır); `harnesses` kullanıcı config'inde tanımlanır ve yerleşik adaptör varsayılanlarıyla alan bazında birleştirilir. `wisehub config` etkin sonucu yazdırır. Geçersiz JSON veya desteklenmeyen `lang` sessizce yok sayılmaz — net hata ve çıkış kodu 1.
 
-**Dil:** kullanıcı config'i varken varsayılan İngilizce'dir (`lang: "en"`); Türkçe için `"lang": "tr"` ayarlanır. Config olmayan legacy modda varsayılan sistem yerel ayarını izler (`LC_ALL` → `LC_MESSAGES` → `LANG` → `Intl` yerel ayarı: Türkçe sistemlerde `tr`, diğerlerinde `en`); kullanıcı config'indeki veya `hub.json` içindeki açık `lang` her zaman kazanır. `report`, `sync`, `check`, `apply`, `import-hub`, `export-hub` ve `marketplace` dahil her komut ile `--help` ve kullanım hataları İngilizce ve Türkçe yerelleştirilmiştir. Kullanıcı config'i ayrıca `sets` / `activeSet` (skill setleri, bkz. [Senkron seçenekleri](#senkron-seçenekleri-skill-setleri-drift-benimseme-kanonik-mod)) ve harness başına `canonical` override'ı kabul eder; geçersiz türler `ECONFIG` ile başarısız olur.
+**Dil:** kullanıcı config'i varken varsayılan İngilizce'dir (`lang: "en"`); Türkçe için `"lang": "tr"` ayarlanır. Config olmayan legacy modda varsayılan sistem yerel ayarını izler (`LC_ALL` → `LC_MESSAGES` → `LANG` → `Intl` yerel ayarı: Türkçe sistemlerde `tr`, diğerlerinde `en`); kullanıcı config'indeki veya `hub.json` içindeki açık `lang` her zaman kazanır. `report`, `sync`, `check`, `apply`, `import-hub`, `export-hub` ve `marketplace` dahil her komut ile `--help` ve kullanım hataları İngilizce ve Türkçe yerelleştirilmiştir. Kullanıcı config'i ayrıca `sets` / `activeSet` (skill setleri, bkz. [Senkron seçenekleri](#senkron-seçenekleri-skill-setleri-drift-benimseme-kanonik-mod)) ve harness başına `canonical` override'ı kabul eder; geçersiz türler `ECONFIG` ile başarısız olur. `machine: { name, repo, branch, exclude }` (bkz. [Makineler](#makineler-eşleştirme)) yalnız kullanıcı config'inde tanımlanabilir — `hub.json` ayarlayamaz; `exclude` geçerli skill adlarından oluşan bir dizi olmalıdır.
 
 **Legacy uyumluluk:** `~/.wise-skill-hub/config.json` yoksa CLI legacy modda çalışır: hub kökü `~/.agents`, `claude`/`opencode`/`pi` etkin, `protected = {aso, ego-browser}`, sistem yerel ayarından `lang` (Türkçe sistemlerde `tr`, aksi halde `en`), skill güncellemeleri skills CLI üzerinden; varsayılan olarak özel `updates` tanımlı değildir.
 
@@ -224,6 +236,7 @@ wisehub hub pull
 ├── mcp/<ad>.json              # harness'tan bağımsız MCP sunucu tanımları
 ├── profiles/<ad>.json         # proje profilleri (etiketler + önerilen setup/skill/agent/MCP)
 ├── setups/<ad>.json           # önerilen setup'lar
+├── machines/<slug>.json       # kayıtlı makine durumları (`wisehub machine save`; yalnız ad/sayı/hash, secretsiz)
 └── hub.lock.json              # isteğe bağlı deterministik lockfile (skill sürümleri + içerik hash'leri)
 ```
 
@@ -902,13 +915,102 @@ wisehub sync                              # tüm harness'lara linkle
   - setup dosyası `hub/setups/<ad>.json`
   - harness agent `agents/<harness>/<dosya>`, harness MCP config `mcp/<harness>/<dosya>`
 - İsimsiz `apply` (tam güncelleme) tüm hub'ı yedekler ve uyarı yazdırır.
-- **Günlüklü, atomik, ezmeyen:** her değiştiren komut (`setup install/uninstall/publish`, `sync`, `collection update/add/restore`, `hooks install/remove`, `mcp remove`, `profile create`, `project apply`, `registry queue prune`, `marketplace --apply`) atomik yazar, aynı günün önceki yedeğinin üzerine yazmaz (`settings.json` → `settings.1.json`, `<skill>` → `<skill>.1`) ve `~/wise-skill-hub-backup-<tarih>/journal.jsonl` dosyasına bir kayıt ekler.
+- **Günlüklü, atomik, ezmeyen:** her değiştiren komut (`setup install/uninstall/publish`, `sync`, `collection update/add/restore`, `hooks install/remove`, `mcp remove`, `mcp export --apply`, `machine sync --apply`, `machine push --apply`, `profile create`, `project apply`, `registry queue prune`, `marketplace --apply`) atomik yazar, aynı günün önceki yedeğinin üzerine yazmaz (`settings.json` → `settings.1.json`, `<skill>` → `<skill>.1`) ve `~/wise-skill-hub-backup-<tarih>/journal.jsonl` dosyasına bir kayıt ekler.
 - **`wisehub backup list [--limit <n>] [--json]`** yedek klasörlerini ve en son günlüklü işlemleri listeler (varsayılan 20); **`wisehub backup undo [--id <id>] [--apply] [--json]`** son (veya belirtilen) işlemi yedeğinden geri alır — varsayılan önizleme, `--apply` geri yükler (geri alınabilir bir şey yoksa çıkış 1); **`wisehub backup prune [--keep-days <n>] [--apply] [--json]`** N günden eski yedek klasörlerini siler (varsayılan 14; varsayılan önizleme).
 - Birebir aynı kopyanın `sync`'i / `convert`'ü artık yedek oluşturmaz (kaybedilecek bir şey yoktur); yalnız dotfile veya symlink'le farklılaşan kopya drift değildir.
 
+## Makineler (eşleştirme)
+
+Hangi bilgisayara geçerseniz geçin — yeni bir PC, bir Mac, başka bir Windows makinesi — AI ortamınız hazır olmalı. `wisehub machine …` "cihaz eşleştirme" gibi çalışır: istediğiniz kadar adlandırılmış makine ("Windows 1", "Mac", …) GitHub'daki tek bir hub repo'sunu paylaşır ve karşılaştırma her çift için simetriktir (iki taraftan da çalıştırılabilir). Secret'lar asla taşınmaz: makine durumları yalnız ad, sayım ve içerik hash'i taşır; MCP tanımları `${VAR}` yer tutucularıyla dışa aktarılır.
+
+### İlk makine — "Windows 1"
+
+```bash
+# Bir kez: makineler hangi GitHub deposunu paylaşıyor?
+# Legacy ~/.agents hub'ı için gereklidir (wisehub ~/.wise-skill-hub/repos/<owner-repo> altında yönetilen bir klon tutar);
+# `wisehub init <repo>` ile oluşturulan git-backed hub remote'unu zaten bilir.
+# ~/.wise-skill-hub/config.json:  "machine": { "name": "Windows 1", "repo": "https://github.com/<siz>/ai-hub.git" }
+# (ya da her push/pull'da machine.repo yerine --repo <url> verin)
+
+wisehub mcp export --apply                        # bu makinenin MCP sunucuları → secretsiz mcp/<ad>.json
+wisehub machine push "Windows 1" --apply --setup   # machines/windows-1.json + hub içeriği + setups/windows-1.json → commit + push
+```
+
+Varsayılan önizleme: `--apply` olmadan `machine push` hiçbir şey yazmaz ve hiçbir git komutu çalıştırmaz. İçerik varsayılan olarak dahildir (`--no-content` yalnız durum dosyasını push eder); `--setup` ayrıca `setups/windows-1.json` dosyasını yazar (bu makine tarafından önerilir) ve depoda `hub.json` yoksa onu bu varsayılan setup ile oluşturur. `--update` önce `collection update --all` çalıştırır, `--message`/`--tag` commit'i özelleştirir, `--json` yapılandırılmış plan/sonuç verir. Çıkış 1, hiçbir şeyin push edilmediği anlamına gelir.
+
+### İkinci makine — "Mac"
+
+```bash
+npx -y github:canozturk88/wisehub init https://github.com/<siz>/ai-hub.git   # ~/.wise-skill-hub/hub altında git-backed hub
+wisehub machine pull                              # git pull --ff-only + "Windows 1" ile karşılaştırma (önizleme)
+wisehub machine pull --apply                      # eksik veya daha eski olanı kur/güncelle, ardından `wisehub sync`
+wisehub machine save "Mac"                        # bu bilgisayarı hatırla (machines/mac.json + yerel kimlik)
+wisehub machine push "Mac" --apply                # durumunu yayınlaki "Windows 1" onunla karşılaştırabilsin
+```
+
+Windows 1'e dönünce `wisehub machine pull` (veya `wisehub machine compare Mac`) Mac'te olup Windows 1'de olmayanı gösterir; `wisehub machine pull --apply` onu alır. Her yeni makinede tekrarlayın — `machine list` hepsini en yeni önce gösterir.
+
+### Raporu okumak
+
+`machine pull`, `machine compare` ve `machine sync` aynı bölümleri basar (`--json` olarak da; `machine compare --md <dosya>` bunları markdown olarak yazar). Varsayılan hedef en son kaydedilen *diğer* makinedir; `--target <makine>` (slug veya ad) ya da `machine compare --all` başka birini seçer.
+
+| Bölüm | Anlamı | Ne yapmalı |
+|---|---|---|
+| **Kurulacak** | bende yok, paylaşılan repo'da var | `machine pull --apply` / `machine sync --apply` kurar (yedekle) |
+| **Güncellenecek** | içerik farklı ve diğer makinede daha yeni sürüm var | aynı şekilde uygulanır; eski kopya yedeklenir (`wisehub backup undo`) |
+| **Sadece bende var** | bu makinede var, diğerinde yok | paylaşın: `machine push --apply` (içerik varsayılan olarak dahildir) |
+| **Farklı — karar gerekli** | içerik farklı, hangisinin daha yeni olduğu sürüm bilgisinden anlaşılamıyor (veya sürümler eşit, baytlar farklı) | elle karar verin; `machine sync <hedef> --force --apply` diğer makinenin kopyasını alır |
+| **Bende daha yeni** | bu makinede daha yeni sürüm var | diğer makine `machine pull` yapmalı |
+| **Bu makinede hariç** | `machine.exclude` (kullanıcı config'i) içindeki skill'ler — iki taraftan çıkarılır | hiçbir şey; bilinçli olarak makineye özgü kalırlar |
+| **Eksik yerel değişkenler** | ilgili MCP tanımlarının (hub `mcp/` + repo `mcp/`) kullandığı ama burada ayarlı olmayan `${VAR}` adları — yalnız adlar, kullanan sunucularla | `wisehub sync` öncesinde bu makinede ayarlayın |
+| **Güvenlik taraması — gelen skill'ler** | kopyalanacak skill'ler için `wisehub security scan` bulguları | aşağıdaki kapıya bakın |
+
+Ardından agent / MCP / setup / harness farkları ve işletim sistemi notları (link türü, komut shim'leri, exec adları, yol ayırıcıları, dosya modları, büyük/küçük harf duyarlı dosya sistemi — yalnız iki platform farklıysa). "Her şey eşleşiyor" satırı yalnız çekirdek karşılaştırma boşken basılır.
+
+### Güvenlik kapısı ve `--allow-insecure`
+
+`machine sync --apply` / `machine pull --apply` repo'dan bir skill'i kopyalamadan önce statik tarayıcı (`wisehub security scan`) yalnız kurulacak veya güncellenecek skill'lerde çalışır: `high` bulgusu `--allow-insecure` verilmedikçe skill'i **engeller** (neden `blocked-security`; verilirse "allowed with --allow-insecure" olarak listelenir); `medium`/`low` bulgular uyarı olarak basılır. Önizleme aynı kapıyı çalıştırır, yani önizlemenin engellediğini apply da engeller; engellenen skill kalan bir apply çıkış 1 verir ve bunları listeler. Bulgular statik sezgiseldir, garanti değil — kapıyı atlamadan önce okuyun.
+
+### `machine.exclude` — "sadece bu makinede"
+
+Bazı skill'ler bilinçli olarak makineye özgü kalır (yalnız Windows'da çalışan bir araç, deneysel bir kopya). Adlarını **kullanıcı** config'inde listeleyin (`~/.wise-skill-hub/config.json`): `"machine": { "exclude": ["my-local-tool"] }`. Her karşılaştırmada iki taraftan çıkarılırlar ve "Bu makinede hariç" bölümünde raporlanırlar (bende / orada / bende + orada). Geçersiz değerler `ECONFIG` ile başarısız olur.
+
+### Satır sonları — hash'ler Windows ve macOS'ta neden eşleşir
+
+`machines/<slug>.json` çalışma ağacının SHA-256 hash'lerini saklar; dolayısıyla dosya baytları her makinede özdeş olmalıdır. Git'in `core.autocrlf=true` ayarı (Windows varsayılanı) checkout'ta LF → CRLF yazar ve özdeş bir skill'i "farklı" gösterirdi. Bu yüzden wisehub baytları özdeş tutar:
+
+- Yaptığı her hub klonu (`init`, setup kaynakları, yönetilen klon) `git clone -c core.autocrlf=false` ile çalışır ve yönetilen klonlarda `core.autocrlf=false` yerel olarak ayarlanır; hâlâ satır sonu dönüştüren mevcut bir yönetilen klon, bir sonraki pull'da commit'teki baytlara göre yeniden yazılır (yerel değişiklik varsa `renormalize-skipped-dirty` — hiçbir şeyin üzerine yazılmaz).
+- Yerinde (git-backed) bir hub'da `machine push --apply`, etkili `core.autocrlf` `true` ise yerel olarak `core.autocrlf=false` ayarlar ve izlenen dosyaları yeniden yazdırır (çalışma ağacında yerel değişiklik varsa dokunulmaz, uyarı basılır) ve depoda `.gitattributes` yoksa `* -text` içeren bir tane oluşturur. Mevcut bir `.gitattributes` asla değiştirilmez; `* -text` kuralı yoksa uyarı alırsınız. Her iki adım da önizlemede listelenir.
+
+`.gitattributes` dosyasını commit edin ve hub deposunda autocrlf'i açmayın — aksi halde özdeş dosyalar makineler arasında farklı görünebilir.
+
+### İki hub modu
+
+- **Git-backed hub** (`wisehub init <repo>`; hub `~/.wise-skill-hub/hub` altında): `machine push` yerinde commit edip push eder (git komutları çalışma ağacının kökünde çalışır); `machine pull` hub'da `git pull --ff-only` çalıştırır (git'in kendisi yerel değişikliklerin üzerine yazmayı reddeder); `sync`/`pull --apply` asla skill kopyalamaz — içerik zaten git ile geldi — bu yüzden `--apply` ile yapılan tek şey hub → harness dağıtımıdır (`wisehub sync`).
+- **Legacy `~/.agents` hub'ı** (git yok): `machine.repo` (kullanıcı config'i) veya `--repo` gerekir; wisehub `~/.wise-skill-hub/repos/<owner-repo>` altında yönetilen bir klon tutar (`git pull --ff-only`, asla reset yok; kirli klon `dirty-worktree` ile reddedilir), push'ta hub alanlarını (`skills/`, `agents/`, `mcp/`, `setups/`, `profiles/`, `hooks/`, `catalog.json`, `hub.lock.json`, `hub.signatures.json`, `hub.json`) içerik hash'iyle klona yansıtır (symlink, dotfile ve > 10 MB dosyalar atlanır; hiçbir şey silinmez) ve sync'te skill'leri klondan kopyalar. `machine list` / `compare` / `sync` mevcut klonu ağa dokunmadan kullanır (klon yok, pull yok).
+
+### Sınırlamalar
+
+- Arka plan veya otomatik senkron yok: her pull ve push açık bir komuttur.
+- `machine sync` yalnız skill'leri taşır; agent, MCP ve setup farkları ipucuyla raporlanır (MCP `mcp export` + push ile, agent/setup'lar hub içeriğiyle taşınır).
+- Legacy hub'lar `machine.repo` ister; olmadan `push`/`pull` ipucuyla durur (`no-repo`).
+- Makineler arası hash'ler yukarıdaki satır sonu kuralına bağlıdır.
+- Durum dosyaları ad ve hash'lerin salt-okunur karşılaştırmasıdır; asla dosya içeriği, env değeri veya kimlik bilgili URL içermez.
+
+## MCP dışa aktarımı (`mcp export`)
+
+`wisehub mcp export [--harness <id>[,<id>]] [--overwrite] [--apply] [--json]` *bu* makinede yapılandırılmış MCP sunucularını — Claude Code (`~/.claude.json`), Cursor (`~/.cursor/mcp.json`), Codex (`~/.codex/config.toml`) — commit'lenip hub üzerinden paylaşılabilecek harness'tan bağımsız hub tanımlarına (`mcp/<ad>.json`) yakalar. Varsayılan önizleme; `--apply` atomik yazar, üzerine yazdığı tanımı yedekler (aynı günün yedeğinin asla üzerine yazmaz) ve `wisehub backup undo` için tek bir `mcp export` kaydı ekler; `--overwrite` farklı mevcut tanımın üzerine yazar (aksi halde `skip-exists` olarak raporlanır; birebir aynı → `unchanged`); `--harness` kaynakları sınırlar; yinelenenlerde ilk harness kazanır.
+
+Güvenlik modeli — hiçbir gizli değer asla yazılmaz, basılmaz veya döndürülmez:
+
+- Her `env`/`headers` değeri, secret-like CLI argümanı (`--token=…`, `--api-key …`, `token=x`) ve URL kimlik bilgisi (userinfo parolası, secret-like query/fragment parametreleri) `${VAR}` yer tutucusuna dönüşür: birebir `${VAR}` korunur; aksi halde değer bu makinenin ortamıyla eşleştirilir (`env[key]`, büyük/küçük harf duyarlı olmayan anahtar, sonra aynı değeri tutan herhangi bir değişken) ve o adla değiştirilir; o da olmazsa anahtardan türetilir (`apiKey` → `${API_KEY}`) ve `needsLocalEnv` olarak işaretlenir (uyarı `needs-local-env`) — "bunu her makinede ayarlayın", yalnız adla listelenir.
+- Yalnız gizli olmayan literaller literaller: boolean, sayı ve config tarzı değerler (`DEBUG`, `NODE_ENV`, `LOG_LEVEL`, `AWS_REGION`, `Content-Type`). Sıradan literaller (`true`, sayılar, 8 karakterden kısa her değer) asla yer tutucuya çevrilmez; secret-like anahtarlar asla literaller.
+- Güvenle temsil edilemeyen her şey sızıntı riski yerine tüm sunucuyu `skip-unportable` yapar: hiçbir ortam değişkeniyle eşleşmeyen token (`sk-…`, `ghp_…`, JWT, …), ayrıştırılamayan URL, farklı değerlerle yinelenen secret-like parametreler, token-like yol segmenti. Geçersiz adlar ve ayrıştırılamayan girdiler bir nedenle atlanır; parser hata mesajları asla yüzeye çıkarılmaz (sorunlu token'ı yankılayabilirler).
+- Symlink'li harness config'leri okunmaz; symlink'li hedeflere yazılmaz. Kalan risk: env değeriyle de bilinen token biçimiyle de eşleşmeyen, ama gizli olan pozisyonel argüman veya yol segmenti — commit etmeden önce üretilen `mcp/*.json` dosyasını gözden geçirin.
+
 ## Makineler arası aktarım (Windows ↔ macOS)
 
-Her makinenin hub'ı bağımsızdır. Hub'ı makineler arasında taşımak için aktarım komutlarını kullanın:
+Paylaşılan bir depo olmadan her makinenin hub'ı bağımsızdır; tek seferlik kopya için aktarım komutlarını kullanın (sürekli çok makineli bir kurulum için bunun yerine [Makineler](#makineler-eşleştirme) bölümüne bakın):
 
 1. `wisehub export-hub [dosya] [--json]` — `~/wisehub-export-<tarih>.tar.gz` oluşturur (hub + lockfile + dosya başına sha256 + boyut içeren `.wisehub-manifest.json`).
 2. Arşivi diğer makineye kopyalayın.
@@ -933,6 +1035,14 @@ CI (`.github/workflows/ci.yml`) her push/PR'da Ubuntu ve Windows üzerinde Node 
 
 Güvenlik testleri (`node --test test/safety.test.js`) CLI'ı bir preload dosya sistemi korumasıyla (`scripts/fs-guard.cjs`) geçici HOME altında çalıştırır: geçici HOME dışındaki mutasyonlar engellenir, önizleme/salt-okunur komutlar HOME ağacını bayt-bayt korumalıdır ve symlink/path-traversal girdileri canary dizinine karşı doğrulanır.
 
+### Sürüm çıkarma süreci (bakımcılar)
+
+1. `package.json` `version` yükseltilir, `CHANGELOG.md` girdisi eklenir, README'lerde, `docs/report*.md`, `docs/templates/hub-pr-ci.yml` ve `site/index.html` içindeki sürüm literalleri güncellenir; `npm test` yeşil olmalıdır.
+2. Commit edilip `v<X.Y.Z>` tag'i push edilir — `v` + `package.json` sürümüyle birebir eşleşmelidir.
+3. `.github/workflows/release.yml` yalnız `v*` tag'lerinde çalışır: checkout, Node 22, `npm test`, "tag package.json sürümüyle eşleşmeli", ardından npm trusted publishing (OIDC) ile `npm publish --provenance --access public` — hiçbir yerde npm token'ı saklanmaz.
+4. Publish job'u kapılıdır: yalnız depo değişkeni `NPM_TRUSTED_PUBLISHING` `enabled` ise çalışır (depo Settings → Secrets and variables → Actions → Variables). O zamana kadar bir tag push'u job'u başarısız etmek yerine atlanmış bırakır; sürümleri durdurmak için başka bir değere ayarlayın.
+5. npm trusted publisher (npmjs.com → `wisehub` paketi → Settings → Trusted Publisher → GitHub Actions): kuruluş/kullanıcı `canozturk88`, depo `wisehub`, workflow dosya adı `release.yml`, environment adı boş, "Allow npm publish" işaretli. **Henüz yapılandırılmadı** — yapılandırılıncaya (ve değişken `enabled` oluncaya) kadar yayın bir token ile elle yapılır (bakımcı makinesinden `npm publish`) ve workflow yalnız test + tag kontrolü yolunu çalıştırır.
+
 ## Kapsam ve yol haritası
 
 - **M1** tamamlandı: config katmanları, çoklu harness adaptörleri, Git hub kökü, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
@@ -943,6 +1053,7 @@ Güvenlik testleri (`node --test test/safety.test.js`) CLI'ı bir preload dosya 
 - **Katkı akışı (faz 4.2)** tamamlandı: Git PR + `registry gate` CI kontrolleri (workflow/CODEOWNERS şablonlarıyla), opsiyonel yerel JSON onay kuyruğu (`registry submit`, `registry queue list|show|approve|reject`) — varsayılan önizleme, yeniden doğrulama, statik güvenlik taraması engeli, yedekler ve kuyruk denetim satırları; token'lı yayın API'si de güvenlik taramasını uygular.
 - **Geçmiş, imza ve istatistik (faz 4.4)** tamamlandı: `registry history` (Git/snapshot/lock/metadata + kırıcı uyarılar), Ed25519 `registry keygen|sign|trust-key|verify-signature`, `hub pull --verify-signature` ve opt-in yerel `stats.jsonl` sayaçları (`registry stats`).
 - **Sertleştirme + seçici kurulum (1.20.0)** tamamlandı: komut odaklı yardım, `--version`/`--verbose`, kullanım hatalarında çıkış kodu 2 veren bayrak allow-list'leri, her yerde günlüklü atomik yazma ile `backup list|undo|prune`, shellsiz süreç başlatma, test korpuslu Markdown farkında güvenlik tarayıcısı, imzalı hook'lar + göreli komut reddi, anahtar koruyan Codex TOML merge, geri alınabilir `collection update` (`--restore`, `--all`, `--add-new`, `collection add`, SHA pin'leri), `usage`, `context`, `doctor --spec`, `mcp remove`, `setup uninstall`, `init --dry-run`, skill setleri + kanonik mod, `snapshot prune`, aktarım bütünlük manifesti, `marketplace` dışa aktarımı, registry sertleştirme (kuyruk prune, audit `--verify`, ön-kimlik hız sınırı, yanıt memoizasyonu).
+- **Makine eşleştirme + `mcp export` (1.21.0)** tamamlandı: tek hub repo'su paylaşan adlandırılmış makineler (`machine save|list|compare|sync|push|pull`; yerinde git-backed hub veya yönetilen klon), secretsiz durum dosyaları, simetrik karşılaştırma raporu, gelen skill'ler için güvenlik kapısı (`--allow-insecure`), eksik yerel env adları, `machine.exclude`, bayt-exact satır sonları (`core.autocrlf=false`, `.gitattributes` `* -text`), `${VAR}` yer tutuculu `mcp export` ve kapılı trusted-publishing workflow'u `release.yml`.
 - **İntranet SSO/roller (faz 4.3)** tamamlandı: `registry serve --trusted-proxy` (güvenilen proxy CIDR sınırı, iletilen kullanıcı/grup başlıkları, `--roles-file` grup→rol eşlemesi, isteğe bağlı yerel `--jwks-file`/JWT doğrulaması, bellek içi `--rate-limit`, yetkilendirilmiş kuyruk/yayın/audit HTTP yolları, yapılandırılabilir `--bind`); madde 4 (kurumsal registry) tamamlandı (faz 4.1-4.4).
 - **İleri seviye eklentiler** tamamlandı: skill frontmatter sürümleri + semver `skillRanges` kısıtları, deterministik `hub.lock.json` + `outdated` sapma kontrolü, secret içermeyen ortam snapshot'ları (`env snapshot|compare`), proje bazlı `.wise/profile.json` (`project detect|apply|report`) ve isteğe bağlı OpenAI uyumlu model incelemesi (`eval --model`).
 - MCP yazımı JSON yapılandırmalı harness'larda (`claude`, `cursor`) ve Codex TOML'de (`~/.codex/config.toml`, `[mcp_servers.<ad>]` tabloları) desteklenir; diğer harness'lar `harness-mcp-unsupported` raporlar.

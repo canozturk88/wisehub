@@ -25,6 +25,11 @@ _[English](README.md) · [Türkçe](README.tr.md)_
 - **Registry + encyclopedia** — `registry index` prints a machine-readable catalog enriched with optional hub-root `catalog.json` metadata (`owner`, `team`, `collection`, `source`, `sourceVersion`, `status`, `tags`, `notes`, `changelog`, `replacement`, `reviewedBy`, `updatedAt`) and computed trust badges (doctor, security scan, eval, deps, lock). Items are grouped by `collection` (or `source` repo URL) in the dashboard with clickable GitHub/source links and collection/source filters. `registry serve` exposes the portal, a filterable `/dashboard` with clickable trust badges that open plain-language detail dialogs and collection update badges/buttons on collection group headers, and a JSON API on `127.0.0.1` (`/api/v1/catalog`, `/api/v1/search`, `/api/v1/items/<type>/<name>`, `/api/v1/issues`, `/api/v1/updates`, `/api/v1/audit`); `registry audit` prints the local publish audit log; setting `WISE_SKILL_HUB_REGISTRY_TOKEN` enables token-authenticated setup/profile publishing (`POST /api/v1/publish/setup|profile`). Contributions use Git PRs + `registry gate` in CI, or the optional local JSON approval queue (`registry submit`, `registry queue list|show|approve|reject`). For intranet hosting, `registry serve --trusted-proxy` adds reverse-proxy SSO with group→role mapping, optional local JWKS/JWT verification, per-user rate limits, and authorized queue HTTP endpoints (no app accounts, passwords, or database).
 - **History, Ed25519 signing & opt-in stats** — `registry history` combines local Git commits/tags, snapshots, `hub.lock.json`, and catalog metadata with breaking-change warnings; `registry keygen|sign|trust-key|verify-signature` sign and verify `hub.lock.json` + a deterministic catalog summary into `hub.signatures.json` with Ed25519 (trusted local keys only); `hub pull --verify-signature` refuses to sync on failure. Opt-in local-only `stats.jsonl` counters (`registry stats`) record command use/errors and install counts with no network and no PII.
 - **Web catalog** — `site` generates a self-contained static HTML catalog; `serve` hosts it locally on `127.0.0.1`.
+- **Named machines, one hub repo** — `wisehub machine save "Windows 1"` remembers a computer by writing a secret-free state file (`machines/<name>.json`: skill/agent/MCP/setup names, counts, content hashes) into the hub; `wisehub machine list` shows every computer that saved its state (`*` marks this one).
+- **Machine push** — `wisehub machine push "Windows 1" [--apply]` saves this machine's named state (and optionally its hub content plus a generated setup) into your GitHub hub repo, so every other machine is ready after a pull; works with a git-backed hub (in place) or a legacy `~/.agents` hub (managed clone under `~/.wise-skill-hub/repos/`). Preview by default.
+- **Machine pull** — `wisehub machine pull [--apply]` on the new computer: updates the hub repository (`git pull --ff-only` in a git-backed hub, otherwise the managed clone from `--repo` / `machine.repo`), compares with another saved machine (default: the most recent other) and lists what to **install here**, **update**, what is **only here** (share it), what **differs** (needs a decision), plus agents/MCP/setups/harness differences and Windows/macOS/Linux notes — symmetric, run it on either side. `--apply` installs missing and newer skills from the repo with backups (`wisehub backup undo`), never deletes anything, then runs `wisehub sync`. `--target`, `--json`, `--allow-insecure`.
+- **Safe incoming content** — incoming skills are security-scanned before `machine sync --apply` / `machine pull --apply` copies them: a high-severity finding blocks the skill unless `--allow-insecure`; medium/low findings are warnings. The report also lists the env variables (`${VAR}`) the MCP definitions need that are not set on this machine — names only — and honours `machine.exclude` in the user config for skills that intentionally stay machine-specific.
+- **`wisehub mcp export [--harness <id>[,<id>]] [--overwrite] [--apply] [--json]`** — capture the MCP servers configured on *this* machine (Claude Code `~/.claude.json`, Cursor `~/.cursor/mcp.json`, Codex `~/.codex/config.toml`) into hub `mcp/<name>.json` definitions you can commit. Preview by default; `--apply` writes atomically, backs up overwritten files and journals one `mcp export` record for `backup undo`. **Secret-safe by construction:** every `env`/`headers` value, secret-like argument and URL credential becomes a `${VAR}` placeholder (matched against this machine's environment when possible, otherwise derived from the key, e.g. `apiKey` → `${API_KEY}`); the preview lists the variables each machine must set, **names only**.
 - **Safe by default** — preview before apply, timestamped backups, drift protection, protected names, local symlink protection, and deterministic offline behavior.
 
 ## Quick start
@@ -37,7 +42,7 @@ npx -y github:canozturk88/wisehub --help   # …or run straight from GitHub
 npx -y github:canozturk88/wisehub init <hub-url>
 ```
 
-Pin a version with a tag or commit, for example `github:canozturk88/wisehub#v1.20.0` (or `npm i -g wisehub@1.20.0`).
+Pin a version with a tag or commit, for example `github:canozturk88/wisehub#v1.21.0` (or `npm i -g wisehub@1.21.0`).
 
 > Examples below use the primary command `wisehub <command>`. `wsh` is a short alias, and the previous `wise-skill-hub` command remains available as a legacy alias. If the CLI is not on your PATH, install it with `npm i -g wisehub` or replace `wisehub` with `npx -y github:canozturk88/wisehub`.
 >
@@ -71,6 +76,7 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wisehub mcp doctor [--live] [--timeout <ms>] [--json]` | MCP health report (hub definitions + enabled harness configs; offline; `--live` probes statically healthy servers; secret-safe) |
 | `wisehub mcp test <name> [--live] [--timeout <ms>] [--json]` | Test one hub MCP server (default static; `--live` runs `initialize` + `tools/list`; secret-safe) |
 | `wisehub mcp remove <name> [--harness <id>] [--apply] [--json] [--remove-hub-definition]` | Remove a hub MCP server from harness configs when the installed entry still equals the hub definition (preview by default; `--apply` backs up, writes atomically, journals; modified entries are skipped) |
+| `wisehub mcp export [--harness <id>[,<id>]] [--overwrite] [--apply] [--json]` | Capture this machine's MCP servers (Claude Code, Cursor, Codex configs) as secret-free hub `mcp/<name>.json` definitions — every env/header value, secret-like argument and URL credential becomes a `${VAR}` placeholder (preview by default; `--apply` writes, backs up + journals; `--overwrite` replaces a differing definition) |
 | `wisehub hooks list [--json]` | List hub hook definitions (`hooks/*.json`) |
 | `wisehub hooks status [--harness <id>] [--json]` | Show hook installation status per harness (read-only) |
 | `wisehub hooks install [name...] [--harness <id>] [--apply] [--allow-relative] [--json]` | Install hub hooks into Claude/Codex/Cursor configs (default preview; `--apply` verifies the hub signature, backs up and writes; relative commands need `--allow-relative`) |
@@ -86,6 +92,12 @@ Skill links use junctions on Windows (no administrator privileges required) and 
 | `wisehub backup list [--limit <n>] [--json]` | List backup folders and the most recent journaled operations |
 | `wisehub backup undo [--id <id>] [--apply] [--json]` | Undo the latest (or a given) journaled operation from its backup (preview by default; `--apply` restores) |
 | `wisehub backup prune [--keep-days <n>] [--apply] [--json]` | Delete backup folders older than N days (default 14; preview by default) |
+| `wisehub machine save [name] [--json]` | Remember this computer: write its secret-free state (`machines/<slug>.json`) into the hub and store it as this machine's identity |
+| `wisehub machine list [--json]` | List saved machine states (newest first; `*` marks this machine) |
+| `wisehub machine compare [target] [--all] [--check-upstream] [--json] [--md <file>]` | Compare this machine with another saved machine (default: most recent other): to install / update / only here / differs / newer here, agents, MCP, setups, harness, OS notes, excluded skills, missing env names, security findings of incoming skills — symmetric |
+| `wisehub machine sync [target] [--force] [--allow-insecure] [--apply] [--json]` | Install missing / update older skills from the shared hub repo (preview by default; `--apply` backs up, never deletes, security-scans incoming skills — a `high` finding blocks the skill unless `--allow-insecure` — then runs sync) |
+| `wisehub machine push [name] [--apply] [--update] [--no-content] [--setup] [--message <text>] [--tag <name>] [--repo <url>] [--json]` | Save this machine's state (optionally hub content + a setup) into the hub repository and push (preview by default; `--apply` commits and pushes; in-place git-backed hub or managed clone for a legacy `~/.agents` hub) |
+| `wisehub machine pull [--repo <url>] [--target <machine>] [--allow-insecure] [--json] [--apply]` | Bring this machine up to date: update the hub repo (`git pull --ff-only` / managed clone), compare with another machine, list missing env + security findings; `--apply` runs the sync |
 | `wisehub check [--json] [--strict] [--hook] [--if-stale <hours>]` | Update report (GitHub skill commits, catalog collection releases/tags vs local versions, npm tool versions, and whether the `wisehub` CLI itself is outdated — one `npm view` call); `--strict` exits 1 on outdated/errors; `--hook` prints one line only when updates exist; `--if-stale` serves a cached report younger than N hours |
 | `wisehub collection update <name> [--apply] [--json] [--add-new] [--accept-moved-tag]` | Preview/apply a catalog collection update from its GitHub tag archive (preview default; `--apply` validates targets, backs up, journals, writes atomically with rollback; `--add-new` also adds archive skills missing locally; moved tags refused unless accepted). Variants: `update --all [--fail-fast]` (every outdated collection), `update --restore [--backup-dir <dir>]` (undo the latest update) |
 | `wisehub collection add <owner/repo> [--name <collection>] [--path <prefix>] [--apply] [--json]` | Register a new collection from a GitHub repo archive (preview lists skills to add + draft `catalog.json` entries; `--apply` backs up, journals and writes) |
@@ -171,12 +183,12 @@ Any external tool can be tracked through the generic `updates` map in the user c
 
 Two layers are merged; CLI flags always take precedence:
 
-1. **User config:** `~/.wise-skill-hub/config.json` — `hub.root`, `hub.remote`/`branch`, `harnesses`, `protected`, `updates`, `lang`.
+1. **User config:** `~/.wise-skill-hub/config.json` — `hub.root`, `hub.remote`/`branch`, `harnesses`, `protected`, `updates`, `lang`, `machine`.
 2. **Company hub config:** `<hubRoot>/hub.json` — `defaultSetups`, `protected`, `updates`, `lang`, `setupSources`.
 
 Precedence: CLI flag > user config > `<hubRoot>/hub.json` > built-in defaults. `protected` is merged as a union; `updates` merge per key (user wins); `harnesses` are defined in user config and merge per field against built-in adapter defaults. `wisehub config` prints the effective result. Invalid JSON or an unsupported `lang` fails with a clear error and exit code 1 — never silently.
 
-**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. In legacy no-config mode the default follows the system locale (`LC_ALL` → `LC_MESSAGES` → `LANG` → `Intl` locale: Turkish locales get `tr`, everything else `en`); an explicit `lang` in user config or `hub.json` always wins. Every command — including `report`, `sync`, `check`, `apply`, `import-hub`, `export-hub` and `marketplace` — as well as `--help` and usage errors is localized in English and Turkish. User config also accepts `sets` / `activeSet` (skill sets, see [Sync options](#sync-options-skill-sets-drift-adoption-canonical-mode)) and per-harness `canonical` overrides; invalid types fail with `ECONFIG`.
+**Language:** with a user config the default is English (`lang: "en"`); set `"lang": "tr"` for Turkish. In legacy no-config mode the default follows the system locale (`LC_ALL` → `LC_MESSAGES` → `LANG` → `Intl` locale: Turkish locales get `tr`, everything else `en`); an explicit `lang` in user config or `hub.json` always wins. Every command — including `report`, `sync`, `check`, `apply`, `import-hub`, `export-hub` and `marketplace` — as well as `--help` and usage errors is localized in English and Turkish. User config also accepts `sets` / `activeSet` (skill sets, see [Sync options](#sync-options-skill-sets-drift-adoption-canonical-mode)) and per-harness `canonical` overrides; invalid types fail with `ECONFIG`. `machine: { name, repo, branch, exclude }` (see [Machines](#machines-pair-devices)) is user-config only — `hub.json` cannot set it; `exclude` must be an array of valid skill names.
 
 **Legacy compatibility:** when `~/.wise-skill-hub/config.json` does not exist, the CLI runs in legacy mode: hub root `~/.agents`, `claude`/`opencode`/`pi` enabled, `protected = {aso, ego-browser}`, `lang` from the system locale (`tr` on Turkish systems, otherwise `en`), skill updates via the skills CLI; no custom `updates` are configured by default.
 
@@ -224,6 +236,7 @@ If the company hub contains a `hub.json` with `defaultSetups`, those setups are 
 ├── mcp/<name>.json            # harness-independent MCP server definitions
 ├── profiles/<name>.json       # project profiles (tags + recommended setups/skills/agents/MCP)
 ├── setups/<name>.json         # recommended setups
+├── machines/<slug>.json       # saved machine states (`wisehub machine save`; names/counts/hashes only, secret-free)
 └── hub.lock.json              # optional deterministic lockfile (skill versions + content hashes)
 ```
 
@@ -902,13 +915,102 @@ wisehub sync                              # link into all harnesses
   - setup file `hub/setups/<name>.json`
   - harness agent `agents/<harness>/<file>`, harness MCP config `mcp/<harness>/<file>`
 - `apply` with no names (full update) backs up the entire hub and prints a warning.
-- **Journaled, atomic, non-overwriting:** every mutating command (`setup install/uninstall/publish`, `sync`, `collection update/add/restore`, `hooks install/remove`, `mcp remove`, `profile create`, `project apply`, `registry queue prune`, `marketplace --apply`) writes atomically, never overwrites an earlier same-day backup (`settings.json` → `settings.1.json`, `<skill>` → `<skill>.1`) and appends a record to `~/wise-skill-hub-backup-<date>/journal.jsonl`.
+- **Journaled, atomic, non-overwriting:** every mutating command (`setup install/uninstall/publish`, `sync`, `collection update/add/restore`, `hooks install/remove`, `mcp remove`, `mcp export --apply`, `machine sync --apply`, `machine push --apply`, `profile create`, `project apply`, `registry queue prune`, `marketplace --apply`) writes atomically, never overwrites an earlier same-day backup (`settings.json` → `settings.1.json`, `<skill>` → `<skill>.1`) and appends a record to `~/wise-skill-hub-backup-<date>/journal.jsonl`.
 - **`wisehub backup list [--limit <n>] [--json]`** lists backup folders and the most recent journaled operations (default 20); **`wisehub backup undo [--id <id>] [--apply] [--json]`** undoes the latest (or the given) operation from its backup — preview by default, `--apply` restores (exit 1 when nothing can be undone); **`wisehub backup prune [--keep-days <n>] [--apply] [--json]`** deletes backup folders older than N days (default 14; preview by default).
 - `sync` and `convert` of an identical copy no longer create a backup (nothing can be lost); a copy that only differs in dotfiles or symlinks is not drift.
 
+## Machines (pair devices)
+
+Whichever computer you move to — a new PC, a Mac, another Windows box — your AI environment should be ready. `wisehub machine …` works like "pair devices": any number of named machines ("Windows 1", "Mac", …) share one hub repository on your GitHub, and the comparison is symmetric for every pair (run it on either side). Secrets never travel: machine states carry names, counts and content hashes only, and MCP definitions are exported with `${VAR}` placeholders.
+
+### First machine — "Windows 1"
+
+```bash
+# One-time: which GitHub repository do the machines share?
+# Needed for a legacy ~/.agents hub (wisehub keeps a managed clone under ~/.wise-skill-hub/repos/<owner-repo>);
+# a git-backed hub created by `wisehub init <repo>` already knows its remote.
+# ~/.wise-skill-hub/config.json:  "machine": { "name": "Windows 1", "repo": "https://github.com/<you>/ai-hub.git" }
+# (or pass --repo <url> to every push/pull instead of machine.repo)
+
+wisehub mcp export --apply                        # this machine's MCP servers → secret-free mcp/<name>.json
+wisehub machine push "Windows 1" --apply --setup   # machines/windows-1.json + hub content + setups/windows-1.json → commit + push
+```
+
+Preview by default: without `--apply`, `machine push` writes nothing and runs no git command. Content is included by default (`--no-content` pushes the state file only); `--setup` also writes `setups/windows-1.json` (recommended by this machine) and creates `hub.json` with that default setup when the repository has none. `--update` runs `collection update --all` first, `--message`/`--tag` customise the commit, `--json` gives the structured plan/result. Exit 1 means nothing was pushed.
+
+### Second machine — "Mac"
+
+```bash
+npx -y github:canozturk88/wisehub init https://github.com/<you>/ai-hub.git   # git-backed hub at ~/.wise-skill-hub/hub
+wisehub machine pull                              # git pull --ff-only + compare with "Windows 1" (preview)
+wisehub machine pull --apply                      # install/update what is missing or older here, then `wisehub sync`
+wisehub machine save "Mac"                        # remember this computer (machines/mac.json + local identity)
+wisehub machine push "Mac" --apply                # publish its state so "Windows 1" can compare against it
+```
+
+Back on Windows 1, `wisehub machine pull` (or `wisehub machine compare Mac`) shows what the Mac has that Windows 1 does not; `wisehub machine pull --apply` takes it. Repeat on every further machine — `machine list` shows them all, newest first.
+
+### Reading the report
+
+`machine pull`, `machine compare` and `machine sync` print the same sections (also as `--json`, and `machine compare --md <file>` writes them as markdown). Default target is the most recently saved *other* machine; `--target <machine>` (slug or name) or `machine compare --all` picks another.
+
+| Section | Meaning | What to do |
+|---|---|---|
+| **To install** | missing here, present in the shared repo | `machine pull --apply` / `machine sync --apply` installs it (with backup) |
+| **To update** | different content and the other machine has the newer version | applied the same way; the old copy is backed up (`wisehub backup undo`) |
+| **Only here** | this machine has it, the other does not | share it: `machine push --apply` (content is included by default) |
+| **Differs — needs a decision** | different content, no version information to tell which is newer (or equal versions with different bytes) | decide manually; `machine sync <target> --force --apply` takes the other machine's copy |
+| **Newer here** | this machine has the newer version | the other machine should `machine pull` |
+| **Excluded on this machine** | skills listed in `machine.exclude` (user config) — dropped from both sides | nothing; they intentionally stay machine-specific |
+| **Missing local env** | `${VAR}` names used by the involved MCP definitions (hub `mcp/` + repo `mcp/`) that are not set here — names only, with the servers using each | set them on this machine before `wisehub sync` |
+| **Security scan — incoming skills** | `wisehub security scan` findings for the skills about to be copied | see the gate below |
+
+Then agents / MCP / setups / harness differences and OS notes (link type, command shims, exec names, path separators, file modes, case-sensitive filesystem — only when the two platforms differ). The "everything matches" line is printed only when the core comparison is empty.
+
+### The security gate and `--allow-insecure`
+
+Before `machine sync --apply` / `machine pull --apply` copies a skill from the repo, the static scanner (`wisehub security scan`) runs on exactly the skills that would be installed or updated: a `high` finding **blocks** the skill (reason `blocked-security`) unless `--allow-insecure` is given (then it is listed as "allowed with --allow-insecure"); `medium`/`low` findings are printed as warnings. The preview runs the same gate, so what preview blocks, apply blocks; an apply that leaves blocked skills exits 1 and lists them. The findings are static heuristics, not a guarantee — read them before bypassing the gate.
+
+### `machine.exclude` — "only on this machine"
+
+Some skills intentionally stay machine-specific (a Windows-only tool, an experimental copy). List their names in the **user** config (`~/.wise-skill-hub/config.json`): `"machine": { "exclude": ["my-local-tool"] }`. They are dropped from both sides of every comparison and reported under "Excluded on this machine" (here / there / here + there). Invalid values fail with `ECONFIG`.
+
+### Line endings — why hashes match across Windows and macOS
+
+`machines/<slug>.json` stores SHA-256 hashes of the working tree, so file bytes must be identical on every machine. Git's `core.autocrlf=true` (the Windows default) rewrites LF → CRLF on checkout and would make an identical skill compare as "differs". wisehub therefore keeps bytes exact:
+
+- every hub clone it makes (`init`, setup sources, the managed clone) runs `git clone -c core.autocrlf=false`, and managed clones get `core.autocrlf=false` set locally; an existing managed clone that still converts line endings is re-checked out to the committed bytes on the next pull (`renormalize-skipped-dirty` when it has local changes — nothing is overwritten).
+- `machine push --apply` on an in-place (git-backed) hub whose effective `core.autocrlf` is `true` sets `core.autocrlf=false` locally and re-checks out the tracked files (left untouched with a warning when the working tree has local changes), and creates a `.gitattributes` containing `* -text` when the repository has none. An existing `.gitattributes` is never modified; you get a warning if it has no `* -text` rule. Both steps are listed in the preview.
+
+Commit the `.gitattributes` and do not enable autocrlf in the hub repository — otherwise identical files may compare as different across machines.
+
+### Two hub modes
+
+- **Git-backed hub** (`wisehub init <repo>`; hub at `~/.wise-skill-hub/hub`): `machine push` commits and pushes in place (git commands run at the work-tree top level); `machine pull` runs `git pull --ff-only` in the hub (git itself refuses to overwrite local changes); `sync`/`pull --apply` never copy skills — the content already arrived via git — so their `--apply` value is the hub → harness fan-out (`wisehub sync`).
+- **Legacy `~/.agents` hub** (no git): needs `machine.repo` (user config) or `--repo`; wisehub keeps a managed clone under `~/.wise-skill-hub/repos/<owner-repo>` (`git pull --ff-only`, never reset; a dirty clone is refused with `dirty-worktree`), mirrors the hub areas (`skills/`, `agents/`, `mcp/`, `setups/`, `profiles/`, `hooks/`, `catalog.json`, `hub.lock.json`, `hub.signatures.json`, `hub.json`) into it by content hash on push (symlinks, dotfiles and files > 10 MB are skipped; nothing is deleted), and copies skills from the clone on sync. `machine list` / `compare` / `sync` use an existing clone without touching the network (no clone, no pull).
+
+### Limitations
+
+- No background or automatic sync: every pull and push is an explicit command.
+- `machine sync` moves skills only; agents, MCP and setup differences are reported with a hint (MCP travels through `mcp export` + push, agents/setups through the hub content).
+- Legacy hubs need `machine.repo`; without it `push`/`pull` stop with a hint (`no-repo`).
+- Cross-machine hashes depend on the line-ending rule above.
+- State files are read-only comparisons of names and hashes; they never contain file contents, env values or URLs with credentials.
+
+## MCP export (`mcp export`)
+
+`wisehub mcp export [--harness <id>[,<id>]] [--overwrite] [--apply] [--json]` captures the MCP servers configured on *this* machine — Claude Code (`~/.claude.json`), Cursor (`~/.cursor/mcp.json`), Codex (`~/.codex/config.toml`) — as harness-independent hub definitions `mcp/<name>.json` you can commit and share through the hub. Preview by default; `--apply` writes atomically, backs up an overwritten definition (never overwriting a same-day backup) and journals one `mcp export` record for `wisehub backup undo`; `--overwrite` replaces a differing existing definition (otherwise it is reported as `skip-exists`; identical → `unchanged`); `--harness` limits the sources; the first harness wins for duplicates.
+
+Security model — no secret value is ever written, printed or returned:
+
+- Every `env`/`headers` value, secret-like CLI argument (`--token=…`, `--api-key …`, `token=x`) and URL credential (userinfo password, secret-like query/fragment parameters) becomes a `${VAR}` placeholder: an exact `${VAR}` is kept; otherwise the value is matched against this machine's environment (`env[key]`, case-insensitive key, then any variable holding the same value) and replaced by that name; otherwise it is derived from the key (`apiKey` → `${API_KEY}`) and flagged `needsLocalEnv` (warning `needs-local-env`) — "set this on every machine", listed by name only.
+- Only non-secret literals stay literal: booleans, numbers and config-style values (`DEBUG`, `NODE_ENV`, `LOG_LEVEL`, `AWS_REGION`, `Content-Type`). Ordinary literals (`true`, numbers, any value shorter than 8 characters) are never turned into placeholders; secret-like keys never keep a literal.
+- Anything that cannot be represented safely makes the whole server `skip-unportable` instead of risking a leak: a token that matches no environment variable (`sk-…`, `ghp_…`, JWT, …), an unparseable URL, repeated secret-like parameters with different values, a token-like path segment. Invalid names and unparseable entries are skipped with a reason; parser error messages are never surfaced (they can echo the offending token).
+- Symlinked harness configs are not read; symlinked targets are not written. Residual risk: a positional argument or path segment that is a secret but matches neither an env value nor a known token format — review the produced `mcp/*.json` before committing.
+
 ## Cross-machine transfer (Windows ↔ macOS)
 
-Each machine has an independent hub. Use the transfer commands to move a hub between machines:
+Without a shared repository each machine has an independent hub; use the transfer commands for a one-off copy (for an ongoing multi-machine setup use [Machines](#machines-pair-devices) instead):
 
 1. `wisehub export-hub [file] [--json]` — creates `~/wisehub-export-<date>.tar.gz` (hub + lockfile + `.wisehub-manifest.json`, sha256 + size per file).
 2. Copy the archive to the other machine.
@@ -933,6 +1035,14 @@ CI (`.github/workflows/ci.yml`) runs `npm test` on every push/PR on Ubuntu and W
 
 Safety tests (`node --test test/safety.test.js`) run the CLI under a preload filesystem guard (`scripts/fs-guard.cjs`) with a temporary HOME: mutations outside the temp HOME are blocked, preview/read-only commands must leave the HOME tree byte-identical, and symlink/path-traversal inputs are verified against a canary directory.
 
+### Release process (maintainers)
+
+1. Bump `package.json` `version`, add the `CHANGELOG.md` entry, update the version literals in the READMEs, `docs/report*.md`, `docs/templates/hub-pr-ci.yml` and `site/index.html`; `npm test` must be green.
+2. Commit and push a tag `v<X.Y.Z>` — it must equal `v` + the `package.json` version.
+3. `.github/workflows/release.yml` runs on `v*` tags only: checkout, Node 22, `npm test`, "tag must match package.json version", then `npm publish --provenance --access public` through npm trusted publishing (OIDC) — no npm token is stored anywhere.
+4. The publish job is gated: it runs only when the repository variable `NPM_TRUSTED_PUBLISHING` is `enabled` (repository Settings → Secrets and variables → Actions → Variables). Until then a tag push leaves the job skipped instead of failing; set it to anything else to pause releases.
+5. npm trusted publisher (npmjs.com → package `wisehub` → Settings → Trusted Publisher → GitHub Actions): organization/user `canozturk88`, repository `wisehub`, workflow filename `release.yml`, environment name empty, "Allow npm publish" checked. **Not configured yet** — until it is (and the variable is `enabled`), publishing is done manually with a token (`npm publish` from a maintainer machine) and the workflow only exercises the test + tag check path.
+
 ## Scope and roadmap
 
 - **M1** complete: config layers, multi-harness adapters, Git hub root, `init`, `hub pull`, `report`/`sync`/`check`/`apply`.
@@ -944,6 +1054,7 @@ Safety tests (`node --test test/safety.test.js`) run the CLI under a preload fil
 - **Contribution workflow (phase 4.2)** complete: Git PR + `registry gate` CI checks with workflow/CODEOWNERS templates, optional local JSON approval queue (`registry submit`, `registry queue list|show|approve|reject`) with preview-by-default, revalidation, static security scan blocking, backups, and queue audit rows; token publish API also enforces the security scan.
 - **History, signing & stats (phase 4.4)** complete: `registry history` (Git/snapshots/lock/metadata + breaking warnings), Ed25519 `registry keygen|sign|trust-key|verify-signature`, `hub pull --verify-signature`, and opt-in local `stats.jsonl` counters (`registry stats`).
 - **Hardening + selective install (1.20.0)** complete: command-scoped help, `--version`/`--verbose`, flag allow-lists with exit code 2 for usage errors, `backup list|undo|prune` with journaled atomic writes everywhere, shell-less process spawning, Markdown-aware security scanner with a test corpus, signed hooks + relative-command refusal, key-preserving Codex TOML merge, reversible `collection update` (`--restore`, `--all`, `--add-new`, `collection add`, SHA pins), `usage`, `context`, `doctor --spec`, `mcp remove`, `setup uninstall`, `init --dry-run`, skill sets + canonical mode, `snapshot prune`, transfer integrity manifest, `marketplace` export, registry hardening (queue prune, audit `--verify`, pre-auth rate limit, response memoization).
+- **Machine sync + `mcp export` (1.21.0)** complete: named machines (`machine save|list|compare|sync|push|pull`) sharing one hub repo (in-place git-backed hub or managed clone), secret-free state files, symmetric compare report, security gate for incoming skills (`--allow-insecure`), missing local env names, `machine.exclude`, byte-exact line endings (`core.autocrlf=false`, `.gitattributes` `* -text`), `mcp export` with `${VAR}` placeholders, and the gated trusted-publishing workflow `release.yml`.
 - **Intranet SSO/roles (phase 4.3)** complete: `registry serve --trusted-proxy` (trusted-proxy CIDR boundary, forwarded user/group headers, `--roles-file` group→role mapping, optional local `--jwks-file`/JWT verification, in-memory `--rate-limit`, authorized queue/publish/audit HTTP routes, configurable `--bind`); item 4 (corporate registry) complete (phases 4.1-4.4).
 - MCP writes are supported on JSON-config harnesses (`claude`, `cursor`) and Codex TOML (`~/.codex/config.toml`, `[mcp_servers.<name>]` tables); other harnesses report `harness-mcp-unsupported`.
 - **Managed hooks:** hub-defined hooks (`hooks/*.json`) are installed/removed with `hooks list|status|install|remove` (preview by default, backups, exact-entry state tracking, symlink refusal, Claude/Codex/Cursor adapters). `hooks` capability metadata is exposed by `harnesses --json`; `doctor` validates hook definitions and `security scan` scans hook commands.
