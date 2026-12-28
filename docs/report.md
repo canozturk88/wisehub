@@ -1,6 +1,6 @@
 # wisehub — Project Report
 
-**Version:** 1.22.0 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
+**Version:** 1.23.0 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
 
 ## Executive summary
 
@@ -269,7 +269,7 @@ wisehub/
 ## Distribution and usage
 
 - Published on npm (`npm i -g wisehub`) and runnable directly from GitHub without installation (`npx -y github:canozturk88/wisehub <command>`). The primary command is `wisehub`; `wsh` is a short alias and `wise-skill-hub` remains a legacy alias.
-- Version pinning: `wisehub@1.22.0` or `github:canozturk88/wisehub#v1.22.0`.
+- Version pinning: `wisehub@1.23.0` or `github:canozturk88/wisehub#v1.23.0`.
 - Project site: <https://canozturk88.github.io/wisehub/> (static source in `site/`, deployed by `.github/workflows/pages.yml`; bilingual EN/TR, no external assets).
 - License: MIT. See `CHANGELOG.md` for release history.
 
@@ -320,7 +320,8 @@ wisehub/
 - **Landing page rebuilt, reference moved (1.21.2):** `README.md` / `README.tr.md` are now a focused landing page — a hero image and a terminal image of the real `machine pull` report (`docs/assets/`), quick start, report walkthrough, what syncs, safe-by-default, feature and command tables, FAQ — about 16 KB each. The complete manual (every command and flag, configuration, setups, registry, platform notes, release process) moved verbatim to `docs/reference.md` / `docs/reference.tr.md`. Reason: on the npm package page the shields.io badges were broken (upstream timeouts), every in-page `#link` was dead (npm gives headings no id) and the code blocks overflowed the column. `test/docs-links.test.js` keeps the README npm-safe (no in-page anchors, code lines ≤ 72 columns, under 64 KiB, absolute raw image URLs) and both languages structurally identical. The quick start now uses `machine pull --repo <hub-url>` on the second computer — the flow that shows the full report; `init <hub-url>` stays documented for Git-backed and team hubs. Product fixes in the same release: `npm`/`npx` resolve to their `.cmd` shims on Windows; a partially re-checked out repository no longer fails `machine push --apply`; `machine` report titles follow the language; report hints name `machine push --apply`; paths under the home directory are shown as `~`; `sync` prints each successful action once.
 - **Windows transfer and copy fixes (1.22.0):** `import-hub`/`export-hub` now work with both Windows tar programs (Windows' bsdtar only resolves characters of the active code page; Git's GNU tar treats the `C:` prefix as a remote host and could not resolve backslash `-C`/`-f` paths for some folders): tar receives no path — the folder is the working directory and the archive travels through a file descriptor, and a failed export leaves no half archive, and every recursive directory copy goes through `copyTree()` (`src/safe-write.js`): Node's `fs.cpSync` fast path on Windows wrote copies into a *garbled* folder when the path contained non-ASCII characters (a Turkish user name such as `Çağla`) while reporting success — this affected hub backups, `backup undo` and `import-hub`. `export-hub` reports a missing output folder clearly.
 - **Agent skill + `skill install` (1.22.0):** the skill that ships with wisehub is now a short `SKILL.md` (what to run for common requests, the rules that matter most, about 7 KB) plus a full `reference.md`, in English and Turkish — it grades A (100/100) under `wisehub eval` (was 85/B). `wisehub skill install [--apply] [--json]` installs or updates it into `<hub>/skills/wisehub` (preview by default; a differing older copy is backed up and journaled; a symlink/junction target is refused; then `sync`). Every CLI command is documented in both languages, guarded by `test/skill-install.test.js`; the landing README gained a "Let your agent run it" section.
-- **Release:** `1.22.0` (see `CHANGELOG.md`).
+- **Security scanner precision + accepted findings (1.23.0):** an argument-less `curl | sh` (also `curl \| sh` in a Markdown table) is a mention of the pattern and is now reported as low instead of high; complete commands stay high wherever they are written; the `irm … | iex` PowerShell alias is caught. `wisehub security accept <skill> [--code <code>] [--by <name>] --apply` records reviewed findings in `catalog.json` (`acceptedFindings`; preview by default, backup + journal). Accepted findings are listed but do not count for `security scan --strict`, `registry gate`, the machine security gate (which reads the repository's `catalog.json`, so an acceptance travels with the hub), the dashboard badges or `eval`. An invalid `catalog.json` disables every acceptance.
+- **Release:** `1.23.0` (see `CHANGELOG.md`).
 
 ## Known limitations
 

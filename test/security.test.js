@@ -204,7 +204,7 @@ test('cmdSecurityScan: exit kodları (high/medium/low) + --json sözleşmesi + d
   const jsonOut = [];
   assert.equal(cmdSecurityScan({ resolved: medium, json: true, log: (...a) => jsonOut.push(a.join(' ')) }), 0);
   const parsed = JSON.parse(jsonOut.join('\n'));
-  assert.deepEqual(Object.keys(parsed).sort(), ['disclaimer', 'findings', 'summary']);
+  assert.deepEqual(Object.keys(parsed).sort(), ['accepted', 'disclaimer', 'findings', 'summary']);
   assert.deepEqual(Object.keys(parsed.summary).sort(), ['filesScanned', 'high', 'low', 'medium']);
   assert.equal(parsed.summary.medium, 1);
   assert.ok(parsed.disclaimer);

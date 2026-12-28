@@ -31,7 +31,7 @@ wisehub machine pull --apply     # yalnız kullanıcı onayladıktan sonra
 | "Skill'lerim / araçlarım güncel mi?" | `wisehub check` | `wisehub apply` |
 | "Skill'lerimi eşitle / düzelt" | `wisehub sync --dry-run` | `wisehub sync` |
 | "Nelerim var? Gerçekte neleri kullanıyorum?" | `wisehub report`, `wisehub usage`, `wisehub context` | — |
-| "Hub'ım sağlıklı / güvenli mi?" | `wisehub doctor`, `wisehub security scan` | — |
+| "Hub'ım sağlıklı / güvenli mi?" | `wisehub doctor`, `wisehub security scan` | `wisehub security accept <skill>` — yalnız kullanıcının inceleyip kabul ettiği bir bulgu |
 | "Diğer bilgisayarımda ne var?" | `wisehub machine list`, `wisehub machine compare` | — |
 | "Bu bilgisayarı diğerim gibi ayarla" | `wisehub machine pull` | `wisehub machine pull --apply` |
 | "Bu bilgisayarı paylaş / yedekle" | `wisehub machine push "Ad"` | `wisehub machine push "Ad" --apply` |
@@ -66,7 +66,7 @@ wisehub machine pull --apply     # yalnız kullanıcı onayladıktan sonra
 2. **Farklılaşan kopyanın üzerine asla yazma.** DRIFT uyarısı (kopya ≠ hub) kullanıcıya bildirilir, düzeltilmez. Korunan adlar (varsayılan `aso`, `ego-browser`) ve hub'ın dışına işaret eden linkler olduğu gibi bırakılır.
 3. **Gizliler gizli kalır.** Makine durumları ve `mcp export` çıktısı yalnız adlar taşır: env değerleri `${VAR}` yer tutucusuna dönüşür, "Eksik yerel değişkenler" bölümü değişken adlarını listeler. Env değerlerini, token'ları ve API anahtarlarını asla yazdırma.
 4. **Ağ ve git yalnız kullanıcı istediğinde.** `check`, `apply`, `collection add` / `collection update`, `setup list --refresh`, `init`, `hub pull`, `machine pull`, `machine push --apply`, `eval --model`, `mcp test --live` ve registry sunucusu ağa ya da git'e dokunur; `--upstream`, `--check-upstream` ya da `--live` bayrağı da isteğe bağlı ağ açar. Gerisi çevrimdışıdır. `scan`, `doctor`, `security scan` ve `deps` asla `.env*` dosyalarını okumaz.
-5. **Güvenlik kapısı.** Yüksek şiddette bulgusu olan bir skill `machine sync --apply` / `machine pull --apply` tarafından engellenir; `--allow-insecure` bayrağını yalnız kullanıcı bulguları açıkça kabul ettiyse kullan.
+5. **Güvenlik kapısı.** Yüksek şiddette bulgusu olan bir skill `machine sync --apply` / `machine pull --apply` tarafından engellenir; `--allow-insecure` bayrağını yalnız kullanıcı bulguları açıkça kabul ettiyse kullan; incelenmiş bir bulgu `wisehub security accept <skill> --apply` ile bir kez kaydedilebilir (`catalog.json`'a yazar).
 6. **Paylaşılan depolar.** Makineler arasında paylaşılan bir hub deposunda asla `core.autocrlf` açma: wisehub `core.autocrlf=false` ile klonlar ve içerik hash'leri Windows ile macOS'ta eşleşsin diye `.gitattributes` (`* -text`) yazar.
 7. **Sunucular yerelde kalır.** `registry serve` ve `serve` yalnız `127.0.0.1` dinler; asla dışarıya açma ve registry token'ını asla yazdırma.
 8. **Çıkış kodları.** 0 = tamam (önizlemeler dahil); 1 = komut çalıştı ve sorun buldu (✗ satırlarını göster); 2 = kullanım hatası — hiçbir şey çalışmadı; `wisehub <komut> --help` ile çağrıyı düzelt.

@@ -2,6 +2,25 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.23.0] - 2026-12-28
+
+A more precise security scanner and a way to record findings that the hub maintainers have reviewed and accepted. The starting point was a real hub with three `high` findings: two were text that names the `curl | sh` pattern, one was Unity's official installer command. Tests total 635 (634 passing on Windows — also with an 8.3 short temp path, with bsdtar and with GNU tar resolved first — and 628 passing on Linux; the rest are platform-only skips).
+
+### Added
+
+- **`wisehub security accept <skill> [--code <code>] [--by <name>] [--apply] [--json]`** records a skill's current high/medium findings (or the given codes) as accepted in `catalog.json`: `items["skills/<skill>"].acceptedFindings`. Default is preview; `--apply` backs up an existing file, writes atomically and journals the write (`backup undo` reverts it). Without `--code` every current high/medium finding code of the skill is accepted; `--code` must name codes that are current findings of that skill; `--by` is stored as `reviewedBy`. `--json` returns `{ ok, applied, skill, item, codes, findings, file, backup, acceptedNow, remaining }`.
+- **Accepted findings are listed but not counted.** `scanSecurity` returns them under `accepted` instead of `findings`. `security scan` prints them with `✓ … (accepted in catalog.json)` and adds `· N accepted` to its summary; they no longer affect the `--strict` exit code, `registry gate`, the machine security gate (`machine sync --apply`, `machine pull --apply`), the dashboard badges or the `eval` score. The machine gate reads the repository's `catalog.json`, so an acceptance made on one computer travels with the hub; the machine report shows `N finding(s) accepted in catalog.json (not blocking)`. Dashboard badges show `N accepted` and the details dialog lists the accepted findings under "Show accepted". `catalog.json` gains the optional item field `acceptedFindings` (at most 20 codes, each one of wisehub's own `security.*` codes; duplicates dropped, sorted). **Fail closed:** an invalid `catalog.json` disables every acceptance until it is fixed, and `security accept --apply` refuses to write over a broken file.
+
+### Changed
+
+- **The security scanner tells a mention from a command.** `security.remote-code-exec` was `high` for any line matching `curl … | sh`, including text that only names the pattern: "never `curl \| sh`" in a skill's own `SECURITY.md`, or "`curl | sh` install" in a changelog. An argument-less `curl | sh` (also with the Markdown-escaped `\|`) is now reported as `low` with `context: "mention"`. A complete command (`curl -fsSL https://… | bash`) keeps `high` wherever it is written — code block, inline code or plain prose — and so do all other remote-code-execution forms.
+- **`irm` and `Invoke-RestMethod` are caught.** `irm https://…/install.ps1 | iex`, the PowerShell alias of the already-detected `iwr … | iex`, was a false negative on the line right next to a reported finding.
+- **Docs.** The reference manual (EN/TR) covers the precision rule, accepted findings, the new `catalog.json` field and the gate; the bundled agent skill documents `security accept` and the rule for using it (accept only what the user has reviewed); the README's "Safe by default" list mentions accepting a reviewed finding.
+
+### Tests
+
+- `test/security-accept.test.js` (11 tests): mention versus command classification, the `irm` alias, acceptance in the scan, the registry gate and the catalog data (badges, details, hub health), fail-closed behaviour on an invalid `catalog.json`, `catalog.json` validation, the machine gate reading the repository's `catalog.json`, `security accept` end to end (preview, creating the file, merging into an existing file with backup and journal, refusals) and the CLI (exit codes 0/1/2, `--json`, Turkish output). Four existing assertions were widened for the additive shapes: `security scan --json` now also has `accepted`, and the machine security gate result has `accepted`.
+
 ## [1.22.0] - 2026-12-28
 
 Feature release: the agent skill that ships with wisehub can now be installed with one command, and the skill itself was rebuilt for the agents that read it. Tests total 624 (623 passing on Windows — also with an 8.3 short temp path like the CI runners and with a non-default temp folder — and 617 passing on Linux; the rest are platform-only skips).

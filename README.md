@@ -120,7 +120,7 @@ Nothing is deleted, and the preview shows exactly what `--apply` would do. Detai
 
 > - **Preview before every change** — `machine pull`, `machine push`, `mcp export`, `setup install`, `collection update` and `hooks install` print the plan first and write only with `--apply`; `sync` prints its plan first and supports `--dry-run`.
 > - **Timestamped backups + undo** — every write is backed up under `~/wise-skill-hub-backup-<date>/`; `wisehub backup undo` restores the latest journaled operation.
-> - **Incoming skills are scanned** — before `machine sync --apply` / `machine pull --apply` copies a skill, `security scan` runs on it; a `high` finding blocks it unless you pass `--allow-insecure`.
+> - **Incoming skills are scanned** — before `machine sync --apply` / `machine pull --apply` copies a skill, `security scan` runs on it; a `high` finding blocks it unless you pass `--allow-insecure`. A finding you have reviewed can be accepted once with `wisehub security accept <skill> --apply`; the note lives in the hub's `catalog.json`, so it travels with the hub.
 > - **Secret-free machine states** — `machines/<slug>.json` holds names, counts and content hashes only; MCP definitions carry `${VAR}` placeholders, and the report lists missing variable *names*, never values.
 > - **No account, no telemetry** — network access happens only when a command needs it: your Git repository, GitHub and npm for updates and installs, and the optional `eval --model` endpoint you configure.
 
@@ -187,7 +187,7 @@ npm i -g wisehub    # npm package: adds `wisehub` to PATH
 npx -y github:canozturk88/wisehub --help   # or run straight from GitHub
 ```
 
-Pin a version with `wisehub@1.22.0` or `github:canozturk88/wisehub#v1.22.0`. `wsh` is a short alias, and the previous `wise-skill-hub` command keeps working: the state directory (`~/.wise-skill-hub/`), the backup folders and the `WISE_SKILL_HUB_*` variables keep their names, so existing installations continue without migration.
+Pin a version with `wisehub@1.23.0` or `github:canozturk88/wisehub#v1.23.0`. `wsh` is a short alias, and the previous `wise-skill-hub` command keeps working: the state directory (`~/.wise-skill-hub/`), the backup folders and the `WISE_SKILL_HUB_*` variables keep their names, so existing installations continue without migration.
 
 ## Let your agent run it
 

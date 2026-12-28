@@ -121,17 +121,20 @@ function resolvedForRepo(resolved, repoDir) {
       setupsDir: at('setups'),
       profilesDir: at('profiles'),
       hubConfigFile: at('hub.json'),
+      // Kabul edilmiş bulgular (acceptedFindings) repodaki catalog.json'dan okunur: kabul hub'la birlikte taşınır.
+      catalogFile: at('catalog.json'),
     },
   };
 }
 
 /**
  * Repo dizinindeki `names` skill'lerini statik tarar. Tek tarama; bulgular skills/<name>/… önekine göre filtrelenir.
+ * Katalogda kabul edilmiş bulgular `findings`/`summary` dışında tutulur ve `accepted` altında sayılır.
  * @param {{ resolved: object, sourceDir: string|null, names: string[], scanImpl?: Function }} opts
- * @returns {{ scanned: number, findings: Record<string, Array<{ severity: string, code: string, file: string, line: number, message: string }>>, summary: { high: number, medium: number, low: number } }}
+ * @returns {{ scanned: number, findings: Record<string, Array<object>>, summary: { high: number, medium: number, low: number }, accepted: Record<string, Array<object>> }}
  */
 function scanIncomingSkills({ resolved, sourceDir, names, scanImpl = security.scanSecurity } = {}) {
-  const result = { scanned: 0, findings: {}, summary: { high: 0, medium: 0, low: 0 } };
+  const result = { scanned: 0, findings: {}, summary: { high: 0, medium: 0, low: 0 }, accepted: {} };
   const wanted = new Set(uniqueStrings(Array.isArray(names) ? names : []));
   if (!wanted.size || typeof sourceDir !== 'string' || !sourceDir) return result;
   for (const name of wanted) {
@@ -143,13 +146,23 @@ function scanIncomingSkills({ resolved, sourceDir, names, scanImpl = security.sc
   } catch {
     return result;
   }
-  for (const f of (report && Array.isArray(report.findings) ? report.findings : [])) {
+  const skillOf = (f) => {
     const rel = String((f && f.file) || '').replace(/\\/g, '/');
     const m = /^skills\/([^/]+)\//.exec(rel);
-    if (!m || !wanted.has(m[1])) continue;
-    if (!result.findings[m[1]]) result.findings[m[1]] = [];
-    result.findings[m[1]].push({ severity: f.severity, code: f.code, file: rel, line: f.line, message: f.message });
+    return m && wanted.has(m[1]) ? { name: m[1], rel } : null;
+  };
+  for (const f of (report && Array.isArray(report.findings) ? report.findings : [])) {
+    const hit = skillOf(f);
+    if (!hit) continue;
+    if (!result.findings[hit.name]) result.findings[hit.name] = [];
+    result.findings[hit.name].push({ severity: f.severity, code: f.code, file: hit.rel, line: f.line, message: f.message });
     if (Object.prototype.hasOwnProperty.call(result.summary, f.severity)) result.summary[f.severity] += 1;
+  }
+  for (const f of (report && Array.isArray(report.accepted) ? report.accepted : [])) {
+    const hit = skillOf(f);
+    if (!hit) continue;
+    if (!result.accepted[hit.name]) result.accepted[hit.name] = [];
+    result.accepted[hit.name].push({ severity: f.severity, code: f.code, file: hit.rel, line: f.line, message: f.message });
   }
   return result;
 }
@@ -166,7 +179,8 @@ function gateEntry(name, findings) {
 
 /**
  * Gelen skill'ler için kapı: high bulgusu içerenler --allow-insecure yoksa `blocked`; diğer tüm bulgular `warnings`.
- * @returns {{ scanned: number, blocked: Array<object>, warnings: Array<object> }}
+ * catalog.json'da kabul edilmiş bulgular (acceptedFindings) kapıyı durdurmaz; `accepted` altında raporlanır.
+ * @returns {{ scanned: number, blocked: Array<object>, warnings: Array<object>, accepted: Array<{ name: string, count: number }> }}
  */
 function securityGate({ resolved, sourceDir, names, allowInsecure = false, scanImpl } = {}) {
   const scan = scanIncomingSkills({ resolved, sourceDir, names, scanImpl });
@@ -179,7 +193,11 @@ function securityGate({ resolved, sourceDir, names, allowInsecure = false, scanI
     if (entry.high && !allowInsecure) blocked.push(entry);
     else warnings.push(entry);
   }
-  return { scanned: scan.scanned, blocked, warnings };
+  const accepted = [];
+  for (const name of Object.keys(scan.accepted).sort(compareStrings)) {
+    accepted.push({ name, count: scan.accepted[name].length });
+  }
+  return { scanned: scan.scanned, blocked, warnings, accepted };
 }
 
 /**
@@ -224,6 +242,9 @@ function securityLines(ctx, sec) {
     if (w.high) lines.push(T('machine.extras.allowedHigh', { name: w.name, count: w.high }));
     else lines.push(T('machine.extras.warnSkill', { name: w.name, count: w.findings.length, medium: w.medium, low: w.low }));
     for (const f of w.findings) lines.push(findingLine(T, f));
+  }
+  for (const a of (sec && sec.accepted) || []) {
+    lines.push(T('machine.extras.accepted', { name: a.name, count: a.count }));
   }
   return lines;
 }

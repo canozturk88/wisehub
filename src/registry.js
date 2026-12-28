@@ -283,9 +283,11 @@ function trustBadgeItems(badges) {
     const high = Number(s.high) || 0;
     const medium = Number(s.medium) || 0;
     const low = Number(s.low) || 0;
+    const accepted = Number(s.accepted) || 0;
     if (high) bits.push(`${high} high`);
     if (medium) bits.push(`${medium} medium`);
     if (low) bits.push(`${low} low`);
+    if (accepted) bits.push(`${accepted} accepted`);
     out.push({ text: `security: ${bits.length ? bits.join(', ') : 'ok'}`, tone: toneForStatus(s.status), topic: 'security' });
   }
   if (badges.eval && typeof badges.eval === 'object') {
@@ -467,14 +469,16 @@ function healthBadges(health, hasGitHubSource = false) {
     const high = Number(health.security.high) || 0;
     const medium = Number(health.security.medium) || 0;
     const low = Number(health.security.low) || 0;
+    const accepted = Number(health.security.accepted) || 0;
     const tone = high > 0 ? 'error' : medium > 0 ? 'warn' : low > 0 ? 'muted' : 'ok';
     const bits = [];
     if (high) bits.push(`${high} high`);
     if (medium) bits.push(`${medium} medium`);
     if (low) bits.push(`${low} low`);
-    const label = bits.length
+    if (accepted) bits.push(`${accepted} accepted`);
+    const label = (high || medium || low)
       ? `security: ${bits.join(', ')}${(!high && !medium && low) ? ' (advisory)' : ''}`
-      : 'security: ok';
+      : (accepted ? `security: ok (${accepted} accepted)` : 'security: ok');
     items.push(`<button type="button" class="badge ${tone} badge-btn" data-health-topic="security" title="View details">${escapeHtml(label)}</button>`);
   }
   if (health.eval) {
@@ -973,7 +977,7 @@ a.badge-link:hover{border-color:var(--accent);color:var(--accent)}
           <div class="info-item"><span class="badge status status-approved">approved</span><span><strong>Catalog status.</strong> Approved item; alternatives are <code>draft</code>, <code>deprecated</code>, <code>quarantined</code> (from <code>catalog.json</code>; default is approved).</span></div>
           <div class="info-item"><span class="badge status status-unknown">unknown</span><span><strong>Status unknown.</strong> <code>catalog.json</code> could not be read or is invalid, so no item status can be trusted (quarantines included). Fix the file; until then nothing is treated as approved by default.</span></div>
           <div class="info-item"><span class="badge ok">doctor: ok</span><span><strong>Static health.</strong> No errors or warnings; informational findings are advisory.</span></div>
-          <div class="info-item"><span class="badge ok">security: ok</span><span><strong>Static heuristic scan.</strong> No risky pattern found; high/medium/low counts, low-only is advisory.</span></div>
+          <div class="info-item"><span class="badge ok">security: ok</span><span><strong>Static heuristic scan.</strong> No risky pattern found; high/medium/low counts, low-only is advisory. Findings accepted in <code>catalog.json</code> (<code>acceptedFindings</code>) are listed but not counted.</span></div>
           <div class="info-item"><span class="badge ok">eval: A (95)</span><span><strong>Offline quality score</strong> 0-100 (A-F): metadata, structure, documentation, safety, clarity.</span></div>
           <div class="info-item"><span class="badge ok">deps: ok</span><span><strong>Dependency check.</strong> No missing hub refs, cycles, or invalid <code>deps.json</code>.</span></div>
           <div class="info-item"><span class="badge muted">lock: missing</span><span><strong>Lock state.</strong> No <code>hub.lock.json</code> yet; not a skill error. <code>wisehub lock --apply</code> pins versions/hashes; states: locked, changed, unlocked, invalid.</span></div>
@@ -1264,6 +1268,7 @@ a.badge-link:hover{border-color:var(--accent);color:var(--accent)}
       var body = el('div', 'detail-msg');
       if (opts.itemLabel && issue._item) body.appendChild(el('div', 'detail-location', issue._item));
       body.appendChild(el('div', '', issue.message || '(no message)'));
+      if (issue.accepted) body.appendChild(el('div', 'detail-location', 'accepted in catalog.json — listed for transparency, not counted'));
       var bits = [];
       if (issue.file) bits.push(issue.file + (issue.line ? ':' + issue.line : ''));
       if (issue.code) bits.push(issue.code);
@@ -1423,12 +1428,15 @@ a.badge-link:hover{border-color:var(--accent);color:var(--accent)}
       return;
     }
     if (topic === 'security') {
-      var findings = allIssues(data, 'security');
+      var allSecurity = allIssues(data, 'security').filter(Boolean);
+      var acceptedFindings = allSecurity.filter(function (x) { return x.accepted; });
+      var findings = allSecurity.filter(function (x) { return !x.accepted; });
       var sh = health.security || {};
       var summaryS = el('div', 'detail-summary');
       summaryS.appendChild(el('span', 'badge error', (Number(sh.high) || 0) + ' high'));
       summaryS.appendChild(el('span', 'badge warn', (Number(sh.medium) || 0) + ' medium'));
       summaryS.appendChild(el('span', 'badge muted', (Number(sh.low) || 0) + ' low'));
+      if (acceptedFindings.length) summaryS.appendChild(el('span', 'badge muted', acceptedFindings.length + ' accepted'));
       detailBody.appendChild(summaryS);
       var secS = el('section', 'detail-section');
       var hs = el('h3');
@@ -1436,7 +1444,13 @@ a.badge-link:hover{border-color:var(--accent);color:var(--accent)}
       hs.appendChild(el('span', 'count', String(findings.length)));
       secS.appendChild(hs);
       if (findings.length) secS.appendChild(issueList(findings, { itemLabel: true }));
-      else secS.appendChild(el('p', 'detail-empty', 'No security findings.'));
+      else secS.appendChild(el('p', 'detail-empty', acceptedFindings.length ? 'No findings that count: every finding of this hub is accepted in catalog.json.' : 'No security findings.'));
+      if (acceptedFindings.length) {
+        var acceptedS = el('details', 'detail-more');
+        acceptedS.appendChild(el('summary', '', 'Show accepted (' + acceptedFindings.length + ')'));
+        acceptedS.appendChild(issueList(acceptedFindings, { itemLabel: true }));
+        secS.appendChild(acceptedS);
+      }
       detailBody.appendChild(secS);
       return;
     }

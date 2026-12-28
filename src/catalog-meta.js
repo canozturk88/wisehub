@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { isValidName } = require('./setups.js');
-const { SECURITY_PATTERNS } = require('./security.js');
+const { SECURITY_PATTERNS, FINDING_CODES } = require('./security.js');
 
 const CATALOG_META_VERSION = 1;
 const CATALOG_META_FILE = 'catalog.json';
@@ -16,6 +16,9 @@ const MAX_CATALOG_ITEMS = 5000;
 const MAX_KEY_LENGTH = 200;
 const MAX_TAGS = 20;
 const MAX_TAG_LENGTH = 40;
+// Öğe başına kabul edilebilecek en fazla bulgu kodu (`acceptedFindings`).
+const MAX_ACCEPTED_FINDINGS = 20;
+const KNOWN_FINDING_CODES = new Set(Array.isArray(FINDING_CODES) ? FINDING_CODES : SECURITY_PATTERNS.map((p) => p.code));
 
 const SINGLE_LINE_LIMITS = {
   owner: 80,
@@ -32,6 +35,8 @@ const MULTILINE_LIMITS = {
 };
 const ALLOWED_FIELDS = [
   'owner', 'team', 'collection', 'source', 'sourceVersion', 'status', 'tags', 'notes', 'changelog', 'replacement', 'reviewedBy', 'updatedAt',
+  // Bilinçli kabul edilmiş güvenlik bulgusu kodları (ör. "security.remote-code-exec"): tarama bunları saymaz.
+  'acceptedFindings',
 ];
 
 const CONTROL_SINGLE_RE = /[\x00-\x1f\x7f]/;
@@ -100,6 +105,17 @@ function invalid(error) {
   return { ok: false, error };
 }
 
+// Kabul edilmiş bulgu kodları: bilinen kodlardan oluşan dizgi dizisi; yinelenenler atlanır, sıralı döner.
+function normalizeAcceptedFindings(value) {
+  if (!Array.isArray(value) || value.length > MAX_ACCEPTED_FINDINGS) return null;
+  const out = [];
+  for (const raw of value) {
+    if (typeof raw !== 'string' || !KNOWN_FINDING_CODES.has(raw)) return null;
+    if (!out.includes(raw)) out.push(raw);
+  }
+  return out.sort();
+}
+
 function validateEntry(raw) {
   if (!isPlainObject(raw)) return invalid('invalid-entry');
   for (const key of Object.keys(raw)) {
@@ -131,6 +147,11 @@ function validateEntry(raw) {
     const updatedAt = normalizeUpdatedAt(raw.updatedAt);
     if (updatedAt === null) return invalid('invalid-field');
     out.updatedAt = updatedAt;
+  }
+  if (raw.acceptedFindings !== undefined) {
+    const accepted = normalizeAcceptedFindings(raw.acceptedFindings);
+    if (accepted === null) return invalid('invalid-field');
+    if (accepted.length) out.acceptedFindings = accepted;
   }
   return { ok: true, meta: out };
 }
@@ -206,6 +227,7 @@ module.exports = {
   CATALOG_STATUSES,
   DEFAULT_STATUS,
   MAX_CATALOG_BYTES,
+  MAX_ACCEPTED_FINDINGS,
   validateCatalogMetadata,
   loadCatalogMetadata,
 };

@@ -186,7 +186,8 @@ function buildCatalog({ resolved, items, metadataResult } = {}) {
     }
   }
 
-  // Security: findings under skills/<name>/..., agents/<name>.md, mcp/<name>.json
+  // Security: findings under skills/<name>/..., agents/<name>.md, mcp/<name>.json.
+  // Katalogda kabul edilmiş bulgular sayılmaz: rozette yalnız `accepted` sayısı olarak, ayrıntıda `accepted: true` ile görünür.
   if (security) {
     const counts = new Map();
     for (const entry of existing) {
@@ -194,8 +195,8 @@ function buildCatalog({ resolved, items, metadataResult } = {}) {
         counts.set(entry.key, { high: 0, medium: 0, low: 0 });
       }
     }
-    for (const finding of Array.isArray(security.findings) ? security.findings : []) {
-      if (!finding || typeof finding.file !== 'string') continue;
+    const bucketOf = (finding) => {
+      if (!finding || typeof finding.file !== 'string') return null;
       let type = null;
       let name = null;
       let m = /^skills\/([^/]+)\//.exec(finding.file);
@@ -209,14 +210,18 @@ function buildCatalog({ resolved, items, metadataResult } = {}) {
         type = 'mcp';
         name = m[1];
       }
-      if (!type) continue;
+      if (!type) return null;
       const key = itemKey(type, name);
       const c = counts.get(key);
-      if (!c) continue;
+      return c ? { c, detailEntry: entries.get(key) } : null;
+    };
+    for (const finding of Array.isArray(security.findings) ? security.findings : []) {
+      const bucket = bucketOf(finding);
+      if (!bucket) continue;
+      const { c, detailEntry } = bucket;
       if (finding.severity === 'high') c.high += 1;
       else if (finding.severity === 'medium') c.medium += 1;
       else if (finding.severity === 'low') c.low += 1;
-      const detailEntry = entries.get(key);
       if (detailEntry && detailEntry.details) {
         detailEntry.details.security.push({
           severity: finding.severity,
@@ -224,6 +229,22 @@ function buildCatalog({ resolved, items, metadataResult } = {}) {
           file: finding.file,
           line: finding.line,
           message: sanitizeDetailMessage(finding.message),
+        });
+      }
+    }
+    for (const finding of Array.isArray(security.accepted) ? security.accepted : []) {
+      const bucket = bucketOf(finding);
+      if (!bucket) continue;
+      const { c, detailEntry } = bucket;
+      c.accepted = (c.accepted || 0) + 1;
+      if (detailEntry && detailEntry.details) {
+        detailEntry.details.security.push({
+          severity: finding.severity,
+          code: finding.code,
+          file: finding.file,
+          line: finding.line,
+          message: sanitizeDetailMessage(finding.message),
+          accepted: true,
         });
       }
     }
@@ -337,6 +358,7 @@ function buildCatalog({ resolved, items, metadataResult } = {}) {
       medium: security.summary.medium,
       low: security.summary.low,
       filesScanned: security.summary.filesScanned,
+      ...(Array.isArray(security.accepted) && security.accepted.length ? { accepted: security.accepted.length } : {}),
     } : null,
     eval: evalRes ? {
       average: evalRes.summary.average,

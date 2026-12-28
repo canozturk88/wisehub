@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { resolveConfig } = require('./config.js');
+const { writeJsonAtomic, backupFile, appendJournal } = require('./safe-write.js');
 const { t } = require('./messages.js');
 
 const DISCLAIMER = 'Static heuristic scan; not a security guarantee. Review findings manually.';
@@ -16,6 +17,70 @@ const RM_TARGET = String.raw`["']?(?:\/(?:[\s*"']|$)|\/(?:etc|usr|home)(?:\/|[\s
 const RM_FLAG = (long, short) => String.raw`(?=[^\n]*?(?<!\S)(?:-[a-z]*${short}[a-z]*|--${long})(?!\S))`;
 const SHELL = String.raw`(?:sh|bash|zsh|dash|pwsh|powershell)`;
 const FETCH = String.raw`(?:curl|wget)`;
+
+// "Uzaktan kod çalıştırma" biçimleri. [0] fetch | shell: gerçek komutun her zaman bir argümanı (URL/bayrak) vardır;
+// ARGÜMANSIZ hali (`curl | sh`, Markdown tablosunda `curl \| sh`) çalıştırılabilir bir komut değil, kalıbın adıdır —
+// çoğunlukla güvenlik notunda ("never `curl \| sh`") ya da açıklama metninde geçer (1.23.0).
+const REMOTE_CODE_EXEC_FORMS = [
+  String.raw`\b${FETCH}\b[^\n|]*\|\s*${SHELL}\b`,
+  String.raw`\b(?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]*\|\s*(?:iex|Invoke-Expression)\b`,
+  String.raw`\bbase64\s+(-d|--decode)[^\n]*\|\s*(sh|bash)\b`,
+  // bash <(curl …) / sh -c "$(curl …)" / eval "$(wget …)"
+  String.raw`\b(?:bash|zsh|sh|dash)\s+<\(\s*${FETCH}\b`,
+  String.raw`\b(?:bash|zsh|sh|dash)\s+-c\s+["']?\$\(\s*${FETCH}\b`,
+  String.raw`\beval\s+["']?\$\(\s*${FETCH}\b`,
+  // iex (iwr …) / Invoke-Expression (New-Object Net.WebClient)
+  String.raw`\b(?:iex|Invoke-Expression)\s+["']?\(\s*(?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod|New-Object\s+(?:System\.)?Net\.WebClient)\b`,
+  // İndir sonra çalıştır (boru olmadan): curl … -o <dosya> && sh <dosya>
+  String.raw`\b${FETCH}\b[^\n]*?\s(?:-[a-z]*o|--output|--remote-name)\b[^\n]*?&&\s*(?:sh|bash|zsh|pwsh|powershell|node|python[23]?|chmod\s+\+x)\b`,
+];
+const FETCH_PIPE_SHELL_RE = new RegExp(String.raw`\b${FETCH}\b([^\n|]*)\|\s*${SHELL}\b`, 'gi');
+const REMOTE_CODE_EXEC_OTHER_RE = new RegExp(REMOTE_CODE_EXEC_FORMS.slice(1).join('|'), 'i');
+
+// Satır yalnız ARGÜMANSIZ fetch|shell geçiyorsa true: eşleşmelerden en az biri var, hepsi argümansız ve
+// satırda başka bir uzaktan kod çalıştırma biçimi (iex (iwr …), bash <(curl …), indir-sonra-çalıştır …) yok.
+function isFetchPipeMention(lineText) {
+  if (REMOTE_CODE_EXEC_OTHER_RE.test(lineText)) return false;
+  const normalized = lineText.replace(/\\\|/g, '|');
+  let matches = 0;
+  let bare = 0;
+  for (const m of normalized.matchAll(FETCH_PIPE_SHELL_RE)) {
+    matches += 1;
+    if (String(m[1]).trim() === '') bare += 1;
+  }
+  return matches > 0 && matches === bare;
+}
+
+// Katalog kabulü: `catalog.json` öğesinde `acceptedFindings` ile listelenen kodlar o öğe için bilinçli kabul
+// edilmiştir; tarama sonucunda `findings` yerine `accepted` altında raporlanır (kapılar ve puanlar saymaz).
+// Geçersiz/güvenli olmayan catalog.json hiçbir kabulü etkinleştirmez (loadCatalogMetadata yalnız geçerli dosya döndürür).
+function itemKeyOf(file) {
+  const parts = String(file || '').split('/');
+  if (parts.length < 2) return null;
+  const [type, second] = parts;
+  if (type === 'skills') return `skills/${second}`;
+  if (type === 'agents' || type === 'mcp' || type === 'setups' || type === 'profiles') return `${type}/${second.replace(/\.(md|json)$/i, '')}`;
+  return null;
+}
+
+function acceptedCodesByItem(resolved) {
+  let meta;
+  try {
+    // Geçici require: catalog-meta.js bu modülü yüklüyor (SECURITY_PATTERNS); döngüyü yükleme anında değil çağrıda çözeriz.
+    // eslint-disable-next-line import/no-dynamic-require, global-require
+    const { loadCatalogMetadata } = require('./catalog-meta.js');
+    meta = loadCatalogMetadata({ resolved });
+  } catch {
+    return null;
+  }
+  if (!meta || meta.status !== 'ok') return null;
+  const map = new Map();
+  for (const [key, entry] of Object.entries(meta.items || {})) {
+    const codes = Array.isArray(entry && entry.acceptedFindings) ? entry.acceptedFindings : [];
+    if (codes.length) map.set(key, new Set(codes));
+  }
+  return map.size ? map : null;
+}
 
 // Satır bazlı statik desenler. scope 'prompt' yalnız skills/ + agents/ dosyalarında aranır.
 const SECURITY_PATTERNS = [
@@ -38,19 +103,7 @@ const SECURITY_PATTERNS = [
     code: 'security.remote-code-exec',
     severity: 'high',
     scope: 'text',
-    regex: new RegExp([
-      String.raw`\b${FETCH}\b[^\n|]*\|\s*${SHELL}\b`,
-      String.raw`\b(?:iwr|Invoke-WebRequest)\b[^\n|]*\|\s*(?:iex|Invoke-Expression)\b`,
-      String.raw`\bbase64\s+(-d|--decode)[^\n]*\|\s*(sh|bash)\b`,
-      // bash <(curl …) / sh -c "$(curl …)" / eval "$(wget …)"
-      String.raw`\b(?:bash|zsh|sh|dash)\s+<\(\s*${FETCH}\b`,
-      String.raw`\b(?:bash|zsh|sh|dash)\s+-c\s+["']?\$\(\s*${FETCH}\b`,
-      String.raw`\beval\s+["']?\$\(\s*${FETCH}\b`,
-      // iex (iwr …) / Invoke-Expression (New-Object Net.WebClient)
-      String.raw`\b(?:iex|Invoke-Expression)\s+["']?\(\s*(?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod|New-Object\s+(?:System\.)?Net\.WebClient)\b`,
-      // İndir sonra çalıştır (boru olmadan): curl … -o <dosya> && sh <dosya>
-      String.raw`\b${FETCH}\b[^\n]*?\s(?:-[a-z]*o|--output|--remote-name)\b[^\n]*?&&\s*(?:sh|bash|zsh|pwsh|powershell|node|python[23]?|chmod\s+\+x)\b`,
-    ].join('|'), 'i'),
+    regex: new RegExp(REMOTE_CODE_EXEC_FORMS.join('|'), 'i'),
   },
   {
     code: 'security.encoded-command',
@@ -107,6 +160,7 @@ const SECURITY_PATTERNS = [
 // kod/dokümanlarda kimlik bilgisi yolu için erişim fiili bağlamı aranır.
 // Markdown benzeri talimat dosyalarında (`# Başlık`, `* madde` gerçek içerik) yalnız HTML yorumları atlanır;
 // kod/config dosyalarında ve bilinmeyen uzantılarda satır yorumu kuralı (bugünkü davranış) korunur.
+const FINDING_CODES = SECURITY_PATTERNS.map((p) => p.code);
 const COMMENT_LINE_RE = /^\s*(?:\/\/|\/\*|\*|<!--|#|;)/;
 const INSTRUCTION_DOC_EXT_RE = /\.(?:md|markdown|mdx|txt|rst)$/i;
 const CODE_FILE_EXT_RE = /\.(?:[cm]?js|jsx|tsx?|py|rb|sh|bash|zsh|fish|ps1|psm1|psd1|bat|cmd|json|jsonc|json5|ya?ml|toml|ini|cfg|conf|properties|env|sql|go|rs|java|kt|kts|c|h|cc|cpp|hpp|cs|php|pl|lua|vim|el|ex|exs|erl|hs|ml|vue|svelte|graphql|gql|proto|tf|hcl|cmake|gradle|editorconfig)$/i;
@@ -368,7 +422,7 @@ function collectHubFile(file, out) {
   if (text !== null) out.push({ full: file, rel: path.basename(file), text });
 }
 
-function scanSecurity({ resolved = resolveConfig() } = {}) {
+function scanSecurity({ resolved = resolveConfig(), honorAcceptance = true } = {}) {
   const lang = (resolved.config && resolved.config.lang) || 'en';
   const paths = resolved.paths;
   const hubRoot = paths.hubRoot;
@@ -412,13 +466,17 @@ function scanSecurity({ resolved = resolveConfig() } = {}) {
         if (pattern.code === 'security.secret-env-read' && !isInstructionDoc) continue;
         if (!pattern.regex.test(lineText)) continue;
         if (pattern.code === 'security.credential-access' && !hasCredentialAccessContext(lineText)) continue;
-        pushFinding({
-          severity: pattern.severity,
+        // Argümansız `curl | sh` değinmesi: kalıbı veren komut değil, onu anlatan metin → düşük öncelikli bilgi.
+        const mention = pattern.code === 'security.remote-code-exec' && isFetchPipeMention(lineText);
+        const finding = {
+          severity: mention ? 'low' : pattern.severity,
           code: pattern.code,
           file: file.rel,
           line: i + 1,
-          message: messageFor(pattern.code),
-        });
+          message: messageFor(mention ? `${pattern.code}.mention` : pattern.code),
+        };
+        if (mention) finding.context = 'mention';
+        pushFinding(finding);
       }
     }
   }
@@ -431,7 +489,7 @@ function scanSecurity({ resolved = resolveConfig() } = {}) {
     scanJsonFile(file, 'hub', pushFinding, messageFor);
   }
 
-  findings.sort((a, b) => {
+  const sortFindings = (a, b) => {
     const rank = (SEVERITY_RANK[a.severity] ?? 9) - (SEVERITY_RANK[b.severity] ?? 9);
     if (rank !== 0) return rank;
     if (a.file !== b.file) return a.file < b.file ? -1 : 1;
@@ -439,11 +497,28 @@ function scanSecurity({ resolved = resolveConfig() } = {}) {
     if (a.code !== b.code) return a.code < b.code ? -1 : 1;
     if (a.message !== b.message) return a.message < b.message ? -1 : 1;
     return 0;
-  });
+  };
+  findings.sort(sortFindings);
+
+  // Katalogda kabul edilmiş bulgular ayrı listeye: kapılar, rozetler ve puanlar yalnız `findings`'e bakar.
+  // Katalogda kabul edilmiş bulgular ayrı listeye: kapılar, rozetler ve puanlar yalnız `findings`'e bakar.
+  const accepted = [];
+  const acceptedMap = honorAcceptance ? acceptedCodesByItem(resolved) : null;
+  if (acceptedMap) {
+    const active = [];
+    for (const finding of findings) {
+      const codes = acceptedMap.get(itemKeyOf(finding.file));
+      if (codes && codes.has(finding.code)) accepted.push({ ...finding, accepted: true, item: itemKeyOf(finding.file) });
+      else active.push(finding);
+    }
+    findings.length = 0;
+    findings.push(...active);
+  }
+  accepted.sort(sortFindings);
 
   const summary = { high: 0, medium: 0, low: 0, filesScanned };
   for (const finding of findings) summary[finding.severity] += 1;
-  return { summary, findings, disclaimer: DISCLAIMER };
+  return { summary, findings, accepted, disclaimer: DISCLAIMER };
 }
 
 function collectJsonKind(dir, hubRoot, relDir, kind) {
@@ -547,24 +622,207 @@ function cmdSecurityScan({ resolved = resolveConfig(), strict = false, json = fa
         }));
       }
     }
+    // Katalogda kabul edilmiş bulgular: sayılmaz, yalnız görünür kalır.
+    for (const finding of res.accepted) {
+      log(t(lang, 'security.findingLineAccepted', {
+        icon: '✓',
+        code: finding.code,
+        file: finding.file,
+        line: finding.line,
+        message: finding.message,
+      }));
+    }
     log(t(lang, 'security.summary', {
       high: res.summary.high,
       medium: res.summary.medium,
       low: res.summary.low,
-    }));
+    }) + (res.accepted.length ? t(lang, 'security.summaryAccepted', { count: res.accepted.length }) : ''));
     log(t(lang, 'security.disclaimer'));
   }
 
   return (res.summary.high > 0 || (strict && res.summary.medium > 0)) ? 1 : 0;
 }
 
+const SKILL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const MAX_ACCEPTED_CODES = 20;
+
+function lstatOrNull(p) {
+  try { return fs.lstatSync(p); } catch { return null; }
+}
+
+function catalogFileOf(resolved) {
+  const paths = (resolved && resolved.paths) || {};
+  if (typeof paths.catalogFile === 'string' && paths.catalogFile) return paths.catalogFile;
+  return paths.hubRoot ? path.join(paths.hubRoot, 'catalog.json') : null;
+}
+
+const slimFinding = (f) => ({ severity: f.severity, code: f.code, file: f.file, line: f.line, context: f.context || null });
+
+/**
+ * wisehub security accept <skill> [--code <code>[,<code>…]] [--by <name>] [--apply] [--json]
+ *
+ * Bir skill'in bugünkü yüksek/orta bulgularını (ya da yalnız verilen kodları) `catalog.json`'da kabul edilmiş
+ * işaretler: `items["skills/<skill>"].acceptedFindings`. Kabul hub'la birlikte taşınır (Git): `security scan` bu
+ * bulguları `accepted` altında ayrı listeler; güvenlik kapısı (machine sync/pull --apply), `registry gate`, rozetler
+ * ve `eval` puanı saymaz. Varsayılan önizleme; --apply yedek alır, atomik yazar ve günlüğe yazar (backup undo geri alır).
+ * @returns {number} çıkış kodu
+ */
+function cmdSecurityAccept({
+  skill = null, codes = null, by = null, resolved = resolveConfig(), apply = false, json = false,
+  log = console.log, errorLog = console.error, now = new Date(),
+} = {}) {
+  const lang = (resolved.config && resolved.config.lang) || 'en';
+  const T = (key, params) => t(lang, key, params);
+  const out = (code, extra) => {
+    const payload = JSON.stringify({ ok: code === 0, ...extra }, null, 2);
+    (code === 0 ? log : errorLog)(payload);
+    return code;
+  };
+  // Hata: JSON'da `{ ok: false, error: <ad>, … }` stderr'e, insan çıktısında yerelleştirilmiş mesaj; çıkış kodu her zaman 1.
+  const fail = (error, errorKey, params, extra) => (
+    json ? out(1, { error, ...extra }) : (errorLog(T(errorKey, params)), 1)
+  );
+
+  const name = typeof skill === 'string' ? skill.trim() : '';
+  const dir = name ? path.join(resolved.paths.skillsDir, name) : null;
+  const st = dir ? lstatOrNull(dir) : null;
+  if (!name || !SKILL_NAME_RE.test(name) || name.includes('..') || !st || st.isSymbolicLink() || !st.isDirectory()) {
+    return fail('unknown-skill', 'security.accept.unknownSkill', { skill: name || '-' }, { skill: name || null });
+  }
+  const reviewer = typeof by === 'string' ? by.trim() : '';
+  if (reviewer && (reviewer.length > 80 || /[\x00-\x1f\x7f]/.test(reviewer))) {
+    return fail('invalid-by', 'security.accept.invalidBy', {});
+  }
+
+  // Skill'in bugünkü bulguları (kabul filtresi uygulanmadan).
+  const prefix = `skills/${name}/`;
+  const raw = scanSecurity({ resolved, honorAcceptance: false });
+  const skillFindings = raw.findings.filter((f) => f.file.startsWith(prefix));
+  const present = [...new Set(skillFindings.map((f) => f.code))];
+  let wanted;
+  if (Array.isArray(codes) && codes.length) {
+    wanted = [...new Set(codes.map((c) => String(c).trim()).filter(Boolean))];
+    const unknown = wanted.filter((c) => !FINDING_CODES.includes(c) || !present.includes(c));
+    if (unknown.length || wanted.length > MAX_ACCEPTED_CODES) {
+      return fail('unknown-code', 'security.accept.unknownCode', { codes: unknown.join(', '), present: present.join(', ') || '-' }, { unknown, present });
+    }
+  } else {
+    wanted = present.filter((c) => skillFindings.some((f) => f.code === c && f.severity !== 'low'));
+    if (!wanted.length) return fail('nothing-to-accept', 'security.accept.nothingToAccept', { skill: name }, { skill: name });
+  }
+  wanted.sort();
+  const matched = skillFindings.filter((f) => wanted.includes(f.code));
+  const file = catalogFileOf(resolved);
+  const itemKey = `skills/${name}`;
+  const result = {
+    skill: name,
+    item: itemKey,
+    codes: wanted,
+    findings: matched.map(slimFinding),
+    file,
+    applied: false,
+    backup: null,
+    acceptedNow: null,
+    remaining: null,
+  };
+
+  if (!json) {
+    log(T('security.accept.preview', { skill: name }));
+    for (const code of wanted) {
+      const hits = matched.filter((f) => f.code === code);
+      log(T('security.accept.line', { code, count: hits.length, where: hits.map((f) => `${f.file}:${f.line}`).join(', ') }));
+    }
+    log(T('security.accept.target', { file: file || '-', item: itemKey, reviewer: reviewer ? T('security.accept.reviewer', { name: reviewer }) : '' }));
+    if (!apply) log(T('security.accept.previewHint', { skill: name }));
+  }
+  if (!apply) return out(0, result);
+  if (!file) return fail('catalog-unsafe', 'security.accept.catalogUnsafe', { file: '-' }, {});
+
+  // catalog.json: yoksa oluşturulur; varsa geçerli olmalı (bozuk dosyanın üstüne yazılmaz).
+  let data = { version: 1, items: {} };
+  let existed = false;
+  const cst = lstatOrNull(file);
+  if (cst) {
+    if (cst.isSymbolicLink() || !cst.isFile()) return fail('catalog-unsafe', 'security.accept.catalogUnsafe', { file }, { file });
+    try {
+      data = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    } catch {
+      data = null;
+    }
+    existed = true;
+    if (!isPlainObject(data) || !isPlainObject(data.items)) {
+      return fail('catalog-invalid', 'security.accept.catalogInvalid', { detail: 'invalid-json' }, { file, detail: 'invalid-json' });
+    }
+  }
+  const previous = isPlainObject(data.items[itemKey]) ? { ...data.items[itemKey] } : {};
+  const entry = { ...previous };
+  entry.acceptedFindings = [...new Set([...(Array.isArray(previous.acceptedFindings) ? previous.acceptedFindings : []), ...wanted])].sort();
+  if (reviewer) entry.reviewedBy = reviewer;
+  entry.updatedAt = now.toISOString().slice(0, 10);
+  const next = { ...data, items: { ...data.items, [itemKey]: entry } };
+  let validation;
+  try {
+    // Geçici require: catalog-meta.js bu modülü yüklüyor (SECURITY_PATTERNS); döngü yükleme anında değil çağrıda çözülür.
+    // eslint-disable-next-line import/no-dynamic-require, global-require
+    validation = require('./catalog-meta.js').validateCatalogMetadata(next);
+  } catch {
+    validation = { ok: false, error: 'invalid-schema' };
+  }
+  if (!validation.ok) {
+    return fail('catalog-invalid', 'security.accept.catalogInvalid', { detail: validation.error }, { file, detail: validation.error });
+  }
+
+  const backupDir = resolved.paths.backupDir;
+  let backup = null;
+  if (existed) {
+    const taken = backupFile(file, { backupDir, segments: ['catalog.json'] });
+    if (taken.status === 'copied' || taken.status === 'identical') backup = taken.backup;
+    else return fail('backup-failed', 'security.accept.backupFailed', { status: taken.status }, { file });
+  }
+  try {
+    writeJsonAtomic(file, next);
+  } catch (err) {
+    return fail('write-failed', 'security.accept.writeFailed', { message: err && err.message ? err.message : String(err) }, { file });
+  }
+  appendJournal({
+    backupDir,
+    command: 'security accept',
+    entries: backup ? [{ original: file, backup }] : [],
+    created: existed ? [] : [file],
+    extra: { item: itemKey, codes: wanted.join(',') },
+    now,
+  });
+
+  // Doğrulama: kabul etkin halde yeniden tara.
+  const after = scanSecurity({ resolved });
+  const remaining = after.findings.filter((f) => f.file.startsWith(prefix));
+  const remainingCounts = { high: 0, medium: 0, low: 0 };
+  for (const f of remaining) remainingCounts[f.severity] += 1;
+  result.applied = true;
+  result.backup = backup;
+  result.acceptedNow = after.accepted.filter((f) => f.file.startsWith(prefix)).length;
+  result.remaining = remainingCounts;
+  if (!json) {
+    log(T('security.accept.applied', { item: itemKey, codes: entry.acceptedFindings.join(', ') }));
+    log(T('security.accept.done', {
+      skill: name, high: remainingCounts.high, medium: remainingCounts.medium, accepted: result.acceptedNow,
+    }));
+  }
+  return out(0, result);
+}
+
 module.exports = {
   DISCLAIMER,
   MAX_SCAN_BYTES,
   SECURITY_PATTERNS,
+  FINDING_CODES,
+  REMOTE_CODE_EXEC_FORMS,
+  isFetchPipeMention,
+  itemKeyOf,
   commentModeFor,
   stripHtmlComments,
   isLiteralSecret,
   scanSecurity,
   cmdSecurityScan,
+  cmdSecurityAccept,
 };

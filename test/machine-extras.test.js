@@ -134,8 +134,8 @@ test('securityGate: high bulgusu engeller, --allow-insecure uyarıya çevirir, m
     // İstenen ad / kaynak yok → tarama hiç çalışmaz.
     let called = false;
     const never = () => { called = true; return { findings: [] }; };
-    assert.deepEqual(extras.securityGate({ resolved, sourceDir: repo, names: [], scanImpl: never }), { scanned: 0, blocked: [], warnings: [] });
-    assert.deepEqual(extras.securityGate({ resolved, sourceDir: null, names: ['clean'], scanImpl: never }), { scanned: 0, blocked: [], warnings: [] });
+    assert.deepEqual(extras.securityGate({ resolved, sourceDir: repo, names: [], scanImpl: never }), { scanned: 0, blocked: [], warnings: [], accepted: [] });
+    assert.deepEqual(extras.securityGate({ resolved, sourceDir: null, names: ['clean'], scanImpl: never }), { scanned: 0, blocked: [], warnings: [], accepted: [] });
     assert.equal(called, false);
   } finally {
     rm(home);
@@ -198,7 +198,7 @@ test('machine.exclude: config doğrulaması (ECONFIG), hub.json\'dan gelmez; com
     assert.equal(parsed.there.slug, 'windows-1');
     assert.deepEqual(parsed.excluded, [{ name: 's2', here: true, there: true }]);
     assert.deepEqual(parsed.missingEnv, []);
-    assert.deepEqual(parsed.security, { scanned: 0, blocked: [], warnings: [] });
+    assert.deepEqual(parsed.security, { scanned: 0, blocked: [], warnings: [], accepted: [] });
     // İnsan çıktısı: her şey eşleşmediği için bölüm + excluded satırı.
     const h = collector();
     await machine.cmdMachineCompare({ resolved, json: false, log: h.log, err: h.err });
@@ -300,7 +300,7 @@ test('cmdMachineSync + güvenlik kapısı: evil blocked-security ile atlanır (a
     await machine.cmdMachineSync({ ...opts, json: true, exclude: ['evil'], log: e.log, err: e.err });
     const ej = JSON.parse(e.text());
     assert.deepEqual(ej.excluded, [{ name: 'evil', here: true, there: true }]);
-    assert.deepEqual(ej.security, { scanned: 0, blocked: [], warnings: [] });
+    assert.deepEqual(ej.security, { scanned: 0, blocked: [], warnings: [], accepted: [] });
   } finally {
     rm(homeA); rm(homeB); rm(repoHome);
   }

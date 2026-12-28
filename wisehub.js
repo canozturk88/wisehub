@@ -542,7 +542,23 @@ async function runCli(argv = []) {
         if (rest[0] === 'scan') {
           return await security.cmdSecurityScan({ resolved, strict: !!flags.strict, json: !!flags.json });
         }
-        usage('wisehub security scan [--strict] [--json]');
+        // 1.23: skill'in bugünkü yüksek/orta bulgularını catalog.json'da kabul edilmiş işaretler (önizleme varsayılanı).
+        if (rest[0] === 'accept') {
+          // Çıplak/boş değer bayrakları CLI katmanında reddedilir (çıkış 2).
+          if (!rest[1] || flags.code === false || flags.code === '' || flags.by === false || flags.by === '') {
+            usage('wisehub security accept <skill> [--code <code>] [--by <name>] [--apply] [--json]');
+            return EXIT_CODES.USAGE;
+          }
+          return security.cmdSecurityAccept({
+            resolved,
+            skill: rest[1],
+            codes: flags.code === undefined ? null : String(flags.code).split(','),
+            by: flags.by === undefined ? null : String(flags.by),
+            apply: !!flags.apply,
+            json: !!flags.json,
+          });
+        }
+        usage('wisehub security <scan|accept> ...');
         return EXIT_CODES.USAGE;
       case 'snapshot': {
         const sub = rest[0];
@@ -1165,6 +1181,9 @@ module.exports = {
   // Security modülü
   SECURITY_PATTERNS: security.SECURITY_PATTERNS,
   scanSecurity: security.scanSecurity, cmdSecurityScan: security.cmdSecurityScan,
+  // Güvenlik tarayıcısı (1.23): değinme ayırt etme + katalogda kabul edilmiş bulgular
+  FINDING_CODES: security.FINDING_CODES, isFetchPipeMention: security.isFetchPipeMention, itemKeyOf: security.itemKeyOf,
+  cmdSecurityAccept: security.cmdSecurityAccept,
   isLiteralSecret: security.isLiteralSecret, commentModeFor: security.commentModeFor,
   stripHtmlComments: security.stripHtmlComments,
   // Snapshot modülü

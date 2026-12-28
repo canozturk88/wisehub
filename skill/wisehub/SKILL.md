@@ -29,7 +29,7 @@ wisehub machine pull --apply     # only after the user approves
 | "Are my skills / tools up to date?" | `wisehub check` | `wisehub apply` |
 | "Sync / fix my skills" | `wisehub sync --dry-run` | `wisehub sync` |
 | "What do I have? What do I actually use?" | `wisehub report`, `wisehub usage`, `wisehub context` | — |
-| "Is my hub healthy / safe?" | `wisehub doctor`, `wisehub security scan` | — |
+| "Is my hub healthy / safe?" | `wisehub doctor`, `wisehub security scan` | `wisehub security accept <skill>` — only a finding the user has reviewed and accepted |
 | "What does my other computer have?" | `wisehub machine list`, `wisehub machine compare` | — |
 | "Set up this computer like my other one" | `wisehub machine pull` | `wisehub machine pull --apply` |
 | "Share / back up this computer" | `wisehub machine push "Name"` | `wisehub machine push "Name" --apply` |
@@ -64,7 +64,7 @@ wisehub machine pull --apply     # only after the user approves
 2. **Never overwrite a differing copy.** A DRIFT warning (copy ≠ hub) is reported to the user, not fixed. Protected names (`aso`, `ego-browser` by default) and links that point outside the hub are left alone.
 3. **Secrets stay secret.** Machine states and `mcp export` output hold names only: env values become `${VAR}` placeholders and "Missing local env" lists variable names. Never print env values, tokens or API keys.
 4. **Network and git only when the user asks.** `check`, `apply`, `collection add` / `collection update`, `setup list --refresh`, `init`, `hub pull`, `machine pull`, `machine push --apply`, `eval --model`, `mcp test --live` and the registry server touch the network or git; a `--upstream`, `--check-upstream` or `--live` flag opts in as well. Everything else is offline. `scan`, `doctor`, `security scan` and `deps` never read `.env*` files.
-5. **Security gate.** A skill with a high-severity finding is blocked by `machine sync --apply` / `machine pull --apply`; pass `--allow-insecure` only when the user explicitly accepts the findings.
+5. **Security gate.** A skill with a high-severity finding is blocked by `machine sync --apply` / `machine pull --apply`; pass `--allow-insecure` only when the user explicitly accepts the findings; a reviewed finding can be recorded once with `wisehub security accept <skill> --apply` (writes `catalog.json`).
 6. **Shared repositories.** Never enable `core.autocrlf` in a hub repository shared between machines: wisehub clones with `core.autocrlf=false` and writes `.gitattributes` (`* -text`) so content hashes match across Windows and macOS.
 7. **Servers stay local.** `registry serve` and `serve` bind to `127.0.0.1` only; never expose them publicly and never print the registry token.
 8. **Exit codes.** 0 = ok (previews included); 1 = the command ran and found problems (show the ✗ lines); 2 = usage error — nothing ran; run `wisehub <command> --help` and fix the call.

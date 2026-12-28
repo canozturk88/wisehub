@@ -120,7 +120,7 @@ Hiçbir şey silinmez; önizleme `--apply`'ın tam olarak ne yapacağını göst
 
 > - **Her değişiklik öncesi önizleme** — `machine pull`, `machine push`, `mcp export`, `setup install`, `collection update` ve `hooks install` önce planı yazar; yalnız `--apply` ile yazar; `sync` önce planı yazar ve `--dry-run` destekler.
 > - **Tarihli yedekler + geri alma** — her yazma `~/wise-skill-hub-backup-<tarih>/` altına yedeklenir; `wisehub backup undo` son günlüklü işlemi yedeğinden geri yükler.
-> - **Gelen skill'ler taranır** — `machine sync --apply` / `machine pull --apply` bir skill'i kopyalamadan önce üzerinde `security scan` çalışır; `high` bulgusu `--allow-insecure` verilmedikçe skill'i engeller.
+> - **Gelen skill'ler taranır** — `machine sync --apply` / `machine pull --apply` bir skill'i kopyalamadan önce üzerinde `security scan` çalışır; `high` bulgusu `--allow-insecure` verilmedikçe skill'i engeller. İncelediğin bir bulguyu `wisehub security accept <skill> --apply` ile bir kez kabul edebilirsin; not hub'ın `catalog.json`'ında durur, yani hub'la birlikte taşınır.
 > - **Secret içermeyen makine durumları** — `machines/<slug>.json` yalnız ad, sayım ve içerik hash'i taşır; MCP tanımları `${VAR}` yer tutucu içerir ve rapor eksik değişkenlerin yalnız *adlarını* listeler, değerleri asla.
 > - **Hesap yok, telemetri yok** — ağ erişimi yalnız bir komutun ihtiyaç duymasıyla olur: Git deponuz; güncelleme ve kurulum için GitHub ile npm; ve sizin yapılandırdığınız isteğe bağlı `eval --model` uç noktası.
 
@@ -187,7 +187,7 @@ npm i -g wisehub    # npm paketi: `wisehub` komutunu PATH'e ekler
 npx -y github:canozturk88/wisehub --help   # kurmadan çalıştırın
 ```
 
-Sürüm sabitlemek için `wisehub@1.22.0` ya da `github:canozturk88/wisehub#v1.22.0`. `wsh` kısa bir takma addır; eski `wise-skill-hub` komutu da çalışmaya devam eder: durum dizini (`~/.wise-skill-hub/`), yedek klasörleri ve `WISE_SKILL_HUB_*` değişkenleri adlarını korur, mevcut kurulumlar taşıma gerektirmeden çalışır.
+Sürüm sabitlemek için `wisehub@1.23.0` ya da `github:canozturk88/wisehub#v1.23.0`. `wsh` kısa bir takma addır; eski `wise-skill-hub` komutu da çalışmaya devam eder: durum dizini (`~/.wise-skill-hub/`), yedek klasörleri ve `WISE_SKILL_HUB_*` değişkenleri adlarını korur, mevcut kurulumlar taşıma gerektirmeden çalışır.
 
 ## Agent'ına wisehub'ı öğret
 
