@@ -188,3 +188,61 @@ test('import-hub bütünlük: manifest eşleşirse verified; uyuşmazlıkta redd
   assert.equal(importHub(undefined, { lang: 'en', errorLog: (...a) => usage.push(a.join(' ')) }), 1);
   assert.ok(usage.join('\n').includes('Usage: wisehub import-hub <file> [--apply]'));
 });
+
+// --- Windows: GNU tar (Git for Windows, PATH'te System32'den önce) ters eğik çizgili mutlak `-C`/`-f` yollarını
+// güvenilir çözümleyemiyor ("Cannot open: No such file or directory"); yollar eğik çizgiye çevrilir. ---
+const USER = '\u00c7a\u011fla \u015eehir'; // "Çağla Şehir"
+
+test('tar args: Windows\'ta yollar eğik çizgiye çevrilir (--force-local eklenir), fallback de eğik çizgi kullanır; diğer platformlarda aynı', () => {
+  const { tarPlatformArgs, runTarWithFallback } = require('../src/transfer.js');
+  const base = ['-xzf', 'C:\\Users\\' + USER + '\\out dir\\a.tar.gz', '-C', 'C:\\Users\\' + USER + '\\imp dir'];
+  if (process.platform === 'win32') {
+    const expected = ['-xzf', 'C:/Users/' + USER + '/out dir/a.tar.gz', '-C', 'C:/Users/' + USER + '/imp dir'];
+    assert.deepEqual(tarPlatformArgs(base), ['--force-local', ...expected]);
+    const calls = [];
+    runTarWithFallback(base, { tarImpl: (args) => { calls.push(args); return { status: 1, stderr: 'no --force-local' }; } });
+    assert.deepEqual(calls, [['--force-local', ...expected], expected]);
+    // Yol olmayan argümanlar ve eğik çizgi içermeyen adlar olduğu gibi kalır.
+    assert.deepEqual(tarPlatformArgs(['-czf', 'out/e.tar.gz', '-C', 'hub', 'skill-name']), ['--force-local', '-czf', 'out/e.tar.gz', '-C', 'hub', 'skill-name']);
+  } else {
+    assert.equal(tarPlatformArgs(base), base);
+  }
+});
+
+test('export-hub: çıktı klasörü yoksa açık mesajla çıkar (1), tar çalıştırmaz ve hub\'a dokunmaz', () => {
+  const root = tmpdir(); const hub = path.join(root, 'hub'); mkSkill(hub, 'A', 'a');
+  const errs = [];
+  const code = cmdExportHub({
+    hubDir: hub, lockFile: path.join(root, 'lock.json'), out: path.join(root, 'yok', 'e.tar.gz'), lang: 'en',
+    tarImpl: () => { assert.fail('tar çalışmamalı'); }, log: () => {}, errorLog: (m) => errs.push(m),
+  });
+  assert.equal(code, 1);
+  assert.deepEqual(errs, ['Output folder not found: ' + path.join(root, 'yok') + ' — create it first']);
+  assert.ok(!fs.existsSync(path.join(root, 'yok')), 'klasör kendiliğinden oluşturulmaz');
+  assert.ok(!fs.existsSync(path.join(hub, '.wisehub-manifest.json')), 'hub\'a geçici dosya yazılmaz');
+});
+
+test('export-hub + import-hub --apply: gerçek tar ve ASCII dışı yol (Türkçe kullanıcı adı) ile uçtan uca', () => {
+  const root = tmpdir();
+  const user = path.join(root, USER);
+  const hub1 = path.join(user, 'makine 1', 'hub'); mkSkill(hub1, 'X', 'X-i\u00e7erik'); mkSkill(hub1, 'Y', 'Y-v1');
+  const out = path.join(user, 'yedek', 'export.tar.gz'); fs.mkdirSync(path.dirname(out), { recursive: true });
+  const errs = [];
+  const ec = cmdExportHub({
+    hubDir: hub1, lockFile: path.join(user, 'makine 1', '.skill-lock.json'), homeDir: path.join(user, 'makine 1'), out,
+    lang: 'en', log: () => {}, errorLog: (m) => errs.push(m),
+  });
+  assert.equal(ec, 0, errs.join('\n'));
+  assert.ok(fs.existsSync(out));
+  const hub2 = path.join(user, 'makine 2', 'hub'); mkSkill(hub2, 'Y', 'Y-v2');
+  const pc = cmdImportHub(out, {
+    apply: true, hubDir: hub2, lockFile: path.join(user, 'makine 2', '.skill-lock.json'), backupDir: path.join(root, 'backup'),
+    syncImpl: () => 0, lang: 'en', log: () => {}, errorLog: (m) => errs.push(m),
+  });
+  assert.equal(pc, 0, errs.join('\n'));
+  assert.equal(fs.readFileSync(path.join(hub2, 'X', 'SKILL.md'), 'utf8'), 'X-i\u00e7erik', 'kopya tam beklenen yerde');
+  assert.equal(fs.readFileSync(path.join(hub2, 'Y', 'SKILL.md'), 'utf8'), 'Y-v1', 'farklı yerel kopya önce yedeklenip gelen içerikle güncellenir');
+  assert.equal(fs.readFileSync(path.join(root, 'backup', 'hub', 'Y', 'SKILL.md'), 'utf8'), 'Y-v2', 'eski kopya yedekte');
+  assert.deepEqual(fs.readdirSync(root).map((n) => n.normalize('NFC')).sort(), ['backup', USER].sort(), 'bozuk adlı kardeş klasör oluşmamalı');
+  fs.rmSync(root, { recursive: true, force: true });
+});

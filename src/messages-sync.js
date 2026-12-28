@@ -92,6 +92,7 @@ module.exports = {
     // --- transfer ---
     'transfer.hubMissing': 'Hub directory not found: {dir}',
     'transfer.tarFailed': 'tar failed (exit {status}): {stderr}',
+    'transfer.outDirMissing': 'Output folder not found: {dir} — create it first',
     'transfer.exportDone': 'Export done: {out} ({size} bytes, {skills} hub skill(s))',
     'transfer.exportManifestFailed': 'Could not write the integrity manifest: {message}',
     'transfer.usageImport': 'Usage: wisehub import-hub <file> [--apply]',
@@ -214,6 +215,7 @@ module.exports = {
     // --- transfer ---
     'transfer.hubMissing': 'Hub dizini yok: {dir}',
     'transfer.tarFailed': 'tar başarısız (exit {status}): {stderr}',
+    'transfer.outDirMissing': 'Çıktı klasörü yok: {dir} — önce oluşturun',
     'transfer.exportDone': 'Export tamam: {out} ({size} bayt, {skills} hub skill)',
     'transfer.exportManifestFailed': 'Bütünlük manifesti yazılamadı: {message}',
     'transfer.usageImport': 'Kullanım: wisehub import-hub <dosya> [--apply]',

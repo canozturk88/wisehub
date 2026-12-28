@@ -192,8 +192,55 @@ function backupTree(original, { backupDir, segments } = {}) {
   const plan = planBackupTarget({ backupDir, segments });
   if (plan.exists) return { backup: null, status: 'unsafe' };
   ensureDir(path.dirname(plan.file));
-  fs.cpSync(original, plan.file, { recursive: true });
+  copyTree(original, plan.file);
   return { backup: plan.file, status: 'copied', index: plan.index };
+}
+
+const NON_ASCII = /[^\x00-\x7F]/;
+
+// Saf JS özyinelemeli kopya (ASCII dışı yollar için). C++ hızlı yolunun davranışını izler: dizinler ve düzenli
+// dosyalar kopyalanır, mevcut hedefin üzerine yazılır; Windows'ta symlink/junction izlenir (içeriği kopyalanır),
+// POSIX'te link olarak yeniden kurulur. Kırık link hataya yol açar (sessizce atlanmaz).
+function copyTreePlain(src, dest) {
+  let st = lstatOrNull(src);
+  if (!st) throw unsafeError('copy-source-missing', src);
+  if (st.isSymbolicLink()) {
+    if (process.platform !== 'win32') {
+      if (lstatOrNull(dest)) fs.rmSync(dest, { force: true });
+      fs.symlinkSync(fs.readlinkSync(src), dest);
+      return;
+    }
+    st = fs.statSync(src);
+  }
+  if (st.isDirectory()) {
+    fs.mkdirSync(dest, { recursive: true });
+    for (const entry of fs.readdirSync(src)) copyTreePlain(path.join(src, entry), path.join(dest, entry));
+    return;
+  }
+  if (!st.isFile()) throw unsafeError('copy-source-unsupported', src);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  try {
+    fs.copyFileSync(src, dest);
+  } catch (err) {
+    // Salt-okunur hedef: hızlı yol (force) önce kaldırır; aynı davranış.
+    if (!(err && (err.code === 'EPERM' || err.code === 'EACCES')) || !lstatOrNull(dest)) throw err;
+    fs.rmSync(dest, { force: true });
+    fs.copyFileSync(src, dest);
+  }
+}
+
+/**
+ * Özyinelemeli dizin kopyası (`fs.cpSync`, recursive). Kaynak ya da hedef ASCII dışı karakter içeriyorsa
+ * (Türkçe kullanıcı adı: Çağla, Şehir, …) Node'un C++ hızlı yolu Windows'ta kopyayı BOZUK adlı başka bir klasöre
+ * yazar — hata vermeden (1.22.0'da bulundu: `C:\Users\Çağla\…` → `C:\Users\Ã‡aÄŸla\…`); `filter` ile açılan JS yolu
+ * da mevcut dosyanın üzerine yazarken aynı yolları beklemediği hatayla reddediyor. Bu yüzden ASCII dışı yol
+ * saf JS kopyayla (copyTreePlain) kopyalanır. ASCII yollar hızlı yolu korur.
+ */
+function copyTree(src, dest, options = {}) {
+  const opts = { recursive: true, ...options };
+  if (typeof opts.filter === 'function') return fs.cpSync(src, dest, opts);
+  if (!NON_ASCII.test(String(src)) && !NON_ASCII.test(String(dest))) return fs.cpSync(src, dest, opts);
+  return copyTreePlain(src, dest);
 }
 
 // --- Geri alma günlüğü ---
@@ -352,10 +399,10 @@ function undoEntry({ backupDir, entry, apply = false, log = null } = {}) {
         if (lstatOrNull(a.path)) {
           ensureDir(stashRoot);
           const existingStash = path.join(stashRoot, path.basename(a.path));
-          if (!lstatOrNull(existingStash)) fs.cpSync(a.path, existingStash, { recursive: true });
+          if (!lstatOrNull(existingStash)) copyTree(a.path, existingStash);
           removeTree(a.path);
         }
-        fs.cpSync(a.backup, a.path, { recursive: true });
+        copyTree(a.backup, a.path);
       } else if (a.directory) {
         removeTree(a.path);
       } else {
@@ -424,6 +471,7 @@ module.exports = {
   DEFAULT_KEEP_DAYS,
   JOURNAL_FILE,
   removeTree,
+  copyTree,
   writeFileAtomic,
   writeJsonAtomic,
   planBackupTarget,

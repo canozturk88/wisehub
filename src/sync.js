@@ -12,7 +12,7 @@ const os = require('os');
 const { resolveConfig, LEGACY_PROTECTED } = require('./config.js');
 const { resolveHarnesses, harnessAgents } = require('./harnesses.js');
 const { fingerprintDir } = require('./fingerprint.js');
-const { removeTree, backupTree, appendJournal } = require('./safe-write.js');
+const { removeTree, copyTree, backupTree, appendJournal } = require('./safe-write.js');
 const { t } = require('./messages.js');
 const { resolveSkillSet, toPlanSkillSet, saveActiveSet } = require('./skill-sets.js');
 
@@ -82,7 +82,7 @@ function makeLink(target, linkPath) {
     if (fs.existsSync(linkPath)) throw err;
     // Yalnız symlink/junction desteklenmeyen ortamlarda kopyala-geri-düş.
     if (err && ['EPERM', 'EACCES', 'ENOTSUP', 'ENOSYS'].includes(err.code)) {
-      fs.cpSync(target, linkPath, { recursive: true });
+      copyTree(target, linkPath);
       return 'copy';
     }
     throw err;
@@ -278,7 +278,7 @@ function executePlan(actions, { hub, agentsByName, backupDir, log = console.log,
       // Yedek: move (güvenlik), fix-broken (yol varsa), convert (özdeş+temiz kopya hariç — kaybedilecek şey yok).
       const skipBackup = a.kind === 'convert' && a.identical === true && a.identicalClean === true;
       if (backupDir && !skipBackup && (a.kind === 'move' || a.kind === 'convert' || a.kind === 'fix-broken')) {
-        if (fs.existsSync(srcPath)) fs.cpSync(srcPath, path.join(backupDir, a.agent, a.name), { recursive: true });
+        if (fs.existsSync(srcPath)) copyTree(srcPath, path.join(backupDir, a.agent, a.name));
       }
       switch (a.kind) {
         case 'move':
@@ -485,10 +485,10 @@ function applyAdopt(info, { backupDir, lang, now = new Date() }) {
   if (ab.status !== 'copied') return { ok: false, path: info.agentPath, reason: ab.status };
   removeTree(info.hubPath);
   try {
-    fs.cpSync(info.agentPath, info.hubPath, { recursive: true });
+    copyTree(info.agentPath, info.hubPath);
   } catch (err) {
     // Kopya başarısız: yedekten hub'ı geri koy, hatayı yay.
-    try { fs.cpSync(hb.backup, info.hubPath, { recursive: true }); } catch { /* yedek yerinde */ }
+    try { copyTree(hb.backup, info.hubPath); } catch { /* yedek yerinde */ }
     throw err;
   }
   const journal = appendJournal({

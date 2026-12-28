@@ -149,6 +149,7 @@ Hiçbir şey silinmez; önizleme `--apply`'ın tam olarak ne yapacağını göst
 | `machine sync [hedef] [--apply]` | paylaşılan depodan skill kurar ve günceller |
 | `mcp export` · `mcp list` · `mcp doctor` · `mcp test` | MCP tanımları, sağlık ve problar — secret'suz |
 | `sync [--dry-run] [--set <ad>]` | hub'ı araçlarınıza bağlar |
+| `skill install [--apply]` | wisehub ile gelen agent skill'i — kodlama agent'ınız wisehub'ı sizin için çalıştırsın |
 | `harnesses` | hangi araçlar etkin ve tespit edilmiş |
 | `init [hub-url>]` · `hub pull` | ekip kurulumu ve güncellemeler |
 | `setup list` · `show` · `install` · `publish` | skill, agent ve MCP'den oluşan öneri paketleri |
@@ -186,7 +187,17 @@ npm i -g wisehub    # npm paketi: `wisehub` komutunu PATH'e ekler
 npx -y github:canozturk88/wisehub --help   # kurmadan çalıştırın
 ```
 
-Sürüm sabitlemek için `wisehub@1.21.2` ya da `github:canozturk88/wisehub#v1.21.2`. `wsh` kısa bir takma addır; eski `wise-skill-hub` komutu da çalışmaya devam eder: durum dizini (`~/.wise-skill-hub/`), yedek klasörleri ve `WISE_SKILL_HUB_*` değişkenleri adlarını korur, mevcut kurulumlar taşıma gerektirmeden çalışır.
+Sürüm sabitlemek için `wisehub@1.22.0` ya da `github:canozturk88/wisehub#v1.22.0`. `wsh` kısa bir takma addır; eski `wise-skill-hub` komutu da çalışmaya devam eder: durum dizini (`~/.wise-skill-hub/`), yedek klasörleri ve `WISE_SKILL_HUB_*` değişkenleri adlarını korur, mevcut kurulumlar taşıma gerektirmeden çalışır.
+
+## Agent'ına wisehub'ı öğret
+
+wisehub, birlikte gelen bir agent skill'i ile gelir. Hub'ına bir kez kurulunca Claude Code, Codex, Cursor ya da opencode wisehub'ı senin yerine çalıştırır: "skill'lerim güncel mi?", "diğer bilgisayarımda ne var?", "bu bilgisayarı Mac'im gibi ayarla".
+
+```bash
+wisehub skill install --apply
+```
+
+Günlük dille sor. Skill önce raporu gösterir; bir şeyi yalnız sen onayladıktan sonra değiştirir. wisehub'ı yükselttikten sonra aynı komutu yeniden çalıştır; skill'i günceller.
 
 ## Sık sorulan sorular
 

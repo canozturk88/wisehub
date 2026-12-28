@@ -1,6 +1,6 @@
 # wisehub — Project Report
 
-**Version:** 1.21.2 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
+**Version:** 1.22.0 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
 
 ## Executive summary
 
@@ -269,7 +269,7 @@ wisehub/
 ## Distribution and usage
 
 - Published on npm (`npm i -g wisehub`) and runnable directly from GitHub without installation (`npx -y github:canozturk88/wisehub <command>`). The primary command is `wisehub`; `wsh` is a short alias and `wise-skill-hub` remains a legacy alias.
-- Version pinning: `wisehub@1.21.2` or `github:canozturk88/wisehub#v1.21.2`.
+- Version pinning: `wisehub@1.22.0` or `github:canozturk88/wisehub#v1.22.0`.
 - Project site: <https://canozturk88.github.io/wisehub/> (static source in `site/`, deployed by `.github/workflows/pages.yml`; bilingual EN/TR, no external assets).
 - License: MIT. See `CHANGELOG.md` for release history.
 
@@ -318,7 +318,9 @@ wisehub/
 - **Release (1.21.0):** gated `.github/workflows/release.yml` (trusted publishing via OIDC on `v*` tags, only when the `NPM_TRUSTED_PUBLISHING` repository variable is `enabled`; the npm trusted publisher is not configured yet, publishing still uses a token).
 - **Landing page (1.21.1):** `README.md` / `README.tr.md` open with a landing section (shields.io badges, promise headline, what/why, two-part quick start with the verified `mcp export` → `machine push` / `machine pull --apply` flow and the team `init` + `hub pull` flow, pair-devices diagram, syncs/never-syncs table, at-a-glance features, sample `machine pull` report, safe-by-default box, documentation TOC); the full reference and the former highlights list stay below. `package.json` description leads with the promise and gains findable keywords; Windows CI path assertions in `test/machine-repo.test.js` use `fs.realpathSync.native` (8.3 short names such as `RUNNER~1`); no product code change.
 - **Landing page rebuilt, reference moved (1.21.2):** `README.md` / `README.tr.md` are now a focused landing page — a hero image and a terminal image of the real `machine pull` report (`docs/assets/`), quick start, report walkthrough, what syncs, safe-by-default, feature and command tables, FAQ — about 16 KB each. The complete manual (every command and flag, configuration, setups, registry, platform notes, release process) moved verbatim to `docs/reference.md` / `docs/reference.tr.md`. Reason: on the npm package page the shields.io badges were broken (upstream timeouts), every in-page `#link` was dead (npm gives headings no id) and the code blocks overflowed the column. `test/docs-links.test.js` keeps the README npm-safe (no in-page anchors, code lines ≤ 72 columns, under 64 KiB, absolute raw image URLs) and both languages structurally identical. The quick start now uses `machine pull --repo <hub-url>` on the second computer — the flow that shows the full report; `init <hub-url>` stays documented for Git-backed and team hubs. Product fixes in the same release: `npm`/`npx` resolve to their `.cmd` shims on Windows; a partially re-checked out repository no longer fails `machine push --apply`; `machine` report titles follow the language; report hints name `machine push --apply`; paths under the home directory are shown as `~`; `sync` prints each successful action once.
-- **Release:** `1.21.2` (see `CHANGELOG.md`).
+- **Windows transfer and copy fixes (1.22.0):** `import-hub`/`export-hub` now work when Git's GNU tar is first on `PATH` (tar paths are passed with forward slashes; GNU tar could not resolve backslash `-C`/`-f` paths for some directories), and every recursive directory copy goes through `copyTree()` (`src/safe-write.js`): Node's `fs.cpSync` fast path on Windows wrote copies into a *garbled* folder when the path contained non-ASCII characters (a Turkish user name such as `Çağla`) while reporting success — this affected hub backups, `backup undo` and `import-hub`. `export-hub` reports a missing output folder clearly.
+- **Agent skill + `skill install` (1.22.0):** the skill that ships with wisehub is now a short `SKILL.md` (what to run for common requests, the rules that matter most, about 7 KB) plus a full `reference.md`, in English and Turkish — it grades A (100/100) under `wisehub eval` (was 85/B). `wisehub skill install [--apply] [--json]` installs or updates it into `<hub>/skills/wisehub` (preview by default; a differing older copy is backed up and journaled; a symlink/junction target is refused; then `sync`). Every CLI command is documented in both languages, guarded by `test/skill-install.test.js`; the landing README gained a "Let your agent run it" section.
+- **Release:** `1.22.0` (see `CHANGELOG.md`).
 
 ## Known limitations
 

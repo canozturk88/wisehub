@@ -10,7 +10,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { runSync } = require('./spawn.js');
 const { resolveConfig } = require('./config.js');
-const { removeTree, backupTree, writeJsonAtomic, appendJournal } = require('./safe-write.js');
+const { removeTree, copyTree, backupTree, writeJsonAtomic, appendJournal } = require('./safe-write.js');
 const { t } = require('./messages.js');
 
 const PROTECTED = new Set(['aso', 'ego-browser']);
@@ -70,8 +70,18 @@ function defaultTarImpl(args) {
 // Windows GNU tar, `C:\...` yolundaki iki noktayı uzak host sözdizimi (host:path) sanır
 // → "--force-local" şart. macOS bsdtar bu seçeneği desteklemez; macOS yollarında
 // colon olmadığı için remote belirsiliği hiç doğmaz → yalnız win32'de ekle.
+//
+// Ayrıca Windows'ta yollar eğik çizgiye (/) çevrilir. PATH'te System32'den önce Git'in `usr\bin`'i varsa
+// GNU tar (MSYS) kullanılır; ters eğik çizgili mutlak bir `-C`/`-f` yolunu güvenilir çözümleyemez — yeni
+// oluşturulan bazı klasörler "Cannot open: No such file or directory" ile başarısız olur (1.22.0'da bulundu:
+// `os.tmpdir()` altındaki arşivi açma dizini, üst dizine bağlıydı). `C:/...` biçimi GNU tar ve bsdtar ile
+// her durumda çalışır; seçenekler ve üye adları yolsa dokunulmaz.
+function toTarPath(arg) {
+  return typeof arg === 'string' && arg.includes('\\') ? arg.replace(/\\/g, '/') : arg;
+}
+
 function tarPlatformArgs(args) {
-  return process.platform === 'win32' ? ['--force-local', ...args] : args;
+  return process.platform === 'win32' ? ['--force-local', ...args.map(toTarPath)] : args;
 }
 
 // Windows'ta --force-local'ı desteklemeyen tar (bsdtar) için bir kez seçeneksiz tekrar dene.
@@ -79,7 +89,7 @@ function runTarWithFallback(baseArgs, { tarImpl } = {}) {
   const run = tarImpl || defaultTarImpl;
   const first = run(tarPlatformArgs(baseArgs));
   if (process.platform === 'win32' && (!first || first.status !== 0)) {
-    return run(baseArgs.filter(a => a !== '--force-local'));
+    return run(baseArgs.map(toTarPath).filter((a) => a !== '--force-local'));
   }
   return first;
 }
@@ -228,6 +238,11 @@ function cmdExportHub({
   let st = null;
   try { st = fs.statSync(hubDir); } catch {}
   if (!st || !st.isDirectory()) { errorLog(T('transfer.hubMissing', { dir: hubDir })); return 1; }
+  // tar çıktı klasörünü açmaz: eksikse karanık bir tar hata mesajı yerine açık mesaj (hub'a dokunmadan).
+  const outDir = path.dirname(out);
+  let ost = null;
+  try { ost = fs.statSync(outDir); } catch {}
+  if (!ost || !ost.isDirectory()) { errorLog(T('transfer.outDirMissing', { dir: outDir })); return 1; }
   // Seçilen basit yol: lockfile'ı ve manifesti hub içine geçici kopyala → tek tar çağrısı → kopyaları sil.
   // Archive yapısı her iki platformda aynı olur: tek üst dizin = hub.
   const lockCopy = path.join(hubDir, EXPORT_LOCK_NAME);
@@ -402,7 +417,7 @@ function cmdImportHub(file, {
     const journalCreated = [];
     for (const name of result.missing) {
       try {
-        fs.cpSync(path.join(tempHub, name), path.join(hubDir, name), { recursive: true });
+        copyTree(path.join(tempHub, name), path.join(hubDir, name));
         result.imported.push(name);
         journalCreated.push(path.join(hubDir, name));
         say(T('transfer.copiedMissing', { name }));
@@ -422,7 +437,7 @@ function cmdImportHub(file, {
           }
         }
         removeTree(localPath);
-        fs.cpSync(path.join(tempHub, name), localPath, { recursive: true });
+        copyTree(path.join(tempHub, name), localPath);
         result.imported.push(name);
         say(T('transfer.overwrittenDifferent', { name }));
       } catch (e) { result.failed.push({ name, error: e.message }); sayErr(T('transfer.copyFailed', { name, message: e.message })); }

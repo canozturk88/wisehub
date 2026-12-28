@@ -11,7 +11,7 @@ const { scanDir, planSync, executePlan, readLock, defaultBackupDir, collectState
 const { loadCatalogMetadata } = require('./catalog-meta.js');
 const { parseSemver, compareSemver } = require('./version.js');
 const { runSync, runShell } = require('./spawn.js');
-const { writeJsonAtomic } = require('./safe-write.js');
+const { writeJsonAtomic, copyTree } = require('./safe-write.js');
 const { t } = require('./messages.js');
 
 const UPSTREAM_TIMEOUT_MS = 8000;
@@ -1003,7 +1003,7 @@ async function cmdApply(names, flags, deps = {}) {
     if (list.length) {
       for (const n of list) {
         if (st0.hubScan.has(n) && fs.existsSync(path.join(hub0, n))) {
-          fs.cpSync(path.join(hub0, n), path.join(backupDir, 'hub', n), { recursive: true });
+          copyTree(path.join(hub0, n), path.join(backupDir, 'hub', n));
           result.backups.push(`hub/${n}`);
           out(t(lang, 'apply.backupLine', { name: n }));
         }
@@ -1013,7 +1013,7 @@ async function cmdApply(names, flags, deps = {}) {
       for (const [n, e] of st0.hubScan) {
         // Yalnız dir girdileri; symlink'lerin hedefleri zaten başka yerde (yedeklenmez).
         if (e.type !== 'dir' || !fs.existsSync(path.join(hub0, n))) continue;
-        fs.cpSync(path.join(hub0, n), path.join(backupDir, 'hub', n), { recursive: true });
+        copyTree(path.join(hub0, n), path.join(backupDir, 'hub', n));
         result.backups.push(`hub/${n}`);
         out(t(lang, 'apply.backupLine', { name: n }));
       }

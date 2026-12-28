@@ -149,6 +149,7 @@ Nothing is deleted, and the preview shows exactly what `--apply` would do. Detai
 | `machine sync [target] [--apply]` | install and update skills from the shared repository |
 | `mcp export` · `mcp list` · `mcp doctor` · `mcp test` | MCP definitions, health and probes — secret-free |
 | `sync [--dry-run] [--set <name>]` | link the hub into your tools |
+| `skill install [--apply]` | the agent skill that ships with wisehub — let your coding agent run wisehub for you |
 | `harnesses` | which tools are enabled and detected |
 | `init [hub-url]` · `hub pull` | team onboarding and updates |
 | `setup list` · `show` · `install` · `publish` | recommended bundles of skills, agents and MCP |
@@ -186,7 +187,17 @@ npm i -g wisehub    # npm package: adds `wisehub` to PATH
 npx -y github:canozturk88/wisehub --help   # or run straight from GitHub
 ```
 
-Pin a version with `wisehub@1.21.2` or `github:canozturk88/wisehub#v1.21.2`. `wsh` is a short alias, and the previous `wise-skill-hub` command keeps working: the state directory (`~/.wise-skill-hub/`), the backup folders and the `WISE_SKILL_HUB_*` variables keep their names, so existing installations continue without migration.
+Pin a version with `wisehub@1.22.0` or `github:canozturk88/wisehub#v1.22.0`. `wsh` is a short alias, and the previous `wise-skill-hub` command keeps working: the state directory (`~/.wise-skill-hub/`), the backup folders and the `WISE_SKILL_HUB_*` variables keep their names, so existing installations continue without migration.
+
+## Let your agent run it
+
+wisehub ships with an agent skill. Once it is in your hub, Claude Code, Codex, Cursor or opencode can run wisehub for you: "are my skills up to date?", "what does my other computer have?", "set up this computer like my Mac".
+
+```bash
+wisehub skill install --apply
+```
+
+Ask in plain words. The skill shows the report first and changes something only after you approve. Run the same command again after upgrading wisehub; it updates the skill.
 
 ## FAQ
 

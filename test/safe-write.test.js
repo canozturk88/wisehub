@@ -258,3 +258,95 @@ test('removeTree: siler; geçici EBUSY/ENOTEMPTY hatalarında yeniden dener; kal
   }
   rmTree(dir);
 });
+
+// --- ASCII dışı yollar (Türkçe kullanıcı adı: Çağla, Şehir, …) ---
+// fs.cpSync'in `filter`'sız C++ hızlı yolu Node 22+ Windows'ta ASCII dışı hedefi BOZUK adlı başka bir klasöre
+// kopyalıyor ve hata vermiyor; copyTree bu durumda JS yolunu kullanır.
+const USER = '\u00c7a\u011fla \u015eehir'; // "Çağla Şehir" (kaçışlı: kaynak kodu kodlamasına bağlı değil)
+const nfc = (s) => s.normalize('NFC');
+
+test('copyTree: ASCII dışı hedefte kopya tam beklenen yerde; üst klasörde bozuk adlı kardeş oluşmaz', () => {
+  const root = tmpdir();
+  const src = path.join(root, 'src', 'skill');
+  fs.mkdirSync(path.join(src, 'refs'), { recursive: true });
+  fs.writeFileSync(path.join(src, 'SKILL.md'), 'i\u00e7erik');
+  fs.writeFileSync(path.join(src, 'refs', 'a.md'), 'a');
+  const user = path.join(root, USER);
+  for (const dest of [path.join(user, 'hub', 'skill'), path.join(user, 'yedek-2026-12-28', 'hub', 'skill')]) {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    sw.copyTree(src, dest);
+    assert.equal(fs.readFileSync(path.join(dest, 'SKILL.md'), 'utf8'), 'i\u00e7erik');
+    assert.equal(fs.readFileSync(path.join(dest, 'refs', 'a.md'), 'utf8'), 'a');
+  }
+  // Var olan hedefin üzerine kopya da aynı yerde kalır (içerik güncellenir).
+  fs.writeFileSync(path.join(src, 'refs', 'a.md'), 'a2');
+  sw.copyTree(src, path.join(user, 'hub', 'skill'));
+  assert.equal(fs.readFileSync(path.join(user, 'hub', 'skill', 'refs', 'a.md'), 'utf8'), 'a2');
+  // Aynı ağacın ASCII hedefe (C++ hızlı yol) ve ASCII dışı hedefe (saf JS) kopyası aynı dosyaları/içeriği verir.
+  const asciiDest = path.join(root, 'ascii-copy', 'skill');
+  const plainDest = path.join(user, 'js-copy', 'skill');
+  fs.cpSync(src, asciiDest, { recursive: true });
+  sw.copyTree(src, plainDest);
+  const list = (dir, base = '') => fs.readdirSync(dir, { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? list(path.join(dir, e.name), `${base}${e.name}/`) : [base + e.name])).sort();
+  assert.deepEqual(list(plainDest), list(asciiDest));
+  for (const rel of list(asciiDest)) {
+    assert.equal(fs.readFileSync(path.join(plainDest, rel), 'utf8'), fs.readFileSync(path.join(asciiDest, rel), 'utf8'), rel);
+  }
+  assert.deepEqual(fs.readdirSync(root).map(nfc).sort(), ['ascii-copy', 'src', USER].sort(), 'bozuk adlı kardeş klasör oluşmamalı');
+  assert.deepEqual(fs.readdirSync(user).map(nfc).sort(), ['hub', 'js-copy', 'yedek-2026-12-28'].sort());
+  rmTree(root);
+});
+
+test('copyTree: ASCII dışı hedefte ağaçtaki link hızlı yoldaki gibi işlenir (Windows: içerik kopyalanır, POSIX: link kurulur)', (t) => {
+  const root = tmpdir();
+  const tree = path.join(root, 'tree');
+  fs.mkdirSync(path.join(tree, 'a'), { recursive: true });
+  fs.writeFileSync(path.join(tree, 'a', 'f.txt'), 'f');
+  const target = path.join(root, 'target');
+  fs.mkdirSync(target);
+  fs.writeFileSync(path.join(target, 't.txt'), 't');
+  try {
+    fs.symlinkSync(target, path.join(tree, 'lnk'), isWin ? 'junction' : 'dir');
+  } catch {
+    rmTree(root);
+    t.skip('symlink oluşturulamadı');
+    return;
+  }
+  const dest = path.join(root, USER, 'copy');
+  sw.copyTree(tree, dest);
+  assert.equal(fs.readFileSync(path.join(dest, 'a', 'f.txt'), 'utf8'), 'f');
+  if (isWin) {
+    assert.ok(fs.lstatSync(path.join(dest, 'lnk')).isDirectory(), 'Windows: hızlı yol gibi içerik kopyalanır');
+    assert.equal(fs.readFileSync(path.join(dest, 'lnk', 't.txt'), 'utf8'), 't');
+  } else {
+    assert.ok(fs.lstatSync(path.join(dest, 'lnk')).isSymbolicLink(), 'POSIX: link olarak kurulur');
+    assert.equal(fs.readFileSync(path.join(dest, 'lnk', 't.txt'), 'utf8'), 't');
+  }
+  rmTree(root);
+});
+
+test('backupTree + undoEntry: ASCII dışı yedek klasöründe yedek gerçek yerdedir ve geri alınır', () => {
+  const root = tmpdir();
+  const user = path.join(root, USER);
+  const skill = path.join(user, 'hub', 'skills', 'x');
+  fs.mkdirSync(path.join(skill, 'refs'), { recursive: true });
+  fs.writeFileSync(path.join(skill, 'SKILL.md'), 'orijinal');
+  fs.writeFileSync(path.join(skill, 'refs', 'a.md'), 'a');
+  const backupDir = path.join(user, 'wise-skill-hub-backup-2026-12-28');
+
+  const b = sw.backupTree(skill, { backupDir, segments: ['hub', 'x'] });
+  assert.equal(b.status, 'copied');
+  assert.equal(path.dirname(b.backup), path.join(backupDir, 'hub'));
+  assert.equal(fs.readFileSync(path.join(b.backup, 'SKILL.md'), 'utf8'), 'orijinal', 'yedek rapor edilen yerde olmalı');
+  assert.equal(fs.readFileSync(path.join(b.backup, 'refs', 'a.md'), 'utf8'), 'a');
+
+  fs.writeFileSync(path.join(skill, 'SKILL.md'), 'de\u011fi\u015fti');
+  sw.appendJournal({ backupDir, command: 'test', entries: [{ original: skill, backup: b.backup }] });
+  const entry = sw.readJournal({ backupDir }).entries[0];
+  const undo = sw.undoEntry({ backupDir, entry, apply: true });
+  assert.equal(undo.ok, true);
+  assert.equal(fs.readFileSync(path.join(skill, 'SKILL.md'), 'utf8'), 'orijinal');
+  assert.deepEqual(fs.readdirSync(user).map(nfc).sort(), ['hub', 'wise-skill-hub-backup-2026-12-28'].sort());
+  rmTree(root);
+});

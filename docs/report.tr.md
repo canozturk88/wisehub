@@ -1,6 +1,6 @@
 # wisehub — Proje Raporu
 
-**Sürüm:** 1.21.2 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
+**Sürüm:** 1.22.0 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
 
 ## Yönetici özeti
 
@@ -269,7 +269,7 @@ wisehub/
 ## Dağıtım ve kullanım
 
 - npm'de yayınlanmıştır (`npm i -g wisehub`) ve kurulum olmadan doğrudan GitHub'dan çalıştırılabilir: `npx -y github:canozturk88/wisehub <komut>`. Ana komut `wisehub`; `wsh` kısa alias, `wise-skill-hub` ise legacy alias olarak çalışır.
-- Sürüm sabitleme: `wisehub@1.21.2` veya `github:canozturk88/wisehub#v1.21.2`.
+- Sürüm sabitleme: `wisehub@1.22.0` veya `github:canozturk88/wisehub#v1.22.0`.
 - Proje sitesi: <https://canozturk88.github.io/wisehub/> (`site/` altındaki statik kaynak, `.github/workflows/pages.yml` ile dağıtılır; EN/TR, harici varlık yok).
 - Lisans: MIT. Sürüm geçmişi için `CHANGELOG.md`'ye bakın.
 
@@ -318,7 +318,9 @@ wisehub/
 - **Sürümlendirme (1.21.0):** kapılı `.github/workflows/release.yml` (`v*` tag'lerinde OIDC trusted publishing; yalnız `NPM_TRUSTED_PUBLISHING` depo değişkeni `enabled` iken; npm trusted publisher henüz yapılandırılmadı, yayın hâlâ token ile yapılıyor).
 - **Landing sayfası (1.21.1):** `README.md` / `README.tr.md` bir landing bölümüyle açılır (shields.io rozetleri, söz başlığı, nedir/neden, doğrulanmış `mcp export` → `machine push` / `machine pull --apply` akışı ve ekip `init` + `hub pull` akışıyla iki bölümlü hızlı başlangıç, eşleştirme diyagramı, senkron olan/asla olmayan tablosu, bir bakışta özellikler, örnek `machine pull` raporu, varsayılan olarak güvenli kutusu, dokümantasyon içindekiler); tam referans ve eski öne çıkanlar listesi aşağıda kalır. `package.json` açıklaması sözle başlar ve bulunabilir anahtar kelimeler kazanır; `test/machine-repo.test.js` içindeki Windows CI yol doğrulamaları `fs.realpathSync.native` kullanır (`RUNNER~1` gibi 8.3 kısa adlar); ürün kodunda değişiklik yok.
 - **Landing sayfası yeniden kuruldu, referans taşındı (1.21.2):** `README.md` / `README.tr.md` artık odaklı bir landing sayfası — hero görseli ve gerçek `machine pull` raporunun terminal görüntüsü (`docs/assets/`), hızlı başlangıç, rapor açıklaması, ne senkron olur, varsayılan olarak güvenli, özellik ve komut tabloları, SSS — her biri yaklaşık 16 KB. Eksiksiz kullanım kılavuzu (tüm komutlar ve bayraklar, yapılandırma, setup'lar, registry, platform notları, sürüm süreci) olduğu gibi `docs/reference.md` / `docs/reference.tr.md` içine taşındı. Neden: npm paket sayfasında shields.io rozetleri kırıktı (kaynak zaman aşımı), sayfa içi `#link`lerin tamamı ölüydü (npm başlıklara id vermez) ve kod blokları sütundan taşıyordu. `test/docs-links.test.js` README'i npm için güvenli tutar (sayfa içi bağlantı yok, kod satırları ≤ 72 kolon, 64 KiB altı, mutlak raw görsel URL'leri) ve iki dili yapısal olarak özdeş tutar. Hızlı başlangıçta ikinci bilgisayar artık `machine pull --repo <hub-url>` kullanıyor — eksiksiz raporu gösteren akış; `init <hub-url>` Git-backed ve ekip hub'ları için belgelenmeye devam eder. Aynı sürümdeki ürün düzeltmeleri: Windows'ta `npm`/`npx` `.cmd` shim'lerine çözülür; kısmen yeniden yazılmış bir depo `machine push --apply`'ı artık başarısız kılmaz; `machine` rapor başlıkları dili izler; rapor ipuçları `machine push --apply` adını verir; ev dizini altındaki yollar `~` ile gösterilir; `sync` her başarılı eylemi bir kez yazar.
-- **Sürüm:** `1.21.2` (`CHANGELOG.md`).
+- **Windows aktarım ve kopya düzeltmeleri (1.22.0):** Git'in GNU tar'ı `PATH`'te öndeyken `import-hub`/`export-hub` artık çalışıyor (tar yolları eğik çizgiyle veriliyor; GNU tar bazı klasörler için ters eğik çizgili `-C`/`-f` yollarını çözümleyemiyordu) ve her özyinelemeli dizin kopyası `copyTree()` üzerinden geçiyor (`src/safe-write.js`): Node'un `fs.cpSync` hızlı yolu Windows'ta yol ASCII dışı karakter içeriyorsa (`Çağla` gibi bir Türkçe kullanıcı adı) kopyayı *bozuk* bir klasöre yazıp başarı bildiriyordu — bu hub yedeklerini, `backup undo`'yu ve `import-hub`'ı etkiliyordu. `export-hub` eksik çıktı klasörünü açıkça bildiriyor.
+- **Agent skill'i + `skill install` (1.22.0):** wisehub ile gelen skill artık kısa bir `SKILL.md` (sık istekler için ne çalıştırılır, en önemli kurallar; yaklaşık 7 KB) artı eksiksiz bir `reference.md`; İngilizce ve Türkçe — `wisehub eval` altında A (100/100) notu alır (önce 85/B). `wisehub skill install [--apply] [--json]` onu `<hub>/skills/wisehub` altına kurar ya da günceller (varsayılan önizleme; farklı eski kopya yedeklenir ve günlüğe yazılır; symlink/junction hedef reddedilir; sonra `sync`). Her CLI komutu iki dilde belgelenmek zorunda (`test/skill-install.test.js`); landing README'ye "Agent'ına wisehub'ı öğret" bölümü eklendi.
+- **Sürüm:** `1.22.0` (`CHANGELOG.md`).
 
 ## Bilinen sınırlar
 

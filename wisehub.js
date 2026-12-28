@@ -53,6 +53,7 @@ const machineRepo = require('./src/machine-repo.js');
 const machineExtras = require('./src/machine-extras.js');
 const usageMod = require('./src/usage.js');
 const skillSets = require('./src/skill-sets.js');
+const skillInstall = require('./src/skill-install.js');
 const fingerprintMod = require('./src/fingerprint.js');
 const registryCacheMod = require('./src/registry-cache.js');
 const safeWrite = require('./src/safe-write.js');
@@ -353,6 +354,13 @@ async function runCli(argv = []) {
         usage('wisehub skill-set <list|show> ...');
         return EXIT_CODES.USAGE;
       }
+      case 'skill':
+        // 1.22: paketle gelen agent skill'i (önizleme varsayılanı; --apply yazar + sync).
+        if (rest[0] === 'install') {
+          return skillInstall.cmdSkillInstall({ resolved, apply: !!flags.apply, json: !!flags.json });
+        }
+        usage('wisehub skill install [--apply] [--json]');
+        return EXIT_CODES.USAGE;
       case 'marketplace':
         // Çıplak/boş --format / --out → kullanım hatası (çıkış 2); biçim/out doğrulaması komut içinde (çıkış 1).
         if (flags.format === false || flags.format === '' || flags.out === false || flags.out === '') {
@@ -1001,6 +1009,11 @@ module.exports = {
   saveActiveSet: skillSets.saveActiveSet,
   cmdSkillSetList: skillSets.cmdSkillSetList, cmdSkillSetShow: skillSets.cmdSkillSetShow,
   fingerprintDir: fingerprintMod.fingerprintDir,
+  // Agent skill (1.22): paketle gelen skill'in hub'a kurulması
+  SKILL_NAME: skillInstall.SKILL_NAME, BUNDLED_SKILL_DIR: skillInstall.BUNDLED_DIR,
+  bundledVersion: skillInstall.bundledVersion, listBundledFiles: skillInstall.listBundledFiles,
+  planSkillInstall: skillInstall.planSkillInstall, installContext: skillInstall.installContext,
+  applySkillInstall: skillInstall.applySkillInstall, cmdSkillInstall: skillInstall.cmdSkillInstall,
   // Kullanım analitiği (yerel, salt-okunur)
   collectSkillUsage: usageMod.collectSkillUsage, compareUsageWithHub: usageMod.compareUsageWithHub,
   cmdUsage: usageMod.cmdUsage,
@@ -1012,7 +1025,7 @@ module.exports = {
   backupFile: safeWrite.backupFile, backupTree: safeWrite.backupTree, appendJournal: safeWrite.appendJournal,
   readJournal: safeWrite.readJournal, undoEntry: safeWrite.undoEntry, listBackupDirs: safeWrite.listBackupDirs,
   pruneBackups: safeWrite.pruneBackups, writeFileAtomic: safeWrite.writeFileAtomic,
-  writeJsonAtomic: safeWrite.writeJsonAtomic,
+  writeJsonAtomic: safeWrite.writeJsonAtomic, copyTree: safeWrite.copyTree,
   // Machine sync (1.21): save|list|compare|sync|pull + depo tarafı (push) + güvenlik ekleri
   MACHINE_STATE_VERSION: machineMod.MACHINE_STATE_VERSION, MACHINES_DIR: machineMod.MACHINES_DIR,
   cmdMachineSave: machineMod.cmdMachineSave, cmdMachineList: machineMod.cmdMachineList,
