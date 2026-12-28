@@ -1,0 +1,5 @@
+# Her checkout LF kullanir: npm paketi calisma agacindan olusturulur ve CRLF bir shebang
+# (#!/usr/bin/env node\r) macOS/Linux'ta `wisehub` komutunu calistirmaz. Windows'ta
+# core.autocrlf=true olsa bile satir sonlari degismez. (1.22.0 yayininda yakalandi.)
+* text=auto eol=lf
+*.png binary
