@@ -62,36 +62,62 @@ function sha256Hex(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
-// Shellsiz çalıştırma: `shell: true` Windows'ta boşluklu yolları böler ve `& | < >` karakterlerini yorumlardı.
-function defaultTarImpl(args) {
-  return runSync('tar', args, { encoding: 'utf8' });
-}
-
-// Windows GNU tar, `C:\...` yolundaki iki noktayı uzak host sözdizimi (host:path) sanır
-// → "--force-local" şart. macOS bsdtar bu seçeneği desteklemez; macOS yollarında
-// colon olmadığı için remote belirsiliği hiç doğmaz → yalnız win32'de ekle.
+// Shellsiz çalıştırma: `shell: true` Windows'ta boşluklu yolları böler ve `& | < >` karakterlerini yorumlardır.
 //
-// Ayrıca Windows'ta yollar eğik çizgiye (/) çevrilir. PATH'te System32'den önce Git'in `usr\bin`'i varsa
-// GNU tar (MSYS) kullanılır; ters eğik çizgili mutlak bir `-C`/`-f` yolunu güvenilir çözümleyemez — yeni
-// oluşturulan bazı klasörler "Cannot open: No such file or directory" ile başarısız olur (1.22.0'da bulundu:
-// `os.tmpdir()` altındaki arşivi açma dizini, üst dizine bağlıydı). `C:/...` biçimi GNU tar ve bsdtar ile
-// her durumda çalışır; seçenekler ve üye adları yolsa dokunulmaz.
-function toTarPath(arg) {
-  return typeof arg === 'string' && arg.includes('\\') ? arg.replace(/\\/g, '/') : arg;
-}
-
-function tarPlatformArgs(args) {
-  return process.platform === 'win32' ? ['--force-local', ...args.map(toTarPath)] : args;
-}
-
-// Windows'ta --force-local'ı desteklemeyen tar (bsdtar) için bir kez seçeneksiz tekrar dene.
-function runTarWithFallback(baseArgs, { tarImpl } = {}) {
-  const run = tarImpl || defaultTarImpl;
-  const first = run(tarPlatformArgs(baseArgs));
-  if (process.platform === 'win32' && (!first || first.status !== 0)) {
-    return run(baseArgs.map(toTarPath).filter((a) => a !== '--force-local'));
+// Gerçek tar çağrısında tar'a YOL argümanı verilmez: dizin `cwd` ile, arşiv ise dosya tanıtıcısıyla taşınır
+// (create → stdout, extract → stdin); komut satırında yalnız seçenekler ve ASCII üye adları kalır. Nedenleri:
+//  - Windows bsdtar yalnız sistem kod sayfasındaki karakterleri çözer: İngilizce Windows'ta `ğ/ı/ş/İ` içeren bir
+//    kullanıcı adı "Failed to open" verir.
+//  - PATH'te System32'den önce Git'in `usr\bin`'i varsa GNU tar (MSYS) kullanılır; `C:` önekini uzak sunucu sanır
+//    ve ters eğik çizgili mutlak bir `-C` yolunu bazı klasörlerde açamaz.
+//  - `-f -` + cwd biçimi bsdtar ve GNU tar ile her durumda doğru çalıştı (1.22.0 testleri: ASCII yollar, boşluk,
+//    kod sayfası dışı karakterler, derin yollar). `--force-local`'a ve bsdtar fallback'ine artık gerek yok.
+//
+// Mantıksal argümanlar (sahte tar yerine koymalar da aynı biçimi alır):
+//   ['-czf', <arşiv>, '-C', <dizin>, <üye adı>…]   create
+//   ['-xzf', <arşiv>, '-C', <dizin>]               extract
+// Create önce yan dosyaya yazar, sonra arşivin yerine koyar: başarısız bir tar yarım dosya bırakmaz ve var olan
+// eski arşive dokunmaz.
+function defaultTarImpl(args, { runner = runSync } = {}) {
+  const a = Array.isArray(args) ? args : [];
+  const create = a[0] === '-czf';
+  if (!(create || a[0] === '-xzf') || typeof a[1] !== 'string' || a[2] !== '-C' || typeof a[3] !== 'string') {
+    return runner('tar', a.map(String), { encoding: 'utf8' }); // beklenmeyen biçim: olduğu gibi çalıştır
   }
-  return first;
+  const failed = (stderr, error) => ({ ok: false, status: null, signal: null, stdout: '', stderr, error: error || null, timedOut: false });
+  const target = create ? path.join(path.dirname(a[1]), `.${path.basename(a[1])}.${process.pid}.tmp`) : a[1];
+  let fd;
+  try {
+    fd = fs.openSync(target, create ? 'w' : 'r');
+  } catch (err) {
+    return failed(err && err.message ? err.message : String(err), err && err.code);
+  }
+  let result;
+  try {
+    result = runner('tar', create ? ['-czf', '-', ...a.slice(4).map(String)] : ['-xzf', '-'], {
+      encoding: 'utf8',
+      cwd: a[3],
+      stdio: [create ? 'ignore' : fd, create ? fd : 'pipe', 'pipe'],
+    });
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (!create) return result;
+  if (result && result.status === 0) {
+    try {
+      fs.renameSync(target, a[1]);
+      return result;
+    } catch (err) {
+      result = failed(err && err.message ? err.message : String(err), err && err.code);
+    }
+  }
+  try { fs.unlinkSync(target); } catch { /* zaten yok */ }
+  return result;
+}
+
+// tarImpl (testlerde sahte tar) verilirse mantıksal argümanlarla çağrılır; yoksa gerçek tar çalıştırılır.
+function runTar(baseArgs, { tarImpl, runner } = {}) {
+  return tarImpl ? tarImpl(baseArgs) : defaultTarImpl(baseArgs, { runner });
 }
 
 // --- Bütünlük manifesti ---
@@ -257,7 +283,7 @@ function cmdExportHub({
       errorLog(T('transfer.exportManifestFailed', { message: e && e.message ? e.message : String(e) }));
       return 1;
     }
-    const r = runTarWithFallback(['-czf', out, '-C', path.dirname(hubDir), path.basename(hubDir)], { tarImpl });
+    const r = runTar(['-czf', out, '-C', path.dirname(hubDir), path.basename(hubDir)], { tarImpl });
     if (!r || r.status !== 0) {
       errorLog(T('transfer.tarFailed', { status: r ? r.status : '?', stderr: ((r && r.stderr) || '').trim() }));
       return 1;
@@ -313,7 +339,7 @@ function cmdImportHub(file, {
   if (!fst || !fst.isFile()) return fail('file-invalid', T('transfer.fileInvalid', { file }));
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsync-import-'));
   try {
-    const r = runTarWithFallback(['-xzf', file, '-C', temp], { tarImpl });
+    const r = runTar(['-xzf', file, '-C', temp], { tarImpl });
     if (!r || r.status !== 0) {
       return fail('extract-failed', T('transfer.extractFailed', { status: r ? r.status : '?', stderr: ((r && r.stderr) || '').trim() }));
     }
@@ -491,7 +517,7 @@ function cmdImportHub(file, {
 
 module.exports = {
   PROTECTED, EXPORT_LOCK_NAME, MANIFEST_NAME, MANIFEST_VERSION,
-  defaultTarImpl, tarPlatformArgs, runTarWithFallback,
+  defaultTarImpl, runTar,
   buildManifest, walkExtracted, readManifest, verifyManifest,
   cmdExportHub, cmdImportHub,
 };

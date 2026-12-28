@@ -455,8 +455,10 @@ test('paketle gelen skill: dosyalar, wisehub\'ın kendi doctor/eval/security iş
 });
 
 test('paketle gelen skill: kısa dosya sınırlar içinde, kardeş dosyaları referanslar; her komut iki dilde belgeli', () => {
+  // Satır sonları normalleştirilir: git checkout Windows'ta (core.autocrlf) CRLF verir, npm paketi LF içerir.
+  const readText = (rel) => fs.readFileSync(path.join(BUNDLED, rel), 'utf8').replace(/\r\n/g, '\n');
   for (const [short, full] of [['SKILL.md', 'reference.md'], ['SKILL.tr.md', 'reference.tr.md']]) {
-    const text = fs.readFileSync(path.join(BUNDLED, short), 'utf8');
+    const text = readText(short);
     const fm = /^---\n([\s\S]*?)\n---\n/.exec(text);
     assert.ok(fm, `${short}: frontmatter`);
     assert.match(fm[1], /^name: wisehub$/m);
@@ -476,7 +478,7 @@ test('paketle gelen skill: kısa dosya sınırlar içinde, kardeş dosyaları re
     }
 
     // Komut kapsamı: belirtimdeki her komut kısa dosyada ya da referansta geçer; olmayan komut önerilmez.
-    const all = `${body}\n${fs.readFileSync(path.join(BUNDLED, full), 'utf8')}`;
+    const all = `${body}\n${readText(full)}`;
     const missing = CLI_SPEC.COMMANDS.map((c) => c.path.join(' '))
       .filter((p) => !all.includes(`\`wisehub ${p}\``) && !all.includes(`\`wisehub ${p} `));
     assert.deepEqual(missing, [], `${short} + ${full}: belgelenmeyen komutlar`);

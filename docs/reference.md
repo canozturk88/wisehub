@@ -1046,7 +1046,7 @@ Without a shared repository each machine has an independent hub; use the transfe
 
 > Import updates greedily (overwrites differing items after backup). Protected names (`aso`, `ego-browser`) and local symlinks are never touched.
 >
-> On Windows both tar programs work (bsdtar and Git's GNU tar), and paths with non-ASCII characters — a Turkish user name such as `Çağla` — are safe throughout: backups, restores and imports use an internal recursive copy for such paths, because Node's `fs.cpSync` on Windows writes into a garbled folder name there. `export-hub` stops with a clear message when the output folder does not exist.
+> `export-hub`/`import-hub` hand `tar` no path at all (the folder is the working directory, the archive travels through a file descriptor), so both Windows tar programs work (bsdtar and Git's GNU tar) and paths with non-ASCII characters — a Turkish user name such as `Çağla` — are safe throughout: backups, restores and imports use an internal recursive copy for such paths, because Node's `fs.cpSync` on Windows writes into a garbled folder name there. `export-hub` stops with a clear message when the output folder does not exist.
 
 ## Platform notes
 

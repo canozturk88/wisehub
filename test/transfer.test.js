@@ -23,29 +23,34 @@ function bsdtarLike(calls, { createArchive = false, extractDir = false } = {}) {
   };
 }
 
-test('export-hub: --force-local desteklemeyen tar (bsdtar) ile fallback yapar', () => {
+test('export-hub: tar (yerine koyma) mantıksal argümanları tek çağrıda alır — arşiv, -C dizini, üye adı; --force-local yok', () => {
   const root = tmpdir(); const hub = path.join(root, 'hub'); mkSkill(hub, 'A', 'a');
   const out = path.join(root, 'e.tar.gz'); const calls = [];
   const code = cmdExportHub({ hubDir: hub, lockFile: path.join(root, 'lock.json'), out, tarImpl: bsdtarLike(calls, { createArchive: true }) });
   assert.equal(code, 0);
-  if (process.platform === 'win32') {
-    assert.ok(calls[0].includes('--force-local'));
-    assert.ok(calls[1] && !calls[1].includes('--force-local'), 'ikinci çağrı fallback');
-  } else {
-    assert.equal(calls.length, 1);
-    assert.ok(!calls[0].includes('--force-local'));
-  }
+  assert.deepEqual(calls, [['-czf', out, '-C', root, 'hub']], 'her platformda aynı mantıksal argümanlar');
 });
 
-test('import-hub: extract fallback (bsdtar) çalışır; iki deneme de başarısızsa 1 döner', () => {
+test('import-hub: tar mantıksal argümanlarını alır; açma dizini önceden oluşturulur; tar başarısızsa çıkış 1 (yeniden deneme yok)', () => {
   const root = tmpdir(); const file = path.join(root, 'x.tar.gz'); fs.writeFileSync(file, 'x');
   const calls = [];
+  let dirExistedAtCall = null;
   const code = cmdImportHub(file, {
     apply: false, hubDir: path.join(root, 'hub2'), lockFile: path.join(root, 'lock.json'),
-    tarImpl: bsdtarLike(calls, { extractDir: true }), syncImpl: () => 0,
+    tarImpl: (args) => {
+      calls.push(args);
+      dirExistedAtCall = fs.existsSync(args[args.indexOf('-C') + 1]);
+      mkSkill(path.join(args[args.indexOf('-C') + 1], 'hub'), 'S', 'icerik');
+      return { status: 0, stdout: '', stderr: '' };
+    },
+    syncImpl: () => 0,
   });
   assert.equal(code, 0);
-  if (process.platform === 'win32') assert.equal(calls.length, 2);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], '-xzf');
+  assert.equal(calls[0][1], file);
+  assert.equal(calls[0][2], '-C');
+  assert.equal(dirExistedAtCall, true, 'açma dizini tar çalışmadan önce vardır');
   const failCalls = [];
   const noFile = path.join(root, 'yok.tar.gz'); fs.writeFileSync(noFile, 'x');
   const failCode = cmdImportHub(noFile, {
@@ -53,7 +58,7 @@ test('import-hub: extract fallback (bsdtar) çalışır; iki deneme de başarıs
     tarImpl: (args) => { failCalls.push(args); return { status: 1, stderr: 'boom' }; }, syncImpl: () => 0,
   });
   assert.equal(failCode, 1);
-  if (process.platform === 'win32') assert.equal(failCalls.length, 2);
+  assert.equal(failCalls.length, 1, 'yeniden deneme yok');
 });
 
 test('import-hub: protectedNames parametresi verilen seti kullanır', () => {
@@ -189,24 +194,48 @@ test('import-hub bütünlük: manifest eşleşirse verified; uyuşmazlıkta redd
   assert.ok(usage.join('\n').includes('Usage: wisehub import-hub <file> [--apply]'));
 });
 
-// --- Windows: GNU tar (Git for Windows, PATH'te System32'den önce) ters eğik çizgili mutlak `-C`/`-f` yollarını
-// güvenilir çözümleyemiyor ("Cannot open: No such file or directory"); yollar eğik çizgiye çevrilir. ---
+// --- Gerçek tar çağrısı: tar'a yol argümanı verilmez. Windows bsdtar yalnız sistem kod sayfasındaki karakterleri
+// çözer (İngilizce Windows'ta `ğ/ı/ş/İ` → "Failed to open"); Git'in GNU tar'ı `C:` önekini uzak sunucu sanır ve
+// ters eğik çizgili `-C` yolunu bazı klasörlerde açamaz. Dizin cwd ile, arşiv dosya tanıtıcısıyla taşınır. ---
 const USER = '\u00c7a\u011fla \u015eehir'; // "Çağla Şehir"
 
-test('tar args: Windows\'ta yollar eğik çizgiye çevrilir (--force-local eklenir), fallback de eğik çizgi kullanır; diğer platformlarda aynı', () => {
-  const { tarPlatformArgs, runTarWithFallback } = require('../src/transfer.js');
-  const base = ['-xzf', 'C:\\Users\\' + USER + '\\out dir\\a.tar.gz', '-C', 'C:\\Users\\' + USER + '\\imp dir'];
-  if (process.platform === 'win32') {
-    const expected = ['-xzf', 'C:/Users/' + USER + '/out dir/a.tar.gz', '-C', 'C:/Users/' + USER + '/imp dir'];
-    assert.deepEqual(tarPlatformArgs(base), ['--force-local', ...expected]);
-    const calls = [];
-    runTarWithFallback(base, { tarImpl: (args) => { calls.push(args); return { status: 1, stderr: 'no --force-local' }; } });
-    assert.deepEqual(calls, [['--force-local', ...expected], expected]);
-    // Yol olmayan argümanlar ve eğik çizgi içermeyen adlar olduğu gibi kalır.
-    assert.deepEqual(tarPlatformArgs(['-czf', 'out/e.tar.gz', '-C', 'hub', 'skill-name']), ['--force-local', '-czf', 'out/e.tar.gz', '-C', 'hub', 'skill-name']);
-  } else {
-    assert.equal(tarPlatformArgs(base), base);
-  }
+test('gerçek tar çağrısı: komut satırında yol yok — dizin cwd, arşiv stdout/stdin dosya tanıtıcısı; başarısız create arşiv bırakmaz', () => {
+  const { runTar } = require('../src/transfer.js');
+  const root = tmpdir();
+  const dir = path.join(root, USER, 'makine 1');
+  const archive = path.join(root, USER, 'yedek', 'export.tar.gz');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(path.dirname(archive), { recursive: true });
+  const seen = [];
+  const runner = (cmd, args, opts) => {
+    seen.push({ cmd, args, cwd: opts.cwd, stdio: opts.stdio.map((s) => (typeof s === 'number' ? 'fd' : s)) });
+    if (args[0] === '-czf') fs.writeSync(opts.stdio[1], 'ARCHIVE');
+    return { ok: true, status: 0, signal: null, stdout: '', stderr: '', error: null, timedOut: false };
+  };
+
+  assert.equal(runTar(['-czf', archive, '-C', dir, 'hub'], { runner }).status, 0);
+  assert.deepEqual(seen[0], { cmd: 'tar', args: ['-czf', '-', 'hub'], cwd: dir, stdio: ['ignore', 'fd', 'pipe'] });
+  assert.equal(fs.readFileSync(archive, 'utf8'), 'ARCHIVE', 'arşiv stdouttan dosyaya yazıldı');
+
+  assert.equal(runTar(['-xzf', archive, '-C', dir], { runner }).status, 0);
+  assert.deepEqual(seen[1], { cmd: 'tar', args: ['-xzf', '-'], cwd: dir, stdio: ['fd', 'pipe', 'pipe'] });
+  assert.deepEqual(fs.readdirSync(dir), [], 'açma dizininde dosya kopyası yok');
+
+  // tar başarısız: bu çağrının açtığı arşiv geride kalmaz; daha önce var olan arşive dokunulmaz.
+  fs.rmSync(archive);
+  const failing = () => ({ ok: false, status: 2, signal: null, stdout: '', stderr: 'boom', error: null, timedOut: false });
+  assert.equal(runTar(['-czf', archive, '-C', dir, 'hub'], { runner: failing }).status, 2);
+  assert.ok(!fs.existsSync(archive));
+  fs.writeFileSync(archive, 'OLD');
+  runTar(['-czf', archive, '-C', dir, 'hub'], { runner: failing });
+  assert.equal(fs.readFileSync(archive, 'utf8'), 'OLD', 'önceden var olan dosya tar yüzünden silinmez (artık boş/yarım olabilir)');
+
+  // Arşiv açılamıyorsa tar hiç çalıştırılmaz; hata tar hatası gibi döner.
+  const before = seen.length;
+  const missing = runTar(['-xzf', path.join(root, 'yok.tar.gz'), '-C', dir], { runner });
+  assert.equal(missing.status, null);
+  assert.equal(seen.length, before);
+  fs.rmSync(root, { recursive: true, force: true });
 });
 
 test('export-hub: çıktı klasörü yoksa açık mesajla çıkar (1), tar çalıştırmaz ve hub\'a dokunmaz', () => {

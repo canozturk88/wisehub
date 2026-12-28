@@ -1046,7 +1046,7 @@ Paylaşılan bir depo olmadan her makinenin hub'ı bağımsızdır; tek seferlik
 
 > Import işlemi açgözlü günceller (farklı öğelerin üzerine yedekledikten sonra yazar). Korunan isimlere (`aso`, `ego-browser`) ve yerel symlink'lere dokunulmaz.
 >
-> Windows'ta iki tar programı da çalışır (bsdtar ve Git'in GNU tar'ı); ASCII dışı karakterli yollar — `Çağla` gibi bir Türkçe kullanıcı adı — uçtan uca güvenlidir: yedekleme, geri yükleme ve içe aktarma bu yollarda dahili bir özyinelemeli kopya kullanır (Node'un `fs.cpSync`'i Windows'ta bu yollarda bozuk bir klasör adına yazıyor). `export-hub` çıktı klasörü yokken açık bir mesajla durur.
+> `export-hub`/`import-hub` tar'a artık hiç yol vermiyor (klasör çalışma dizini, arşiv dosya tanıtıcısıyla taşınıyor); bu yüzden Windows'un iki tar programı da çalışır (bsdtar ve Git'in GNU tar'ı) ve ASCII dışı karakterli yollar — `Çağla` gibi bir Türkçe kullanıcı adı — uçtan uca güvenlidir: yedekleme, geri yükleme ve içe aktarma bu yollarda dahili bir özyinelemeli kopya kullanır (Node'un `fs.cpSync`'i Windows'ta bu yollarda bozuk bir klasör adına yazıyor). `export-hub` çıktı klasörü yokken açık bir mesajla durur.
 
 ## Platform notları
 
