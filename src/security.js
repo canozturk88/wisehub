@@ -673,9 +673,9 @@ function cmdSecurityAccept({
 } = {}) {
   const lang = (resolved.config && resolved.config.lang) || 'en';
   const T = (key, params) => t(lang, key, params);
+  // --json: sonuç (ya da hata) tek JSON belgesi. İnsan modunda hiçbir şey yazılmaz; mesajlar çoktan yazıldı.
   const out = (code, extra) => {
-    const payload = JSON.stringify({ ok: code === 0, ...extra }, null, 2);
-    (code === 0 ? log : errorLog)(payload);
+    if (json) (code === 0 ? log : errorLog)(JSON.stringify({ ok: code === 0, ...extra }, null, 2));
     return code;
   };
   // Hata: JSON'da `{ ok: false, error: <ad>, … }` stderr'e, insan çıktısında yerelleştirilmiş mesaj; çıkış kodu her zaman 1.
@@ -699,9 +699,10 @@ function cmdSecurityAccept({
   const raw = scanSecurity({ resolved, honorAcceptance: false });
   const skillFindings = raw.findings.filter((f) => f.file.startsWith(prefix));
   const present = [...new Set(skillFindings.map((f) => f.code))];
+  const codeList = Array.isArray(codes) ? codes : (typeof codes === 'string' && codes.trim() !== '' ? codes.split(',') : null);
   let wanted;
-  if (Array.isArray(codes) && codes.length) {
-    wanted = [...new Set(codes.map((c) => String(c).trim()).filter(Boolean))];
+  if (Array.isArray(codeList) && codeList.length) {
+    wanted = [...new Set(codeList.map((c) => String(c).trim()).filter(Boolean))];
     const unknown = wanted.filter((c) => !FINDING_CODES.includes(c) || !present.includes(c));
     if (unknown.length || wanted.length > MAX_ACCEPTED_CODES) {
       return fail('unknown-code', 'security.accept.unknownCode', { codes: unknown.join(', '), present: present.join(', ') || '-' }, { unknown, present });
@@ -733,7 +734,11 @@ function cmdSecurityAccept({
       log(T('security.accept.line', { code, count: hits.length, where: hits.map((f) => `${f.file}:${f.line}`).join(', ') }));
     }
     log(T('security.accept.target', { file: file || '-', item: itemKey, reviewer: reviewer ? T('security.accept.reviewer', { name: reviewer }) : '' }));
-    if (!apply) log(T('security.accept.previewHint', { skill: name }));
+    // İpucu, kopyala-yapıştır ile aynı kabulü üretir: --code ve --by verilmişse komutta da görünür.
+    if (!apply) {
+      const argsText = [name, (Array.isArray(codeList) && codeList.length) ? `--code ${wanted.join(',')}` : '', reviewer ? `--by "${reviewer}"` : ''].filter(Boolean).join(' ');
+      log(T('security.accept.previewHint', { args: argsText }));
+    }
   }
   if (!apply) return out(0, result);
   if (!file) return fail('catalog-unsafe', 'security.accept.catalogUnsafe', { file: '-' }, {});
