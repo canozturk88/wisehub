@@ -230,5 +230,5 @@ MIT — bkz. [LICENSE](LICENSE).
 ## Politikalar
 
 - `apply` ve geçişler kullanıcı tarafından elle çalıştırılır: önce rapor, onay, sonra eylem.
-- Sapmış kopyaların (kopya ≠ hub) üzerine asla otomatik yazılmaz — yalnız raporlanır.
-- Korumalı adlara (`aso`, `ego-browser` varsayılan) ve yabancı symlink'lere asla dokunulmaz.
+- Hub'daki halinden farklılaşan skill kopyasının ("drift") üzerine asla otomatik yazılmaz — yalnız raporlanır.
+- wisehub yalnız kendi yönettiğine dokunur. Klasörünü kendi yöneten skill'ler (varsayılan `aso`, `ego-browser`; liste config'deki `protected` ile genişletilir) ve hub'ın dışına işaret eden linkler — başka araçlar ya da elle oluşturulanlar — olduğu gibi bırakılır. Tek istisna ölü linklerdir: `sync` bunları kaldırır ya da hub'da skill varsa onarır.

@@ -230,5 +230,5 @@ MIT — see [LICENSE](LICENSE).
 ## Policies
 
 - `apply` and migrations are run manually by the user: report first, approve, then act.
-- Drifted copies (copy ≠ hub) are never overwritten automatically — only reported.
-- Protected names (`aso`, `ego-browser` by default) and foreign symlinks are never touched.
+- A skill copy that differs from the hub ("drift") is never overwritten automatically — only reported.
+- wisehub only changes what it manages. Skills that maintain their own folder (`aso`, `ego-browser` by default; extend the list with `protected` in the config) and links that point outside the hub — created by other tools or by hand — are left as they are. The one exception is a dead link: `sync` removes it, or repairs it when the hub has the skill.

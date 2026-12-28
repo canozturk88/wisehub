@@ -1083,5 +1083,6 @@ MIT — ayrıntılar için [LICENSE](../LICENSE).
 ## Politikalar
 
 - `apply` ve taşıma işlemleri kullanıcı tarafından manuel çalıştırılır (raporla, onayla politikası).
-- DRIFT kopyaları (kopya ≠ hub) otomatik olarak üzerine yazılmaz — yalnız raporlanır.
-- Korunan isimler (varsayılan `aso`, `ego-browser`) ve yabancı/yerel symlink'lere dokunulmaz.
+- Hub'daki halinden farklılaşan skill kopyası ("drift", raporda `skip-drift`) otomatik olarak üzerine yazılmaz — yalnız raporlanır.
+- **Korunan isimler**: klasörünü kendi yöneten skill'lerdir — varsayılan `aso` ve `ego-browser`; liste, kullanıcı config'indeki ve `hub.json`'daki `protected` alanlarının birleşimidir. `sync` bu tür bir klasörü hub'a taşımaz, linke çevirmez ve diğer araçlara onun linkini oluşturmaz; `import-hub`, `snapshot restore`, `collection update` ve `setup install` bunları atlar (`skip-protected`).
+- **Yabancı linkler**: bir aracın skill klasöründe, hub dışına işaret eden symlink/junction'lardır — başka bir araç ya da kullanıcı oluşturmuştur. `sync` bunları silmez, yönünü değiştirmez, kopyaya çevirmez (`skip-foreign`); yalnız hub'a işaret eden linkleri yönetir ve hedefi kaybolmuş ölü linki temizler.

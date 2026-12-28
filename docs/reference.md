@@ -1083,5 +1083,6 @@ MIT — see [LICENSE](../LICENSE).
 ## Policies
 
 - `apply` and migrations are run manually by the user (report-then-approve policy).
-- DRIFT copies (copy ≠ hub) are never overwritten automatically — only reported.
-- Protected names (`aso`, `ego-browser` by default) and foreign/local symlinks are never touched.
+- A skill copy that differs from the hub ("drift", reported as `skip-drift`) is never overwritten automatically — only reported.
+- **Protected names** are skills that maintain their own folder — `aso` and `ego-browser` by default; the list is the `protected` field of the user config and of `hub.json` (merged). `sync` neither moves such a folder into the hub nor converts it to a link, and creates no links to it in other tools; `import-hub`, `snapshot restore`, `collection update` and `setup install` skip it (`skip-protected`).
+- **Foreign links** are symlinks or junctions in a tool's skill folder that point somewhere other than the hub — created by another tool or by hand. `sync` never deletes, re-points or converts them (`skip-foreign`); it manages only the links that point to the hub, and cleans up a dead link whose target is gone.
