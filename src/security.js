@@ -658,6 +658,23 @@ function catalogFileOf(resolved) {
 
 const slimFinding = (f) => ({ severity: f.severity, code: f.code, file: f.file, line: f.line, context: f.context || null });
 
+/** Katalogdaki mevcut girdi: `security accept` önizlemesi "zaten kabul edilmiş mi" derken okur. { status, entry } */
+function currentCatalogEntry(resolved, itemKey) {
+  const file = catalogFileOf(resolved);
+  if (!file) return { status: 'missing', entry: null };
+  const st = lstatOrNull(file);
+  if (!st) return { status: 'missing', entry: null };
+  if (st.isSymbolicLink() || !st.isFile()) return { status: 'unsafe', entry: null };
+  let data = null;
+  try {
+    data = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+  } catch {
+    data = null;
+  }
+  if (!isPlainObject(data) || !isPlainObject(data.items)) return { status: 'invalid', entry: null };
+  return { status: 'ok', entry: isPlainObject(data.items[itemKey]) ? data.items[itemKey] : null };
+}
+
 /**
  * wisehub security accept <skill> [--code <code>[,<code>…]] [--by <name>] [--apply] [--json]
  *
@@ -727,13 +744,39 @@ function cmdSecurityAccept({
     remaining: null,
   };
 
+  // Zaten kayıtlı kabuller: önizleme "değişecek bir şey yok" der; --apply değişiklik yoksa yazmaz (yedek/günlük de yok).
+  const current = currentCatalogEntry(resolved, itemKey).entry;
+  const recorded = current && Array.isArray(current.acceptedFindings) ? current.acceptedFindings : [];
+  const already = wanted.filter((c) => recorded.includes(c));
+  const fresh = wanted.filter((c) => !recorded.includes(c));
+  const reviewerChanges = Boolean(reviewer) && reviewer !== (current && typeof current.reviewedBy === 'string' ? current.reviewedBy : '');
+  const unchanged = fresh.length === 0 && !reviewerChanges;
+  result.alreadyAccepted = already;
+  result.unchanged = unchanged;
+
   if (!json) {
     log(T('security.accept.preview', { skill: name }));
     for (const code of wanted) {
       const hits = matched.filter((f) => f.code === code);
-      log(T('security.accept.line', { code, count: hits.length, where: hits.map((f) => `${f.file}:${f.line}`).join(', ') }));
+      log(T(already.includes(code) ? 'security.accept.lineAccepted' : 'security.accept.line', { code, count: hits.length, where: hits.map((f) => `${f.file}:${f.line}`).join(', ') }));
     }
     log(T('security.accept.target', { file: file || '-', item: itemKey, reviewer: reviewer ? T('security.accept.reviewer', { name: reviewer }) : '' }));
+  }
+  if (unchanged) {
+    const after = scanSecurity({ resolved });
+    const remaining = after.findings.filter((f) => f.file.startsWith(prefix));
+    const remainingCounts = { high: 0, medium: 0, low: 0 };
+    for (const f of remaining) remainingCounts[f.severity] += 1;
+    result.acceptedNow = after.accepted.filter((f) => f.file.startsWith(prefix)).length;
+    result.remaining = remainingCounts;
+    if (!json) {
+      log(T('security.accept.unchanged'));
+      if (apply) log(T('security.accept.done', { skill: name, high: remainingCounts.high, medium: remainingCounts.medium, accepted: result.acceptedNow }));
+    }
+    return out(0, result);
+  }
+  if (!json) {
+    if (!fresh.length) log(T('security.accept.onlyReviewer'));
     // İpucu, kopyala-yapıştır ile aynı kabulü üretir: --code ve --by verilmişse komutta da görünür.
     if (!apply) {
       const argsText = [name, (Array.isArray(codeList) && codeList.length) ? `--code ${wanted.join(',')}` : '', reviewer ? `--by "${reviewer}"` : ''].filter(Boolean).join(' ');

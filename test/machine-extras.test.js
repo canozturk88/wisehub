@@ -256,6 +256,7 @@ test('cmdMachineSync + güvenlik kapısı: evil blocked-security ile atlanır (a
     assert.equal(pj.applied, false);
     assert.deepEqual(pj.actions.map((a) => a.name), ['good']);
     assert.deepEqual(pj.skipped, [{ kind: 'install', name: 'evil', reason: 'blocked-security' }]);
+    assert.deepEqual(pj.carry.actions.map((a) => [a.kind, a.name]), [['mcp', 'db']], '1.24: bende olmayan MCP tanımı depodan getirilecek');
     assert.deepEqual(pj.security.blocked.map((b) => b.name), ['evil']);
     assert.deepEqual(pj.missingEnv, ['EXTRAS_DB_PASSWORD']);
     assert.deepEqual(pj.missingEnvFrom, { EXTRAS_DB_PASSWORD: ['db'] });
@@ -276,7 +277,10 @@ test('cmdMachineSync + güvenlik kapısı: evil blocked-security ile atlanır (a
     const aj = JSON.parse(a.text());
     assert.equal(aj.applied, true);
     assert.equal(aj.ok, false);
-    assert.deepEqual(aj.results.applied.map((x) => x.name), ['good']);
+    // 1.24: skill'lerden sonra hub'ın kalanı da gelir — bende olmayan MCP tanımı repodan OLUŞTURULUR.
+    assert.deepEqual(aj.results.applied.map((x) => x.name), ['good', 'db']);
+    assert.deepEqual(aj.results.carried, { agents: 0, mcp: 1, setups: 0, catalog: false, applied: 1, failed: 0, skipped: 0 });
+    assert.ok(fs.existsSync(path.join(B.paths.mcpDir, 'db.json')), 'mcp/db.json depodan getirildi');
     assert.deepEqual(aj.skipped.map((s) => s.name), ['evil']);
     assert.ok(fs.existsSync(path.join(B.paths.skillsDir, 'good', 'SKILL.md')), 'good kuruldu');
     assert.ok(!fs.existsSync(path.join(B.paths.skillsDir, 'evil')), 'evil engellendi');

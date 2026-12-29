@@ -546,6 +546,11 @@ test('1.21 machine save → list → compare → push (yerinde: önizleme yazmaz
   write(path.join(hubA, 'skills', 'good', 'SKILL.md'), SKILL.replace('name: demo', 'name: good'));
   write(path.join(hubA, 'skills', 'evil', 'SKILL.md'), HIGH_SKILL);
   writeJson(path.join(hubA, 'mcp', 'demo-mcp.json'), { command: 'node', args: ['server.js'], env: { TOKEN: `\${${unset}}` }, description: 'Demo MCP' });
+  // Katalog (1.24): girdiler depoya gider; karşıdaki makine yalnız kendi hub'ında olan öğeler için girdi alır (ghost orada yok).
+  writeJson(path.join(hubA, 'catalog.json'), {
+    version: 1,
+    items: { 'skills/good': { collection: 'demo', tags: ['demo'] }, 'skills/ghost': { collection: 'demo' }, 'mcp/demo-mcp': { notes: 'demo server' } },
+  });
   const remote = path.join(A.home, 'remote.git');
   git(envA, A.home, 'init', '--bare', remote);
   git(envA, hubA, 'init');
@@ -630,7 +635,7 @@ test('1.21 machine save → list → compare → push (yerinde: önizleme yazmaz
   assert.deepEqual(cmp.skills.install.map((s) => s.name), ['evil', 'good']);
   assert.ok(cmp.skills.install.every((s) => s.available === true));
   assert.deepEqual(cmp.excluded, []);
-  assert.equal(cmp.security.scanned, 2);
+  assert.equal(cmp.security.scanned, 3, '2 skill + getirilecek MCP tanımı (1.24)');
   assert.deepEqual(cmp.security.blocked.map((b) => b.name), ['evil']);
   assert.equal(cmp.security.blocked[0].high, 1);
   assert.equal(cmp.security.blocked[0].findings[0].code, 'security.destructive-command');
@@ -641,6 +646,20 @@ test('1.21 machine save → list → compare → push (yerinde: önizleme yazmaz
   assert.deepEqual(fs.readdirSync(path.join(B.hub, 'skills')), [], 'pull önizleme hub\'a hiçbir şey kurmaz');
   assert.ok(!fs.existsSync(path.join(B.home, '.claude', 'skills', 'good')), 'önizleme fan-out çalıştırmaz');
   assert.deepEqual(backupDirs(B.home), []);
+  // 1.24: pull --apply hub'ın kalanını da getirir — önizleme ne getirileceğini söyler, hiçbir şey yazmaz.
+  assert.deepEqual(lj.carry.actions.map((a) => [a.kind, a.name]), [['mcp', 'demo-mcp']]);
+  assert.equal(lj.carry.catalog.status, 'ok');
+  assert.deepEqual(lj.carry.catalog.add, ['mcp/demo-mcp', 'skills/good'], 'ghost bu makinede olmadığı için girdisi gelmez');
+  assert.deepEqual(lj.carry.catalog.merge, []);
+  assert.ok(!fs.existsSync(path.join(B.hub, 'catalog.json')) && !fs.existsSync(path.join(B.hub, 'mcp', 'demo-mcp.json')), 'önizleme katalog/MCP yazmaz');
+  const humanPull = run(envB, 'machine', 'pull');
+  assert.equal(humanPull.status, 0, humanPull.stderr);
+  for (const needle of [
+    '`--apply` also brings 0 agent(s), 1 MCP server(s), 0 setup(s) and 2 catalog.json entries from the repository.',
+    'brings these from the repository',
+  ]) {
+    assert.ok(humanPull.stdout.includes(needle), `${needle} yok:\n${humanPull.stdout}`);
+  }
   // compare/list varsayılan kaynağı artık mevcut yönetilen klon (network yok: fetch yapılmaz)
   const listB = parseJson(run(envB, 'machine', 'list', '--json'));
   assert.equal(listB.machines[0].slug, 'windows-1'); assert.equal(listB.machines[0].local, false); assert.equal(listB.local, 'mac');
@@ -650,7 +669,7 @@ test('1.21 machine save → list → compare → push (yerinde: önizleme yazmaz
   const humanCmp = run(envB, 'machine', 'compare');
   assert.equal(humanCmp.status, 0, humanCmp.stderr);
   for (const needle of [
-    'Security scan — incoming skills (2)', 'evil  BLOCKED: 1 high-severity finding',
+    'Security scan — incoming content (2)', 'evil  BLOCKED: 1 high-severity finding',
     'Missing local env (1)', `  ${unset}  (used by: demo-mcp)`,
   ]) {
     assert.ok(humanCmp.stdout.includes(needle), `${needle} yok:\n${humanCmp.stdout}`);
@@ -673,21 +692,29 @@ test('1.21 machine save → list → compare → push (yerinde: önizleme yazmaz
   assert.deepEqual(ps.actions.map((a) => a.name), ['good']);
   assert.deepEqual(ps.skipped, [{ kind: 'install', name: 'evil', reason: 'blocked-security' }]);
   assert.deepEqual(ps.missingEnv, [unset]);
+  assert.deepEqual(ps.carry.actions.map((a) => [a.kind, a.name]), [['mcp', 'demo-mcp']], '1.24: getirilecekler planın parçası');
   assert.deepEqual(fs.readdirSync(path.join(B.hub, 'skills')), [], 'sync önizleme hiçbir şey yazmaz');
   assert.deepEqual(backupDirs(B.home), []);
   const humanPrev = run(envB, 'machine', 'sync');
   assert.equal(humanPrev.status, 0, humanPrev.stderr);
-  for (const needle of ['install  good  (missing here)', 'skip   evil  (blocked by the security scan', 'Preview only — nothing was changed']) {
+  for (const needle of [
+    'install  good  (missing here)', 'skip   evil  (blocked by the security scan', 'Preview only — nothing was changed',
+    'Also from the repository:', 'mcp      demo-mcp  (missing here)', 'catalog.json  2 entries to add',
+  ]) {
     assert.ok(humanPrev.stdout.includes(needle), `${needle} yok:\n${humanPrev.stdout}`);
   }
 
-  // machine sync --apply: good kurulur (ardından wisehub sync → claude link), evil engellenir → çıkış 1
+  // machine sync --apply: good kurulur (ardından wisehub sync → claude link), evil engellenir → çıkış 1;
+  // bende olmayan MCP tanımı + katalog girdileri depodan oluşturulur (1.24)
   const applied = run(envB, 'machine', 'sync', '--apply', '--json');
   assert.equal(applied.status, EXIT_CODES.FAILED, 'engellenen skill ile çıkış 1');
   const aj = parseJson(applied);
   assert.equal(aj.applied, true); assert.equal(aj.ok, false);
-  assert.deepEqual(aj.results.applied.map((x) => x.name), ['good']);
+  assert.deepEqual(aj.results.applied.map((x) => x.name), ['good', 'demo-mcp', 'catalog.json']);
+  assert.deepEqual(aj.results.carried, { agents: 0, mcp: 1, setups: 0, catalog: true, applied: 2, failed: 0, skipped: 0 });
   assert.deepEqual(aj.skipped.map((s) => s.name), ['evil']);
+  assert.equal(readJson(path.join(B.hub, 'mcp', 'demo-mcp.json')).command, 'node', 'mcp/demo-mcp.json depodan geldi');
+  assert.deepEqual(Object.keys(readJson(path.join(B.hub, 'catalog.json')).items), ['mcp/demo-mcp', 'skills/good'], 'katalog girdileri geldi (ghost değil)');
   assert.ok(fs.existsSync(path.join(B.hub, 'skills', 'good', 'SKILL.md')), 'good kuruldu');
   assert.ok(!fs.existsSync(path.join(B.hub, 'skills', 'evil')), 'evil engellendi');
   assert.ok(fs.existsSync(path.join(B.home, '.claude', 'skills', 'good')), 'machine sync --apply ardından wisehub sync');
@@ -697,6 +724,10 @@ test('1.21 machine save → list → compare → push (yerinde: önizleme yazmaz
   const humanApplied = run(envB, 'machine', 'sync', '--apply');
   assert.equal(humanApplied.status, EXIT_CODES.FAILED);
   assert.ok(humanApplied.stderr.includes('1 skill(s) not applied because of high-severity security findings'), humanApplied.stderr);
+  // İkinci apply: getirilenler yeniden getirilmez, yerel dosyalar değişmez (idempotent).
+  assert.ok(!humanApplied.stdout.includes('Also from the repository:'), humanApplied.stdout);
+  assert.ok(humanApplied.stdout.includes('Applied 0 action(s), 0 failed, 1 skipped.'), humanApplied.stdout);
+  assert.equal(readJson(path.join(B.hub, 'mcp', 'demo-mcp.json')).description, 'Demo MCP');
 
   // --allow-insecure: evil alınır (high bulgusu uyarı olarak) → çıkış 0
   const forced = run(envB, 'machine', 'sync', '--apply', '--allow-insecure', '--json');
@@ -716,9 +747,9 @@ test('1.21 machine save → list → compare → push (yerinde: önizleme yazmaz
   const exHuman = run(envB, 'machine', 'compare');
   assert.ok(exHuman.stdout.includes('Excluded on this machine (1)'), exHuman.stdout);
   assert.ok(exHuman.stdout.includes('  evil  (here + there)'), exHuman.stdout);
-  // MCP tanımları machine sync ile taşınmaz (tasarım): fark bölümü kalır, "her şey eşleşiyor" yazılmaz.
-  assert.ok(exHuman.stdout.includes('only on Windows 1: demo-mcp'), exHuman.stdout);
-  assert.ok(!exHuman.stdout.includes('Everything matches'), exHuman.stdout);
+  // 1.24: MCP tanımı machine sync ile taşındı → artık "yalnız Windows 1'de" diye listelenmez.
+  assert.ok(!exHuman.stdout.includes('only on Windows 1: demo-mcp'), exHuman.stdout);
+  assert.equal(readJson(path.join(B.hub, 'mcp', 'demo-mcp.json')).description, 'Demo MCP');
   writeJson(cfgB, { ...readJson(cfgB), lang: 'tr' });
   const exTr = run(envB, 'machine', 'compare');
   assert.ok(exTr.stdout.includes('  evil  (bende + orada)'), exTr.stdout);
@@ -735,7 +766,7 @@ test('1.21 machine save → list → compare → push (yerinde: önizleme yazmaz
   assert.equal(pullApply.status, EXIT_CODES.FAILED, 'pull --apply engellenen skill ile çıkış 1');
   const pa = parseJson(pullApply);
   assert.equal(pa.ok, false); assert.equal(pa.applied, true); assert.equal(pa.mode, 'clone'); assert.equal(pa.action, 'cloned');
-  assert.deepEqual(pa.sync.results.applied.map((x) => x.name), ['good']);
+  assert.deepEqual(pa.sync.results.applied.map((x) => x.name), ['good', 'demo-mcp', 'catalog.json']);
   assert.deepEqual(pa.sync.skipped.map((s) => s.name), ['evil']);
   assert.equal(pa.fanout, null, 'kopyalama olduğunda fan-out machine sync içinde çalıştı');
   assert.deepEqual(pa.comparison.missingEnv, [unset]);
@@ -743,6 +774,7 @@ test('1.21 machine save → list → compare → push (yerinde: önizleme yazmaz
   assert.ok(!fs.existsSync(path.join(C.hub, 'skills', 'evil')));
   assert.ok(fs.existsSync(path.join(C.home, '.claude', 'skills', 'good')));
   assert.ok(!fs.existsSync(path.join(C.home, '.claude', 'skills', 'evil')));
+  assert.deepEqual(Object.keys(readJson(path.join(C.hub, 'catalog.json')).items), ['mcp/demo-mcp', 'skills/good'], 'taze makine katalog girdilerini de aldı');
   // pull --apply --allow-insecure: mevcut klon ff-only pull (up to date) + evil alınır → çıkış 0
   const pullAllow = run(envC, 'machine', 'pull', '--apply', '--allow-insecure', '--json');
   assert.equal(pullAllow.status, EXIT_CODES.OK, pullAllow.stderr);

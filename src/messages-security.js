@@ -13,6 +13,9 @@ module.exports = {
     // security accept: bulguyu catalog.json'da kabul edilmiş işaretle
     'security.accept.preview': 'wisehub security accept — preview for {skill}',
     'security.accept.line': '  {code}  ({count} finding(s): {where})',
+    'security.accept.lineAccepted': '  {code}  ({count} finding(s): {where}) — already accepted',
+    'security.accept.unchanged': 'Nothing to change — catalog.json already holds this acceptance; no file was written.',
+    'security.accept.onlyReviewer': 'These codes are already accepted; --apply only updates who reviewed the acceptance and when.',
     'security.accept.target': '  write: {file} → {item}.acceptedFindings{reviewer}',
     'security.accept.reviewer': ' · reviewed by {name}',
     'security.accept.previewHint': 'Preview only — nothing was written. Apply with: wisehub security accept {args} --apply',
@@ -55,6 +58,9 @@ module.exports = {
     // security accept: bulguyu catalog.json'da kabul edilmiş işaretle
     'security.accept.preview': 'wisehub security accept — {skill} için önizleme',
     'security.accept.line': '  {code}  ({count} bulgu: {where})',
+    'security.accept.lineAccepted': '  {code}  ({count} bulgu: {where}) — zaten kabul edilmiş',
+    'security.accept.unchanged': 'Değişecek bir şey yok — catalog.json bu kabulü zaten içeriyor; hiçbir dosya yazılmadı.',
+    'security.accept.onlyReviewer': 'Bu kodlar zaten kabul edilmiş; --apply yalnızca kabulü inceleyen kişiyi ve tarihi günceller.',
     'security.accept.target': '  yazılacak: {file} → {item}.acceptedFindings{reviewer}',
     'security.accept.reviewer': ' · inceleyen: {name}',
     'security.accept.previewHint': 'Yalnızca önizleme — hiçbir şey yazılmadı. Uygulamak için: wisehub security accept {args} --apply',

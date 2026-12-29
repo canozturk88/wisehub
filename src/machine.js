@@ -14,6 +14,8 @@
 // Kural: asla skill SİLME yok. Yalnız `install` (içeriği kaynakta olan) ve `update` (+ `conflict` yalnız --force)
 // sourceDir/skills/<name> → resolved.paths.skillsDir/<name> kopyalanır; var olan farklı klasör önce yedeklenir ve günlüğe yazılır.
 // Güncellenen bir skill klasöründe kaynakta artık olmayan dosyalar yedekten sonra kaldırılır (geri alma: `wisehub backup undo`).
+// 1.24: kaynak bir repo ise sync --apply hub'ın kalanını da getirir (machine-carry.js): "yalnız karşıdaki makinede" olan
+// agent/MCP/setup dosyaları (yalnız oluşturulur, üstüne yazılmaz) ve depodaki catalog.json girdileri (kabul edilmiş bulgular dahil).
 
 const fs = require('fs');
 const os = require('os');
@@ -29,6 +31,7 @@ const updates = require('./updates.js');
 const sync = require('./sync.js');
 const machineExtras = require('./machine-extras.js');
 const machineRepo = require('./machine-repo.js');
+const machineCarry = require('./machine-carry.js');
 
 const MACHINE_STATE_VERSION = 1;
 const MACHINES_DIR = 'machines';
@@ -54,6 +57,11 @@ const REASON_KEYS = {
   'invalid-name': 'machine.reason.invalid-name',
   'backup-failed': 'machine.reason.backup-failed',
   'blocked-security': 'machine.reason.blocked-security',
+  // machine-carry (1.24)
+  'from-repository': 'machine.reason.from-repository',
+  exists: 'machine.reason.exists',
+  'too-large': 'machine.reason.too-large',
+  'invalid-json': 'machine.reason.invalid-json',
 };
 
 // --- küçük yardımcılar ---
@@ -659,8 +667,9 @@ function outdatedLines(ctx, o) {
   return lines;
 }
 
-/** Bölümler: [{ title, lines, hint }] — insan çıktısı ve markdown aynı kaynaktan. extras=false → yalnız çekirdek bölümler. */
-function buildSections(ctx, plan, { extras = true } = {}) {
+/** Bölümler: [{ title, lines, hint }] — insan çıktısı ve markdown aynı kaynaktan. extras=false → yalnız çekirdek bölümler.
+ *  carried=true (machine pull): agent/MCP/setup bölümünün ipucu "pull --apply depodan getirir" der. */
+function buildSections(ctx, plan, { extras = true, carried = false } = {}) {
   const { T } = ctx;
   const S = plan.skills;
   const target = plan.there.name;
@@ -702,7 +711,7 @@ function buildSections(ctx, plan, { extras = true } = {}) {
     const lines = [];
     if (d.missingHere.length) lines.push(T('machine.compare.diff', { label: T('machine.compare.onlyThere', { target }), items: d.missingHere.join(', ') }));
     if (d.missingThere.length) lines.push(T('machine.compare.diff', { label: T('machine.compare.onlyHere'), items: d.missingThere.join(', ') }));
-    add(T(`machine.section.${kind}`), lines, T('machine.hint.agents'));
+    add(T(`machine.section.${kind}`), lines, T(carried ? 'machine.hint.carried' : 'machine.hint.agents'));
   }
   add(
     T('machine.section.harnesses'),
@@ -932,20 +941,23 @@ async function cmdMachineCompare({
 }
 
 /** İnsan çıktısı: (grup başlığı) + karşılaştırma başlığı + bölümler; çekirdek fark yoksa "her şey eşleşiyor" + ekler. */
-function printCompareReport(ctx, plan, { log = console.log, groupHeader = false } = {}) {
+function printCompareReport(ctx, plan, { log = console.log, groupHeader = false, carried = false } = {}) {
   const { T } = ctx;
   if (groupHeader) log(T('machine.compare.allHeader', { name: plan.there.name, slug: plan.there.slug }));
   log(T('machine.compare.header', {
     name: plan.there.name, slug: plan.there.slug, savedAt: plan.there.savedAt || '-', platform: platformLabel(ctx, plan.there.platform),
   }));
-  const sections = buildSections(ctx, plan);
+  const sections = buildSections(ctx, plan, { carried });
   if (!buildSections(ctx, plan, { extras: false }).length) log(T('machine.compare.same', { count: plan.skills.same.length }));
   for (const line of renderSectionsText(sections)) log(line);
 }
 
-/** Planı eklerle zenginleştirir (güvenlik kapısı + eksik env); JSON ve insan çıktısı aynı alanlardan okur. */
-function attachExtras(plan, { resolved, env = process.env, allowInsecure = false, includeConflicts = false } = {}) {
-  const x = machineExtras.computeExtras({ resolved, plan, allowInsecure, includeConflicts, env });
+/**
+ * Planı eklerle zenginleştirir (güvenlik kapısı + eksik env); JSON ve insan çıktısı aynı alanlardan okur.
+ * includeOthers (machine sync/pull): kapı, "yalnız karşıdaki makinede" olan agent/MCP/setup dosyalarını da tarar.
+ */
+function attachExtras(plan, { resolved, env = process.env, allowInsecure = false, includeConflicts = false, includeOthers = false } = {}) {
+  const x = machineExtras.computeExtras({ resolved, plan, allowInsecure, includeConflicts, includeOthers, env });
   plan.missingEnv = x.missingEnv;
   plan.missingEnvFrom = x.missingEnvFrom;
   plan.security = x.security;
@@ -1081,8 +1093,15 @@ function copySkillInto(action, { resolved, backupDir }) {
   return { target, backup, created, files };
 }
 
-/** Eylemleri uygular: her güncellenen klasör önce yedeklenir, sonra TEK günlük kaydı yazılır. */
-function executeMachineSync(syncPlan, { resolved, now = new Date() } = {}) {
+/**
+ * Eylemleri uygular: her güncellenen klasör önce yedeklenir; ardından (varsa) hub'ın kalanı getirilir (machine-carry.js:
+ * agent/MCP/setup dosyaları + catalog.json girdileri) ve TEK günlük kaydı yazılır.
+ * @returns {{ ok: boolean, backupDir: string, applied: Array, failed: Array, journal: object, carried: object, skillsApplied: number }}
+ *   applied/failed, skill eylemlerini ve taşınanları (kind: agent|mcp|setup|catalog) birlikte içerir;
+ *   carried = { agents, mcp, setups, catalog, applied, failed, skipped } özeti (carrySkipped: uygulama anında atlananlar);
+ *   skillsApplied = fan-out (`wisehub sync`) bununla koşar.
+ */
+function executeMachineSync(syncPlan, { resolved, now = new Date(), carry = null } = {}) {
   const when = validDate(now);
   const home = resolved && resolved.paths && resolved.paths.home;
   const backupDir = (resolved && resolved.paths && typeof resolved.paths.backupDir === 'string' && resolved.paths.backupDir)
@@ -1091,20 +1110,41 @@ function executeMachineSync(syncPlan, { resolved, now = new Date() } = {}) {
   const created = [];
   const applied = [];
   const failed = [];
+  let skillsApplied = 0;
   for (const action of (syncPlan && syncPlan.actions) || []) {
     try {
       const r = copySkillInto(action, { resolved, backupDir });
       if (r.backup) entries.push({ original: r.target, backup: r.backup });
       if (r.created) created.push(r.target);
       applied.push({ kind: action.kind, name: action.name, reason: action.reason, target: r.target, backup: r.backup, files: r.files });
+      skillsApplied += 1;
     } catch (e) {
       failed.push({ kind: action.kind, name: action.name, reason: action.reason, error: errorMessage(e) });
     }
   }
+  const carried = { agents: 0, mcp: 0, setups: 0, catalog: false, applied: 0, failed: 0, skipped: 0 };
+  const carrySkipped = [];
+  if (carry && carry.fromRepo) {
+    const c = machineCarry.applyCarry(carry, { resolved, now: when });
+    const summaryKey = { agent: 'agents', mcp: 'mcp', setup: 'setups' };
+    for (const a of c.applied) {
+      applied.push(a);
+      if (a.kind === 'catalog') carried.catalog = true;
+      else if (summaryKey[a.kind]) carried[summaryKey[a.kind]] += 1;
+    }
+    carried.applied = c.applied.length;
+    carried.failed = c.failed.length;
+    carried.skipped = c.skipped.length;
+    carrySkipped.push(...c.skipped);
+    failed.push(...c.failed);
+    created.push(...c.created);
+    entries.push(...c.entries);
+  }
+  // Yevmiyede yalnız skaler ek alanlar tutulur (appendJournal); geri alma `created` + yedeklerden çalışır.
   const journal = (entries.length || created.length)
     ? appendJournal({ backupDir, command: SYNC_COMMAND, entries, created, now: when, extra: { machine: (syncPlan && syncPlan.target) || null } })
     : { ok: false, error: 'nothing-to-journal' };
-  return { ok: failed.length === 0, backupDir, applied, failed, journal };
+  return { ok: failed.length === 0, backupDir, applied, failed, journal, carried, carrySkipped, skillsApplied };
 }
 
 // --- komut: sync ---
@@ -1169,10 +1209,46 @@ function resolveSourceArgs(resolved, { dirs = null, sourceDir = null, repo = nul
 
 // --- komut: sync ---
 
+/** Taşıma planının insan satırları (yalnız doluysa): başlık + eylemler + atlananlar + catalog.json satırı. */
+function carryLines(ctx, carry) {
+  const { T } = ctx;
+  if (!carry || !carry.fromRepo) return [];
+  const catalog = carry.catalog || {};
+  let catalogLine = null;
+  if (catalog.status === 'ok' && (catalog.add.length || catalog.merge.length)) {
+    const parts = [];
+    if (catalog.add.length) parts.push(T('machine.carry.catalogAdd', { added: catalog.add.length }));
+    if (catalog.merge.length) parts.push(T('machine.carry.catalogMerge', { merged: catalog.merge.length }));
+    if (catalog.accepted) parts.push(T('machine.carry.catalogAccepted', { accepted: catalog.accepted }));
+    catalogLine = `  catalog.json  ${parts.join(', ')}`;
+  } else if (catalog.status === 'local-invalid' || catalog.status === 'local-unsafe') {
+    catalogLine = T('machine.carry.catalogKept');
+  } else if (catalog.status === 'invalid' || catalog.status === 'unsafe') {
+    catalogLine = T('machine.carry.catalogInvalid');
+  }
+  const lines = [];
+  if (!carry.actions.length && !carry.skipped.length && !catalogLine) return lines;
+  lines.push(T('machine.carry.header'));
+  for (const a of carry.actions) {
+    lines.push(T('machine.sync.action', { kind: kindLabel(ctx, a.kind), name: a.name, reason: reasonLabel(ctx, a.reason) }));
+  }
+  for (const s of carry.skipped) {
+    lines.push(T('machine.sync.skipped', { name: `${s.type}/${s.name}`, reason: reasonLabel(ctx, s.reason) }));
+  }
+  if (catalogLine) lines.push(catalogLine);
+  return lines;
+}
+
+function carryCount(carry, kind) {
+  return carry && Array.isArray(carry.actions) ? carry.actions.filter((a) => a.kind === kind).length : 0;
+}
+
 /**
  * Önizleme varsayılan; --apply kur/güncelle uygular, tek günlük kaydı yazar, sonra syncImpl({ resolved, log }) çalıştırır.
- * Gelen skill'ler önce güvenlik kapısından geçer: high bulgusu --allow-insecure yoksa o skill'i `blocked-security`
- * gerekçesiyle atlar (apply: çıkış 1); medium/low uyarı olarak yazılır. Eksik env adları raporun parçasıdır.
+ * Gelen skill'ler (ve 1.24'ten itibaren getirilecek agent/MCP/setup dosyaları) önce güvenlik kapısından geçer: high bulgusu
+ * --allow-insecure yoksa o öğeyi `blocked-security` gerekçesiyle atlar (apply: çıkış 1); medium/low uyarı olarak yazılır.
+ * Kaynak bir repo ise --apply hub'ın kalanını da getirir (machine-carry.js): bende olmayan agent/MCP/setup dosyaları ve
+ * depodaki catalog.json girdileri. Eksik env adları raporun parçasıdır.
  * @returns {Promise<number>}
  */
 async function cmdMachineSync({
@@ -1204,10 +1280,14 @@ async function cmdMachineSync({
     }
     const plan = attachExtras(
       planMachineCompare({ resolved, other, dirs: searchDirs, sourceDir: src, now, exclude }),
-      { resolved, env, allowInsecure, includeConflicts: force },
+      { resolved, env, allowInsecure, includeConflicts: force, includeOthers: true },
     );
     const blockedNames = plan.security.blocked.map((b) => b.name);
     const syncPlan = planMachineSync(plan, { resolved, sourceDir: src, force, exclude: blockedNames });
+    // Hub'ın kalanı (1.24): "yalnız karşıdaki makinede" olan agent/MCP/setup dosyaları + repodaki catalog.json girdileri.
+    const carry = machineCarry.planCarry({
+      resolved, plan, sourceDir: syncPlan.sourceDir, blocked: blockedNames, skillNames: syncPlan.actions.map((a) => a.name),
+    });
     const base = {
       ok: true,
       applied: !!apply,
@@ -1215,6 +1295,7 @@ async function cmdMachineSync({
       sourceDir: syncPlan.sourceDir,
       actions: syncPlan.actions,
       skipped: syncPlan.skipped,
+      carry,
       excluded: plan.excluded,
       missingEnv: plan.missingEnv,
       missingEnvFrom: plan.missingEnvFrom,
@@ -1233,6 +1314,7 @@ async function cmdMachineSync({
       if (plan.security.scanned && !plan.security.blocked.length && !plan.security.warnings.length) {
         log(T('machine.extras.scanned', { count: plan.security.scanned }));
       }
+      for (const line of carryLines(ctx, carry)) log(line);
       if (printExtras) {
         for (const line of renderSectionsText(machineExtras.extrasSections(ctx, plan, { withSecurity: false }))) log(line);
       }
@@ -1240,25 +1322,32 @@ async function cmdMachineSync({
     }
     if (!apply) return 0;
 
-    const result = executeMachineSync(syncPlan, { resolved, now });
+    const result = executeMachineSync(syncPlan, { resolved, now, carry });
     if (json) {
-      log(JSON.stringify({ ...base, ok: result.ok && blockedNames.length === 0, results: { applied: result.applied, failed: result.failed, journal: result.journal, backupDir: result.backupDir } }, null, 2));
+      log(JSON.stringify({
+        ...base,
+        ok: result.ok && blockedNames.length === 0,
+        results: { applied: result.applied, failed: result.failed, journal: result.journal, backupDir: result.backupDir, carried: result.carried },
+      }, null, 2));
     } else {
+      const isSkillKind = (kind) => kind === 'install' || kind === 'update';
       for (const d of result.applied) {
         log(T('machine.sync.done', {
           kind: kindLabel(ctx, d.kind),
           name: d.name,
-          reason: reasonLabel(ctx, d.reason),
+          reason: isSkillKind(d.kind) ? reasonLabel(ctx, d.reason) : reasonLabel(ctx, 'from-repository'),
           result: d.backup ? T('machine.sync.result.updated', { backup: d.backup }) : T('machine.sync.result.created'),
         }));
       }
       for (const f of result.failed) log(T('machine.sync.failed', { name: f.name, error: f.error }));
-      log(T('machine.sync.applied', { applied: result.applied.length, failed: result.failed.length, skipped: syncPlan.skipped.length, backupDir: result.backupDir }));
+      for (const s of result.carrySkipped) log(T('machine.sync.skipped', { name: `${s.type}/${s.name}`, reason: reasonLabel(ctx, s.reason) }));
+      log(T('machine.sync.applied', { applied: result.applied.length, failed: result.failed.length, skipped: syncPlan.skipped.length + result.carrySkipped.length, backupDir: result.backupDir }));
+      if (result.carried.agents || result.carried.mcp || result.carried.setups) log(T('machine.sync.setupHint'));
       if (blockedNames.length) err(T('machine.sync.blockedSummary', { count: blockedNames.length }));
     }
 
     let code = 0;
-    if (result.applied.length) {
+    if (result.skillsApplied) {
       const impl = typeof syncImpl === 'function' ? syncImpl : (opts) => sync.cmdSync(opts);
       try {
         if (!json) log(T('machine.sync.follow'));
@@ -1283,7 +1372,8 @@ async function cmdMachineSync({
  * config machine.repo yönetilen klonu), repodaki durum dosyalarına göre karşılaştırır, eksik env + güvenlik
  * bulgularını listeler; --apply ile (güvenlik kapısından sonra) machine sync çalıştırır. Önizleme varsayılan.
  * machine sync hiçbir şey kopyalamadıysa (yerinde mod: içeriği zaten git getirdi) hub → harness `wisehub sync`
- * burada çalışır; kopyaladıysa onun içinde zaten çalışmıştır.
+ * burada çalışır; kopyaladıysa onun içinde zaten çalışmıştır. Yönetilen klon modunda machine sync --apply (1.24)
+ * hub'ın kalanını da getirir: bende olmayan agent/MCP/setup dosyaları ve depodaki catalog.json girdileri.
  * @returns {Promise<number>}
  */
 async function cmdMachinePull({
@@ -1330,15 +1420,33 @@ async function cmdMachinePull({
       else log(T('machine.common.noTarget', { dirs: dirs.join(', ') }));
       return 0;
     }
-    const plan = attachExtras(planMachineCompare({ resolved, other, dirs, sourceDir: repoDir, now }), { resolved, env, allowInsecure });
-    if (!json) printCompareReport(ctx, plan, { log });
+    const plan = attachExtras(
+      planMachineCompare({ resolved, other, dirs, sourceDir: repoDir, now }),
+      { resolved, env, allowInsecure, includeOthers: true },
+    );
+    if (!json) printCompareReport(ctx, plan, { log, carried: true });
     for (const w of warnings) {
       if (!json) log(T('machine.common.invalidState', { file: w.file, error: w.error }));
     }
+    // --apply'in depodan getireceği diğer içerik (önizlemede de gösterilir; machine sync aynı planı yeniden hesaplar).
+    const blockedSet = new Set(plan.security.blocked.map((b) => b.name));
+    const planned = planMachineSync(plan, { resolved, sourceDir: repoDir, force: false, exclude: blockedSet });
+    const carry = machineCarry.planCarry({
+      resolved, plan, sourceDir: repoDir, blocked: [...blockedSet], skillNames: planned.actions.map((a) => a.name),
+    });
     if (!apply) {
       if (json) {
-        log(JSON.stringify({ ok: true, applied: false, ...view, dirs, target: { name: other.name, slug: other.slug }, comparison: plan, sync: null, fanout: null }, null, 2));
+        log(JSON.stringify({
+          ok: true, applied: false, ...view, dirs, target: { name: other.name, slug: other.slug }, comparison: plan, carry, sync: null, fanout: null,
+        }, null, 2));
       } else {
+        const counts = {
+          agents: carryCount(carry, 'agent'),
+          mcp: carryCount(carry, 'mcp'),
+          setups: carryCount(carry, 'setup'),
+          catalog: carry.catalog && carry.catalog.status === 'ok' ? carry.catalog.add.length + carry.catalog.merge.length : 0,
+        };
+        if (counts.agents || counts.mcp || counts.setups || counts.catalog) log(T('machine.pull.carry', counts));
         log(T('machine.pull.preview', { target: other.name }));
       }
       return 0;
@@ -1361,8 +1469,7 @@ async function cmdMachinePull({
       }
     }
     // machine sync bir şey kopyalayacak mı? (kopyalarsa fan-out onun içinde çalışır; kopyalamazsa burada çalışır)
-    const blockedSet = new Set(plan.security.blocked.map((b) => b.name));
-    const willCopy = planMachineSync(plan, { resolved, sourceDir: repoDir, force: false, exclude: blockedSet }).actions.length > 0;
+    const willCopy = planned.actions.length > 0;
     let fanout = null;
     if (syncCode === 0 && !willCopy) {
       const impl = typeof syncImpl === 'function' ? syncImpl : (opts) => sync.cmdSync(opts);
@@ -1379,7 +1486,7 @@ async function cmdMachinePull({
     if (json) {
       log(JSON.stringify({
         ok: code === 0, applied: true, ...view, dirs, target: { name: other.name, slug: other.slug },
-        comparison: plan, sync: syncResult, fanout,
+        comparison: plan, carry, sync: syncResult, fanout,
       }, null, 2));
     }
     return code;

@@ -127,18 +127,54 @@ function resolvedForRepo(resolved, repoDir) {
   };
 }
 
+/** Taşınan diğer dosya türleri: repo klasörü + anahtar öneki (1.24: machine sync/pull --apply bunları da getirir). */
+const OTHER_KIND_DIRS = Object.freeze({ agents: 'agents', mcp: 'mcp', setups: 'setups' });
+
+/** <dir>/<name>.<ext>: uzantısız adı eşleşen TAM OLAYI bir gerçek (gizli olmayan, symlink olmayan) düzenli dosya var mı? */
+function hasRealFileWithStem(dir, stem) {
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  let count = 0;
+  for (const entry of entries) {
+    if (!entry || typeof entry.name !== 'string' || entry.name.startsWith('.')) continue;
+    if (entry.isSymbolicLink() || !entry.isFile()) continue;
+    if (entry.name.replace(/\.[^.]+$/, '') === stem) count += 1;
+  }
+  return count === 1;
+}
+
 /**
- * Repo dizinindeki `names` skill'lerini statik tarar. Tek tarama; bulgular skills/<name>/… önekine göre filtrelenir.
- * Katalogda kabul edilmiş bulgular `findings`/`summary` dışında tutulur ve `accepted` altında sayılır.
- * @param {{ resolved: object, sourceDir: string|null, names: string[], scanImpl?: Function }} opts
+ * Repo dizinindeki `names` skill'lerini (ve isteğe bağlı `others` = { agents, mcp, setups } adlarını) statik tarar.
+ * Tek tarama; bulgular skills/<name>/… önekine ve <tür>/<name>.<ext> dosyasına göre filtrelenir. Diğer türlerin anahtarı
+ * `agents/<ad>` biçimindedir (skill adında `/` olamaz). Katalogda kabul edilmiş bulgular `findings`/`summary` dışında
+ * tutulur ve `accepted` altında sayılır.
+ * @param {{ resolved: object, sourceDir: string|null, names: string[], others?: object|null, scanImpl?: Function }} opts
  * @returns {{ scanned: number, findings: Record<string, Array<object>>, summary: { high: number, medium: number, low: number }, accepted: Record<string, Array<object>> }}
  */
-function scanIncomingSkills({ resolved, sourceDir, names, scanImpl = security.scanSecurity } = {}) {
+function scanIncomingSkills({ resolved, sourceDir, names, others = null, scanImpl = security.scanSecurity } = {}) {
   const result = { scanned: 0, findings: {}, summary: { high: 0, medium: 0, low: 0 }, accepted: {} };
   const wanted = new Set(uniqueStrings(Array.isArray(names) ? names : []));
-  if (!wanted.size || typeof sourceDir !== 'string' || !sourceDir) return result;
+  const otherSets = {};
+  if (isPlainObject(others)) {
+    for (const type of Object.keys(OTHER_KIND_DIRS)) {
+      const list = uniqueStrings(Array.isArray(others[type]) ? others[type] : []);
+      if (list.length) otherSets[type] = new Set(list);
+    }
+  }
+  const hasOthers = Object.keys(otherSets).length > 0;
+  if (!(wanted.size || hasOthers) || typeof sourceDir !== 'string' || !sourceDir) return result;
   for (const name of wanted) {
     if (isRealDir(path.join(sourceDir, 'skills', name))) result.scanned += 1;
+  }
+  for (const [type, set] of Object.entries(otherSets)) {
+    const dir = path.join(sourceDir, OTHER_KIND_DIRS[type]);
+    for (const name of set) {
+      if (hasRealFileWithStem(dir, name)) result.scanned += 1;
+    }
   }
   let report;
   try {
@@ -151,19 +187,33 @@ function scanIncomingSkills({ resolved, sourceDir, names, scanImpl = security.sc
     const m = /^skills\/([^/]+)\//.exec(rel);
     return m && wanted.has(m[1]) ? { name: m[1], rel } : null;
   };
-  for (const f of (report && Array.isArray(report.findings) ? report.findings : [])) {
-    const hit = skillOf(f);
-    if (!hit) continue;
-    if (!result.findings[hit.name]) result.findings[hit.name] = [];
-    result.findings[hit.name].push({ severity: f.severity, code: f.code, file: hit.rel, line: f.line, message: f.message });
-    if (Object.prototype.hasOwnProperty.call(result.summary, f.severity)) result.summary[f.severity] += 1;
-  }
-  for (const f of (report && Array.isArray(report.accepted) ? report.accepted : [])) {
-    const hit = skillOf(f);
-    if (!hit) continue;
-    if (!result.accepted[hit.name]) result.accepted[hit.name] = [];
-    result.accepted[hit.name].push({ severity: f.severity, code: f.code, file: hit.rel, line: f.line, message: f.message });
-  }
+  const otherOf = (f) => {
+    const rel = String((f && f.file) || '').replace(/\\/g, '/');
+    const slash = rel.indexOf('/');
+    if (slash <= 0 || rel.indexOf('/', slash + 1) !== -1) return null;
+    const type = rel.slice(0, slash);
+    const stem = rel.slice(slash + 1).replace(/\.[^.]+$/, '');
+    return otherSets[type] && otherSets[type].has(stem) ? { name: `${type}/${stem}`, rel } : null;
+  };
+  const hits = (list) => {
+    for (const f of list) {
+      const hit = skillOf(f) || otherOf(f);
+      if (!hit) continue;
+      if (!result.findings[hit.name]) result.findings[hit.name] = [];
+      result.findings[hit.name].push({ severity: f.severity, code: f.code, file: hit.rel, line: f.line, message: f.message });
+      if (Object.prototype.hasOwnProperty.call(result.summary, f.severity)) result.summary[f.severity] += 1;
+    }
+  };
+  const acceptedHits = (list) => {
+    for (const f of list) {
+      const hit = skillOf(f) || otherOf(f);
+      if (!hit) continue;
+      if (!result.accepted[hit.name]) result.accepted[hit.name] = [];
+      result.accepted[hit.name].push({ severity: f.severity, code: f.code, file: hit.rel, line: f.line, message: f.message });
+    }
+  };
+  hits(report && Array.isArray(report.findings) ? report.findings : []);
+  acceptedHits(report && Array.isArray(report.accepted) ? report.accepted : []);
   return result;
 }
 
@@ -178,15 +228,20 @@ function gateEntry(name, findings) {
 }
 
 /**
- * Gelen skill'ler için kapı: high bulgusu içerenler --allow-insecure yoksa `blocked`; diğer tüm bulgular `warnings`.
+ * Gelen içerik için kapı: high bulgusu içerenler --allow-insecure yoksa `blocked`; diğer tüm bulgular `warnings`.
  * catalog.json'da kabul edilmiş bulgular (acceptedFindings) kapıyı durdurmaz; `accepted` altında raporlanır.
+ * Skill'ler adlarıyla, diğer türler (`agents/<ad>`, `mcp/<ad>`, `setups/<ad>`) ile listelenir.
  * @returns {{ scanned: number, blocked: Array<object>, warnings: Array<object>, accepted: Array<{ name: string, count: number }> }}
  */
-function securityGate({ resolved, sourceDir, names, allowInsecure = false, scanImpl } = {}) {
-  const scan = scanIncomingSkills({ resolved, sourceDir, names, scanImpl });
+function securityGate({ resolved, sourceDir, names, others = null, allowInsecure = false, scanImpl } = {}) {
+  const scan = scanIncomingSkills({ resolved, sourceDir, names, others, scanImpl });
   const blocked = [];
   const warnings = [];
-  for (const name of uniqueStrings(Array.isArray(names) ? names : [])) {
+  const keys = [...uniqueStrings(Array.isArray(names) ? names : [])];
+  for (const key of Object.keys(scan.findings).sort(compareStrings)) {
+    if (key.includes('/') && !keys.includes(key)) keys.push(key);
+  }
+  for (const name of keys) {
     const findings = scan.findings[name];
     if (!findings || !findings.length) continue;
     const entry = gateEntry(name, findings);
@@ -203,9 +258,10 @@ function securityGate({ resolved, sourceDir, names, allowInsecure = false, scanI
 /**
  * Karşılaştırma planı için iki ek: repodan gelen skill'ler (install + available, update, isteğe bağlı conflict) için
  * güvenlik kapısı + hub/repo MCP tanımlarındaki eksik env. Kaynak hub'ın kendisiyse (yerinde mod) gelen içerik yoktur.
+ * includeOthers (machine sync/pull): "yalnız karşıdaki makinede" olan agent/MCP/setup dosyaları da taranır.
  * @returns {{ incoming: string[], security: object, missingEnv: string[], missingEnvFrom: Record<string, string[]> }}
  */
-function computeExtras({ resolved, plan, allowInsecure = false, includeConflicts = false, env = process.env, scanImpl } = {}) {
+function computeExtras({ resolved, plan, allowInsecure = false, includeConflicts = false, includeOthers = false, env = process.env, scanImpl } = {}) {
   const S = (plan && plan.skills) || {};
   const hubRoot = (resolved && resolved.paths && resolved.paths.hubRoot) || null;
   const fromRepo = !!plan && !samePath(plan.sourceDir, hubRoot);
@@ -218,8 +274,18 @@ function computeExtras({ resolved, plan, allowInsecure = false, includeConflicts
     for (const s of S.update || []) add(s);
     if (includeConflicts) for (const s of S.conflict || []) add(s);
   }
-  const sourceDir = incoming.length ? plan.sourceDir : null;
-  const security = securityGate({ resolved, sourceDir, names: incoming, allowInsecure, scanImpl });
+  let others = null;
+  if (fromRepo && includeOthers) {
+    others = {};
+    for (const type of Object.keys(OTHER_KIND_DIRS)) {
+      const diff = plan[type];
+      const list = isPlainObject(diff) && Array.isArray(diff.missingHere) ? uniqueStrings(diff.missingHere) : [];
+      if (list.length) others[type] = list;
+    }
+    if (!Object.keys(others).length) others = null;
+  }
+  const sourceDir = incoming.length || others ? plan.sourceDir : null;
+  const security = securityGate({ resolved, sourceDir, names: incoming, others, allowInsecure, scanImpl });
   const envInfo = collectMissingEnv({ resolved, repoDir: fromRepo ? plan.sourceDir : null, env });
   return { incoming, security, missingEnv: envInfo.names, missingEnvFrom: envInfo.sources };
 }
@@ -288,6 +354,7 @@ function extrasSections(ctx, plan, { withSecurity = true } = {}) {
 
 module.exports = {
   collectMissingEnv,
+  resolvedForRepo,
   scanIncomingSkills,
   securityGate,
   computeExtras,
