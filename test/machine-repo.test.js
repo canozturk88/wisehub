@@ -9,6 +9,7 @@ const path = require('path');
 const { runSync } = require('../src/spawn.js');
 const { validateSetup, readSetupFile } = require('../src/setups.js');
 const repo = require('../src/machine-repo.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 // Geçici git depoları için kimlik/istem ayarları (yalnız bu test süreci).
 Object.assign(process.env, {
@@ -24,7 +25,7 @@ function git(args) {
 }
 
 function tempHome() {
-  return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-mrepo-')));
+  return fs.realpathSync.native(mkdtemp(path.join(os.tmpdir(), 'wsh-mrepo-')));
 }
 
 function write(file, data) {

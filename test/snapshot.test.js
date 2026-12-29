@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   resolveConfig, createSnapshot, listSnapshots, diffSnapshot, verifySnapshot,
   restoreSnapshot, isValidSnapshotId, cmdSnapshotCreate, cmdSnapshotList,
@@ -13,7 +14,7 @@ const {
   SNAPSHOT_VERSION,
 } = require('../wisehub.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-snap-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-snap-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function mkHub(files = {}, cfg = {}) {
   const home = tmpdir();

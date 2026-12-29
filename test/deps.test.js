@@ -5,12 +5,13 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   resolveConfig, validateDeps, collectDeps, checkDeps, depsTree,
   cmdDepsList, cmdDepsCheck, cmdDepsTree, DEPS_VERSION,
 } = require('../wisehub.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-deps-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-deps-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function mkHub(files = {}, cfg = {}) {
   const home = tmpdir();

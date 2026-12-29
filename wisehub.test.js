@@ -7,8 +7,9 @@ const path = require('path');
 const os = require('os');
 
 const { scanDir, dirHash, isEmptyDir, makeLink } = require('./wisehub.js');
+const { mkdtemp } = require('./scripts/tmp-dir.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'skillsync-test-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'skillsync-test-')); }
 
 test('scanDir: symlink ve gerçek klasörü ayırır, hedefi okur', () => {
   const root = tmpdir();

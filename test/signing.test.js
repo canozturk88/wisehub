@@ -13,9 +13,10 @@ const {
 } = require('../wisehub.js');
 // Henüz facade'e eklenmemiş yeni export'lar (INTEGRATION NOTE: wisehub.js'a eklenecek).
 const signing = require('../src/signing.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const { summaryCounts } = signing;
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-sign-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-sign-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2)); }
 

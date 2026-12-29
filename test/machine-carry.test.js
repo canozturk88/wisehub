@@ -15,12 +15,13 @@ const carry = require('../src/machine-carry.js');
 const security = require('../src/security.js');
 const sw = require('../src/safe-write.js');
 const catalogMeta = require('../src/catalog-meta.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 function collector() {
   const out = [];
   return { out, log: (m) => out.push(String(m)), err: (m) => out.push(String(m)), text: () => out.join('\n') };
 }
-function tempDir(prefix) { return fs.mkdtempSync(path.join(os.tmpdir(), prefix)); }
+function tempDir(prefix) { return mkdtemp(path.join(os.tmpdir(), prefix)); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2)); }
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));

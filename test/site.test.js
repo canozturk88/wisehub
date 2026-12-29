@@ -3,11 +3,12 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const vm = require('node:vm');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   collectCatalogData, renderSiteHtml, escapeHtml, cmdSite, resolveConfig, t,
 } = require('../wisehub.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-site-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-site-')); }
 function extractClientJs(html) {
   const m = /<script>([\s\S]*?)<\/script>\s*<\/body>/.exec(html);
   assert.ok(m, 'istemci script bulundu');

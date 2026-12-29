@@ -10,6 +10,7 @@ const {
   collectSkillUsage, compareUsageWithHub, cmdUsage, normalizeSkillName, parseSinceDays,
 } = require('../src/usage.js');
 const { resolveConfig } = require('../src/config.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const FIX = path.join(__dirname, 'fixtures', 'usage');
 const NOW = new Date('2026-12-26T12:00:00.000Z');
@@ -30,7 +31,7 @@ function listFiles(dir) {
 
 /** Geçici HOME: .claude/projects/{C--proj-x,C--proj-y/deep} altında sentetik oturumlar + .agents/skills hub'ı. */
 function makeHome(t, { normalize = false } = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-usage-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-usage-'));
   t.after(() => rmTree(home));
   const projX = path.join(home, '.claude', 'projects', 'C--proj-x');
   const projY = path.join(home, '.claude', 'projects', 'C--proj-y', 'deep');
@@ -123,7 +124,7 @@ test('collectSkillUsage: pencere dışı kayıt/dosya yok sayılır; projects di
   assert.deepEqual(Object.keys(narrow.skills), ['alpha'], 'only the timestamp-less record (mtime fallback) is inside the 3-day window');
   assert.deepEqual(narrow.skills.alpha, { uses: 1, reads: 0, lastUsedAt: NOW.toISOString(), sessions: 1 });
 
-  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-usage-empty-'));
+  const empty = mkdtemp(path.join(os.tmpdir(), 'wsh-usage-empty-'));
   t.after(() => rmTree(empty));
   const none = collectSkillUsage({ homeDir: empty, now: NOW });
   assert.deepEqual(none.harnesses.claude, { found: false, files: 0, lines: 0, skippedLines: 0, skippedFiles: 0, bytes: 0 });
@@ -226,7 +227,7 @@ test('compareUsageWithHub: used / never-seen / unused-in-window durumları, most
 });
 
 test('compareUsageWithHub: mostUsed en fazla 10 satır', (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-usage-hub-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-usage-hub-'));
   t.after(() => rmTree(home));
   const skillsDir = path.join(home, 'skills');
   const skills = {};

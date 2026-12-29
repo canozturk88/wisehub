@@ -11,10 +11,11 @@ const {
 // Henüz facade'e eklenmemiş yeni export'lar (INTEGRATION NOTE: wisehub.js'a eklenecek).
 const { hasRelativeCommand, hubSignatureState } = require('../src/hooks.js');
 const { readJournal } = require('../src/safe-write.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const BIN = path.join(__dirname, '..', 'wisehub.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-hooks-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-hooks-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2) + '\n'); }
 function readJson(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }

@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('node:child_process');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   resolveConfig, mergeConfig, statsEnabled, recordUse, recordInstall, readStats, aggregateStats,
   cmdRegistryStats, cmdSetupInstall,
@@ -13,7 +14,7 @@ const {
 const ROOT = path.join(__dirname, '..');
 const BIN = path.join(ROOT, 'wisehub.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-stats-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-stats-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2)); }
 

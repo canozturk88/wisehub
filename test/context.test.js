@@ -7,12 +7,13 @@ const os = require('os');
 const { resolveConfig } = require('../wisehub.js');
 const { evaluateSkills } = require('../src/eval.js');
 const { runDoctor } = require('../src/doctor.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   computeContextBudget, detectCollisions, computeFitness, cmdContext,
   DEFAULT_BUDGET_TOKENS, CHARS_PER_TOKEN, WEIGHTS,
 } = require('../src/context.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-context-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-context-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function mkHub(files = {}, { homeDirs = ['.claude'], cfg = {} } = {}) {
   const home = tmpdir();

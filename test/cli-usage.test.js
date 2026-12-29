@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('node:child_process');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const {
   parseCliArgs, HELP, HELP_EN, HELP_TR, EXIT_CODES, cliVersion, formatFatalError, CLI_SPEC,
@@ -19,7 +20,7 @@ const LC_EN = 'en_US.UTF-8';
 const LC_TR = 'tr_TR.UTF-8';
 const SKILL = '---\nname: demo\ndescription: Demo skill for CLI usage tests\n---\n\nBody\n';
 
-function tmpdir(prefix) { return fs.mkdtempSync(path.join(os.tmpdir(), prefix)); }
+function tmpdir(prefix) { return mkdtemp(path.join(os.tmpdir(), prefix)); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2)); }
 function hasStack(text) { return /^\s+at /m.test(text); }

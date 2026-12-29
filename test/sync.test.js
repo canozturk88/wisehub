@@ -4,8 +4,9 @@ const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { scanDir, planSync, executePlan, collectState, cmdSync, cmdReport, isLinkTarget, resolveConfig, legacyResolved } = require('../wisehub.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-sync-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-sync-')); }
 function mkSkill(dir, name, content) { const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }
 function linkDir(target, linkPath) { fs.mkdirSync(path.dirname(linkPath), { recursive: true }); fs.symlinkSync(target, linkPath, process.platform === 'win32' ? 'junction' : 'dir'); }
 function agentOf(root, name) { const dir = path.join(root, 'agents', name); fs.mkdirSync(dir, { recursive: true }); return { name, dir, scan: scanDir(dir) }; }

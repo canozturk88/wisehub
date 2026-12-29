@@ -7,6 +7,7 @@ const { resolveConfig } = require('../wisehub.js');
 const { planMcpRemove, applyMcpRemove, cmdMcpRemove } = require('../src/mcp-remove.js');
 const { readJournal } = require('../src/safe-write.js');
 const { t } = require('../src/messages.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const cleanupDirs = [];
 after(() => {
@@ -19,7 +20,7 @@ function writeJson(file, v) { write(file, JSON.stringify(v, null, 2) + '\n'); }
 
 // Hub tanımı `pg`: { command: 'npx', args: ['-y','@pgbot/cli','mcp'], env: { DATABASE_URL: '${DATABASE_URL}' } }
 function mkHome({ claudeConfig = null, codexText = null, def = null, homeDirs = ['.claude'] } = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-mcprm-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-mcprm-'));
   cleanupDirs.push(home);
   for (const d of homeDirs) fs.mkdirSync(path.join(home, d), { recursive: true });
   const company = path.join(home, 'company');

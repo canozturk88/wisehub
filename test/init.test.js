@@ -2,12 +2,13 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   cmdInit, cmdHarnesses, cmdConfig, buildInitConfig, buildHarnessOverrides, t, MESSAGES,
   resolveConfig, scanDir, planSync, cmdSync,
 } = require('../wisehub.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-init-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-init-')); }
 function mkSkill(dir, name, content) { const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
 function fakeClone(skills = { s1: 'S1' }, hubJson = null) {

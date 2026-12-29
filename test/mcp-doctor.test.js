@@ -9,10 +9,11 @@ const {
 const doctor = require('../src/mcp-doctor.js');
 const redact = require('../src/redact.js');
 const { t } = require('../src/messages.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const cleanupDirs = [];
 function tmpdir() {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-mcpdoc-'));
+  const d = mkdtemp(path.join(os.tmpdir(), 'wsh-mcpdoc-'));
   cleanupDirs.push(d);
   return d;
 }
@@ -74,7 +75,7 @@ test('redactUrl: parse edilemeyen URL query içindeki @ host\'u kısaltmaz (fall
 });
 
 test('resolveExecutable: enjekte win32 platformu PATHEXT ile .EXE çözer', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-res-'));
+  const dir = mkdtemp(path.join(os.tmpdir(), 'wsh-res-'));
   const exe = path.join(dir, 'demo-tool.EXE');
   fs.writeFileSync(exe, 'x');
   assert.equal(resolveExecutable('demo-tool', { env: { PATH: dir, PATHEXT: '.COM;.EXE;.BAT;.CMD' }, platform: 'win32' }), exe);
@@ -780,7 +781,7 @@ test('cmdMcpTest --live: JSON live sözleşmesi (ok: tools/toolCount/durationMs;
 });
 
 function fixtureServer(kind) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-mcpdoc-srv-'));
+  const dir = mkdtemp(path.join(os.tmpdir(), 'wsh-mcpdoc-srv-'));
   cleanupDirs.push(dir);
   const file = path.join(dir, `${kind}.js`);
   const body = kind === 'ok'

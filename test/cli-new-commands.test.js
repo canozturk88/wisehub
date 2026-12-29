@@ -9,6 +9,7 @@ const os = require('os');
 const { spawnSync } = require('node:child_process');
 
 const { CLI_SPEC, EXIT_CODES } = require('../wisehub.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const ROOT = path.join(__dirname, '..');
 const BIN = path.join(ROOT, 'wisehub.js');
@@ -17,7 +18,7 @@ const LC_TR = 'tr_TR.UTF-8';
 const SKILL = '---\nname: demo\ndescription: Demo skill for the new-command tests\n---\n\n# Demo\n\nBody text.\n';
 const JOURNAL_RE = /^wise-skill-hub-backup-\d{4}-\d{2}-\d{2}\/journal\.jsonl$/;
 
-function tmpdir(prefix) { return fs.mkdtempSync(path.join(os.tmpdir(), prefix)); }
+function tmpdir(prefix) { return mkdtemp(path.join(os.tmpdir(), prefix)); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2)); }
 function backupDirs(home) { return fs.readdirSync(home).filter((n) => n.startsWith('wise-skill-hub-backup-')); }

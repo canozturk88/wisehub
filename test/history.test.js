@@ -4,12 +4,13 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   resolveConfig, parseGitLog, parseHistoryLimit, resolveItemRef, getItemHistory,
   cmdRegistryHistory, createSnapshot, cmdLock,
 } = require('../wisehub.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-hist-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-hist-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2)); }
 

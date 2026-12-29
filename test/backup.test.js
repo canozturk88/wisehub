@@ -5,8 +5,9 @@ const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const sw = require('../src/safe-write.js');
 const backup = require('../src/backup.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
-function home() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-backup-')); }
+function home() { return mkdtemp(path.join(os.tmpdir(), 'wsh-backup-')); }
 function resolvedFor(homeDir, lang = 'en') {
   return { config: { lang }, paths: { home: homeDir, backupDir: path.join(homeDir, 'wise-skill-hub-backup-2026-12-25') } };
 }

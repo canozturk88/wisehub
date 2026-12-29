@@ -7,6 +7,7 @@ const os = require('os');
 const http = require('node:http');
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   resolveConfig, createRegistryServer, cmdRegistryServe, parseIp, parseCidr, parseTrustedProxies,
   ipInCidr, isTrustedProxyAddress, isLoopbackAddress, validateRolesConfig, loadRolesFile,
@@ -14,7 +15,7 @@ const {
   authenticateRequest, DEFAULT_ROLES, DEFAULT_TRUSTED_PROXIES,
 } = require('../wisehub.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-auth-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-auth-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2)); }
 

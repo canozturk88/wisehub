@@ -4,6 +4,7 @@ const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path');
 const { MESSAGES, t } = require('../src/messages.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const SRC = path.join(__dirname, '..', 'src');
 
@@ -70,7 +71,7 @@ test('detectLocaleLang: Türkçe yerel ayarı tr, diğerleri en; açık config k
   const legacyEn = mergeConfig({ legacy: true, hubConfig: null, userConfig: null, env: { LANG: 'en_US.UTF-8' } });
   assert.equal(legacyEn.lang, 'en');
   // Config varken açık lang kazanır; verilmediyse İngilizce (eski davranış).
-  const homeDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'wsh-msg-'));
+  const homeDir = mkdtemp(path.join(require('os').tmpdir(), 'wsh-msg-'));
   try {
     const cfgDir = path.join(homeDir, '.wise-skill-hub');
     fs.mkdirSync(cfgDir, { recursive: true });

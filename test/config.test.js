@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   expandHome, resolveConfig, legacyResolved, configPaths, isLegacyHubRoot,
   loadJsonFile, mergeConfig, legacyPaths, LEGACY_PROTECTED, LEGACY_UPDATES,
@@ -11,7 +12,7 @@ const {
 // varsayımını içerdiğinden yerel ayar sabitlenir; böylece CI (en-US) ile yerel makine aynı sonucu verir.
 process.env.LC_ALL = 'tr_TR.UTF-8';
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-config-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-config-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
 
 test('expandHome: ~ genişletir, boşluk/Unicode korunur', () => {

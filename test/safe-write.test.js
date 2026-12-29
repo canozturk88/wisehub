@@ -4,8 +4,9 @@ const { rmTree } = require('../scripts/rm-tree.js');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const sw = require('../src/safe-write.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-sw-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-sw-')); }
 const isWin = process.platform === 'win32';
 const listFiles = (dir) => fs.readdirSync(dir).sort();
 

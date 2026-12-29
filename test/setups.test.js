@@ -2,13 +2,14 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   isValidName, normalizeTags, validateSetup, readSetupFile, parseQualifiedName,
   sourceCacheDir, refreshSources, loadCatalog, findCatalogEntry,
   cmdSetupList, cmdSetupPublish, resolveConfig,
 } = require('../wisehub.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-setups-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-setups-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
 function mkSetup(name, over = {}) {
   return { name, description: `${name} setup`, recommendedBy: 'ali', tags: ['Postgres', ' SQL '], skills: ['pgskill'], agents: ['reviewer'], mcp: ['pgbot'], ...over };

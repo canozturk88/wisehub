@@ -10,6 +10,7 @@ const machine = require('../src/machine.js');
 const fingerprint = require('../src/fingerprint.js');
 const sw = require('../src/safe-write.js');
 const updates = require('../src/updates.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const noop = () => {};
 function collector() {
@@ -17,7 +18,7 @@ function collector() {
   return { out, log: (m) => out.push(String(m)), text: () => out.join('\n') };
 }
 function tempDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  return mkdtemp(path.join(os.tmpdir(), prefix));
 }
 
 // Geçici HOME'da bir "makine": <home>/hub/{skills,agents,mcp,setups} + kullanıcı config'i.

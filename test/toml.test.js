@@ -7,6 +7,7 @@ const {
   toTomlMcpServer, parseTomlMcpServers, mergeTomlMcpServer, readTomlMcpConfig,
 } = require('../wisehub.js');
 const { removeTomlMcpServer } = require('../src/toml.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 test('TOML yazım: string/key/table/value kaçışları ve tipler', () => {
   assert.equal(formatTomlString('a"b\\c\nd\te\u0001'), '"a\\"b\\\\c\\nd\\te\\u0001"');
@@ -240,7 +241,7 @@ test('mergeTomlMcpServer: inline/dotted tanımlar ve bozuk TOML güvenli reddedi
 });
 
 test('readTomlMcpConfig: yok/geçerli/bozuk/klasör', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-toml-'));
+  const dir = mkdtemp(path.join(os.tmpdir(), 'wsh-toml-'));
   const missing = readTomlMcpConfig(path.join(dir, 'missing.toml'), ['mcp_servers']);
   assert.deepEqual(missing, { ok: true, exists: false, servers: {}, text: '', error: null });
 
@@ -277,7 +278,7 @@ test('parseTomlMcpServers: BOM (PowerShell Out-File) soyulur; header/key satırl
   assert.equal(parsed2.ok, true, parsed2.error);
   assert.deepEqual(parsed2.servers, { x: { command: 'node' } });
   // readTomlMcpConfig: BOM'lu dosya geçerli
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-toml-bom-'));
+  const dir = mkdtemp(path.join(os.tmpdir(), 'wsh-toml-bom-'));
   const file = path.join(dir, 'config.toml');
   fs.writeFileSync(file, withBom, 'utf8');
   const read = readTomlMcpConfig(file, ['mcp_servers']);

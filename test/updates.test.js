@@ -5,6 +5,7 @@ const fs = require('fs'); const path = require('path'); const os = require('os')
 const updates = require('../src/updates.js');
 const { resolveConfig, legacyResolved } = require('../src/config.js');
 const { scanDir } = require('../src/sync.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   checkUpdate, checkUpstream, checkCatalogUpstream, cmdCheck, cmdApply, repoFromUrl, detectCatalogLocalVersion,
 } = updates;
@@ -12,7 +13,7 @@ const {
 const CLI_VERSION = require('../package.json').version;
 const NPM_STUB = () => ({ status: 0, stdout: `${CLI_VERSION}\n` });
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-upd-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-upd-')); }
 function mkSkill(dir, name, content) { const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }

@@ -6,6 +6,7 @@ const fs = require('fs'); const path = require('path'); const os = require('os')
 const { resolveConfig } = require('../wisehub.js');
 const { placeholderizeValue, placeholderizeUrl, planMcpExport, cmdMcpExport } = require('../src/mcp-export.js');
 const { readJournal } = require('../src/safe-write.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const cleanupDirs = [];
 after(() => {
@@ -85,7 +86,7 @@ const PG_DEF = {
 const C7_DEF = { command: 'npx', args: ['-y', '@upstash/context7-mcp@1.0.0'], description: 'Context7 docs' };
 
 function mkHome({ claude = null, cursor = null, codex = null, hubDefs = {}, lang = 'en', dirs = ['.claude', '.cursor', '.codex'] } = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-mcpexp-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-mcpexp-'));
   cleanupDirs.push(home);
   for (const d of dirs) fs.mkdirSync(path.join(home, d), { recursive: true });
   const hub = path.join(home, 'hub');

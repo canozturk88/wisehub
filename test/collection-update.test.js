@@ -11,8 +11,9 @@ const collection = require('../src/collection-update.js');
 const { cmdCollectionUpdate, planCollectionUpdate } = collection;
 const { writeFileAtomic, readJournal } = require('../src/safe-write.js');
 const { loadCatalogMetadata } = require('../src/catalog-meta.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-col-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-col-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2)); }
 function readJson(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }

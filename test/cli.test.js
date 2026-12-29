@@ -4,12 +4,13 @@ const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { spawnSync } = require('node:child_process');
 const { parseCliArgs, resolveConfig, cmdDoctor, cmdMcpTest, t } = require('../wisehub.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const BIN = path.join(__dirname, '..', 'wisehub.js');
 // Hermetik spawn env'i: gerçek HOME asla kullanılmaz; locale sabitlenir (TR çıktı beklenen testlerde tr_TR, diğerlerinde en_US).
 const LC_EN = 'en_US.UTF-8';
 const LC_TR = 'tr_TR.UTF-8';
-function tmpHome(prefix = 'wsh-cli-') { return fs.mkdtempSync(path.join(os.tmpdir(), prefix)); }
+function tmpHome(prefix = 'wsh-cli-') { return mkdtemp(path.join(os.tmpdir(), prefix)); }
 function tmpEnv(lang = LC_EN, home = tmpHome()) { return { home, env: { ...process.env, HOME: home, USERPROFILE: home, LC_ALL: lang } }; }
 
 test('parseCliArgs: değer bayrakları, = formu, boolean ve rest', () => {
@@ -83,7 +84,7 @@ test('CLI help/usage dili config lang\'e uyar (en varsayılan, tr seçilebilir)'
 });
 
 test('CLI bozuk config: çıkış 1 + net hata (Review Focus 3)', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-bad-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-bad-'));
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
   fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), '{ bozuk');
   const env = { ...process.env, HOME: home, USERPROFILE: home, LC_ALL: LC_EN };
@@ -93,7 +94,7 @@ test('CLI bozuk config: çıkış 1 + net hata (Review Focus 3)', () => {
 });
 
 test('CLI ECONFIG: custom harness skillsDir yok → çıkış 1, stack trace yok', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-econfig-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-econfig-'));
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
   fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({
     version: 1,
@@ -118,12 +119,12 @@ test('CLI --help: setup ve scan komutları listelenir', () => {
 });
 
 test('CLI setup/scan: geçici HOME ile list + scan --json çalışır', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-m2-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-m2-'));
   const company = path.join(home, 'company');
   const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
   writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: company } });
   writeJson(path.join(company, 'setups', 'postgres.json'), { name: 'postgres', description: 'PG', recommendedBy: 'ali', tags: ['postgres'], skills: [], agents: [], mcp: [] });
-  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-proj-'));
+  const proj = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-proj-'));
   writeJson(path.join(proj, 'package.json'), { dependencies: { pg: '^8' } });
   const env = { ...process.env, HOME: home, USERPROFILE: home, LC_ALL: LC_EN };
   const list = spawnSync(process.execPath, [BIN, 'setup', 'list'], { encoding: 'utf8', env });
@@ -140,7 +141,7 @@ test('CLI setup/scan: geçici HOME ile list + scan --json çalışır', () => {
 });
 
 test('CLI init: stdin EOF → onay reddedildi sayılır (declined), takılmaz', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-eof-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-eof-'));
   const env = { ...process.env, HOME: home, USERPROFILE: home, LC_ALL: LC_EN };
   const r = spawnSync(process.execPath, [BIN, 'init'], { encoding: 'utf8', env, input: '', timeout: 10000 });
   assert.equal(r.status, 0, r.stderr);
@@ -162,7 +163,7 @@ test('CLI --help: site ve serve listelenir (M2.5 notu kalktı)', () => {
 });
 
 test('CLI site/serve: geçici HOME ile site üretir, geçersiz port 1 döner', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-m25-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-m25-'));
   const company = path.join(home, 'company');
   const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
   writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: company } });
@@ -185,7 +186,7 @@ test('CLI site --out= (boş değer): çıkış 2, kullanım hatası, hiçbir dos
   const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
   writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: company } });
   writeJson(path.join(company, 'setups', 'postgres.json'), { name: 'postgres', description: 'PG', recommendedBy: 'ali', tags: ['postgres'], skills: [], agents: [], mcp: [] });
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-cwd-'));
+  const cwd = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-cwd-'));
   const env = { ...process.env, HOME: home, USERPROFILE: home, LC_ALL: LC_EN };
   const r = spawnSync(process.execPath, [BIN, 'site', '--out='], { cwd, encoding: 'utf8', env });
   assert.equal(r.status, 2, r.stderr);
@@ -195,7 +196,7 @@ test('CLI site --out= (boş değer): çıkış 2, kullanım hatası, hiçbir dos
 });
 
 test('CLI doctor: temiz hub --json sözleşmesi; --strict warning exit kodu; harnesses --json', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-doctor-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-doctor-'));
   const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
   const writeTxt = (f, c) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
@@ -224,13 +225,13 @@ test('CLI doctor: temiz hub --json sözleşmesi; --strict warning exit kodu; har
   assert.ok(arr.some(x => x.id === 'claude' && x.enabled === true && typeof x.skillsDir === 'string'));
   const help = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env });
   assert.ok(help.stdout.includes('doctor'));
-  const homeTr = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-doctor-tr-'));
+  const homeTr = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-doctor-tr-'));
   const helpTr = spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8', env: { ...process.env, HOME: homeTr, USERPROFILE: homeTr, LC_ALL: LC_TR } });
   assert.ok(helpTr.stdout.includes('doctor'));
 });
 
 test('CLI doctor: hatalı hub insan ve --json modunda exit 1; JSON geçerli ve errors >= 1', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-doctor-err-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-doctor-err-'));
   const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: path.join(home, 'company') }, lang: 'en' });
@@ -249,7 +250,7 @@ test('CLI doctor: hatalı hub insan ve --json modunda exit 1; JSON geçerli ve e
 
 test('cmdDoctor insan çıktısı: en başlık/sağlık/[code]; tr yerelleştirilmiş', () => {
   const mkResolved = (lang) => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-doc-human-'));
+    const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-doc-human-'));
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
     const company = path.join(home, 'company');
     fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
@@ -284,7 +285,7 @@ test('cmdDoctor insan çıktısı: en başlık/sağlık/[code]; tr yerelleştiri
 });
 
 test('CLI mcp: list/doctor/test (statik + canlı stdio) JSON sözleşmesi, exit kodları, secret yok', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-mcp-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-mcp-'));
   const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: path.join(home, 'company') }, lang: 'en' });
@@ -333,7 +334,7 @@ rl.on('line', (line) => {
 });
 
 test('cmdMcpTest: statik mod probe çağırmaz; --live genişletilmiş server + env/timeout ile çağırır', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-mcptest-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-mcptest-'));
   const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: path.join(home, 'company') }, lang: 'en' });
@@ -386,7 +387,7 @@ test('cmdMcpTest: statik mod probe çağırmaz; --live genişletilmiş server + 
 });
 
 test('cmdMcpTest: statik hata varken --live atlanır; invalid timeout/not-found mesajları; boş tools', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-mcptest-err-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-mcptest-err-'));
   const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: path.join(home, 'company') }, lang: 'en' });
@@ -428,7 +429,7 @@ test('cmdMcpTest: statik hata varken --live atlanır; invalid timeout/not-found 
 });
 
 test('cmdMcpTest --live: başarısız prob secret sızdırmaz (***), stderr kuyruğu maskelenerek taşınır, status failed exit 1', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-mcptest-live-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-mcptest-live-'));
   const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   writeJson(path.join(home, '.wise-skill-hub', 'config.json'), { version: 1, hub: { root: path.join(home, 'company') }, lang: 'en' });
@@ -476,7 +477,7 @@ rl.on('line', (line) => {
 });
 
 test('CLI security scan: --json sözleşmesi, --strict exit kodları, secret yok, usage', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-sec-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-sec-'));
   const company = path.join(home, 'company');
   const writeTxt = (rel, c) => { const f = path.join(company, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
@@ -502,7 +503,7 @@ test('CLI security scan: --json sözleşmesi, --strict exit kodları, secret yok
 });
 
 test('CLI snapshot: create/list/show/diff/verify/restore akışı, --apply + yedek, usage/help', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-snap-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-snap-'));
   const hub = path.join(home, 'hub');
   const writeFile = (rel, c) => { const f = path.join(hub, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
@@ -559,7 +560,7 @@ test('CLI snapshot: create/list/show/diff/verify/restore akışı, --apply + yed
   const help = run('--help');
   assert.ok(help.stdout.includes('snapshot create'));
 
-  const emptyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-snap-empty-'));
+  const emptyHome = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-snap-empty-'));
   fs.mkdirSync(path.join(emptyHome, '.wise-skill-hub'), { recursive: true });
   fs.writeFileSync(path.join(emptyHome, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: path.join(emptyHome, 'hub') }, lang: 'en' }));
   const emptyEnv = { ...process.env, HOME: emptyHome, USERPROFILE: emptyHome, LC_ALL: LC_EN };
@@ -571,7 +572,7 @@ test('CLI snapshot: create/list/show/diff/verify/restore akışı, --apply + yed
 });
 
 test('CLI version + deps: version --json, deps list/check/tree, --strict, exit kodları, help', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-deps-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-deps-'));
   const hub = path.join(home, 'hub');
   const w = (rel, c) => { const f = path.join(hub, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof c === 'string' ? c : JSON.stringify(c, null, 2)); };
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
@@ -624,7 +625,7 @@ test('CLI version + deps: version --json, deps list/check/tree, --strict, exit k
 });
 
 test('CLI profile: create --apply, list/show/match --json, usage/help', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-prof-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-prof-'));
   const hub = path.join(home, 'hub');
   const writeFile = (file, c) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof c === 'string' ? c : JSON.stringify(c, null, 2)); };
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
@@ -667,7 +668,7 @@ test('CLI profile: create --apply, list/show/match --json, usage/help', () => {
 });
 
 test('CLI eval: --json, --min-score exit kodları, bilinmeyen skill, help', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-eval-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-eval-'));
   const hub = path.join(home, 'hub');
   const writeFile = (rel, c) => { const f = path.join(hub, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
@@ -717,7 +718,7 @@ More detail to ensure the body is comfortably longer than three hundred characte
 });
 
 test('CLI mcp test: çıplak/boş --timeout kullanım hatası (çıkış 2); sayısal olmayan değer exit 1', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-mcpto-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-mcpto-'));
   const company = path.join(home, 'company');
   const w = (rel, c) => { const f = path.join(company, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
@@ -735,7 +736,7 @@ test('CLI mcp test: çıplak/boş --timeout kullanım hatası (çıkış 2); say
 });
 
 test('CLI registry: index --json, bilinmeyen alt komut, help', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-reg-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-reg-'));
   const hub = path.join(home, 'hub');
   const writeFile = (rel, c) => { const f = path.join(hub, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
@@ -808,7 +809,7 @@ test('CLI registry: index --json, bilinmeyen alt komut, help', () => {
 });
 
 test('CLI registry history/keygen/sign/verify/stats + hub pull --verify-signature bayrakları', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-reg44-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-reg44-'));
   const hub = path.join(home, 'hub');
   const writeFile = (rel, c) => { const f = path.join(hub, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
@@ -864,7 +865,7 @@ test('CLI registry history/keygen/sign/verify/stats + hub pull --verify-signatur
 });
 
 test('CLI TR yardım/usage: yeni komut satırları ve hata mesajları Türkçe', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-tr-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-tr-'));
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });
   fs.writeFileSync(path.join(home, '.wise-skill-hub', 'config.json'), JSON.stringify({ version: 1, hub: { root: path.join(home, 'hub') }, lang: 'tr' }));
   const env = { ...process.env, HOME: home, USERPROFILE: home, LC_ALL: LC_TR };
@@ -883,7 +884,7 @@ test('CLI TR yardım/usage: yeni komut satırları ve hata mesajları Türkçe',
 });
 
 test('CLI lock/outdated/env/project + eval --model endpoint hatası', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-cli-adv-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-cli-adv-'));
   const hub = path.join(home, 'hub');
   const writeFile = (file, c) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof c === 'string' ? c : JSON.stringify(c, null, 2)); };
   fs.mkdirSync(path.join(home, '.wise-skill-hub'), { recursive: true });

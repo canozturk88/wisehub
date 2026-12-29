@@ -6,8 +6,9 @@ const {
   resolveConfig, legacyResolved, mergeConfig, resolveHarnesses, cmdSync,
 } = require('../wisehub.js');
 const { resolveSkillSet, globToRegExp, listSkillSets, saveActiveSet, cmdSkillSetList, cmdSkillSetShow } = require('../src/skill-sets.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-sets-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-sets-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 const NAMES = ['bmad-agent-dev', 'bmad-agent-pm', 'bmad-tool-x', 'hangisee-api', 'hangisee-frontend', 'demo-test', 'demo'];
 const collect = () => { const lines = []; return { lines, log: (...a) => lines.push(a.join(' ')), text: () => lines.join('\n') }; }

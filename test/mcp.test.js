@@ -6,6 +6,7 @@ const {
   stripMcpDef, expandMcpEnv, mergeMcpServer, readMcpConfig, SERVER_FIELDS,
 } = require('../wisehub.js');
 const { removeMcpServer, deepEqual } = require('../src/mcp.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 test('stripMcpDef: yalnız server alanları; metadata atılır; geçersiz EINVALID', () => {
   const { server } = stripMcpDef({
@@ -50,7 +51,7 @@ test('mergeMcpServer: added/identical/changed + diğer anahtarlar korunur; derin
 });
 
 test('readMcpConfig: yok/geçerli/bozuk JSON/nesne değil', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-mcp-'));
+  const dir = mkdtemp(path.join(os.tmpdir(), 'wsh-mcp-'));
   const missing = readMcpConfig(path.join(dir, 'yok.json'));
   assert.equal(missing.ok, true); assert.equal(missing.exists, false);
   const good = path.join(dir, 'mcp.json'); fs.writeFileSync(good, JSON.stringify({ mcpServers: {} }));
@@ -111,7 +112,7 @@ test('mergeMcpServer: null config, klonlanmış çıktı ve geçersiz keyPath', 
 });
 
 test('readMcpConfig: hata alanı dolu ve value null', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-mcp-err-'));
+  const dir = mkdtemp(path.join(os.tmpdir(), 'wsh-mcp-err-'));
   const bad = path.join(dir, 'bad.json'); fs.writeFileSync(bad, '{ bozuk');
   const b = readMcpConfig(bad);
   assert.equal(b.ok, false); assert.equal(b.exists, true); assert.equal(b.value, null);

@@ -6,12 +6,13 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('node:child_process');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   resolveConfig, isValidRange, satisfiesRange, readSkillVersion, validateDeps, checkDeps,
   depsTree, cmdLock, cmdOutdated, BUILTIN_HARNESSES, resolveHarnesses,
 } = require('../wisehub.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-ver2-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-ver2-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2)); }
 function mkHub(files = {}, cfg = {}) {

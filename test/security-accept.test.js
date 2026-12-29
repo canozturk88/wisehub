@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('node:child_process');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const { rmTree } = require('../scripts/rm-tree.js'); // Windows'ta geçici EBUSY kilidinde yeniden dener
 
 const {
@@ -27,7 +28,7 @@ function collector() {
 }
 
 function mkHub(files = {}, catalog = undefined) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-secacc-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-secacc-'));
   const hub = path.join(home, 'hub');
   const put = (rel, content) => {
     fs.mkdirSync(path.dirname(path.join(hub, rel)), { recursive: true });
@@ -374,7 +375,7 @@ test('security accept --apply: bozuk ya da link catalog.json üzerine yazmaz (ç
 // --- d) CLI ---
 
 function cliHome(files = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-secacc-cli-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-secacc-cli-'));
   const hub = path.join(home, 'hub');
   for (const [rel, content] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(hub, rel)), { recursive: true });

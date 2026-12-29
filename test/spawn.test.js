@@ -5,8 +5,9 @@ const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { spawn } = require('node:child_process');
 const sp = require('../src/spawn.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-spawn-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-spawn-')); }
 const isWin = process.platform === 'win32';
 // Boşluk, cmd meta karakterleri, parantez, = ve boş string: shellsiz yolda aynen iletilmeli.
 const TRICKY_ARGS = ['a b', 'x&y', 'p(1)', 'k=v', '', '--out=C:\\Program Files\\x'];

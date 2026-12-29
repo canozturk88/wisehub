@@ -3,12 +3,13 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { spawnSync } = require('node:child_process');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   buildInstallPlan, applyInstallPlan, loadSetupPlan, cmdSetupShow, cmdSetupInstall,
   resolveConfig, resolveHarnesses, scanDir, parseTomlMcpServers, buildLock, computeOutdated,
 } = require('../wisehub.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-install-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-install-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
 function mkSkill(dir, name, content) { const d = path.join(dir, 'skills', name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }
 const AGENT_MD = '---\nname: reviewer\ndescription: Reviews code\n---\n\nYou review code.\n';

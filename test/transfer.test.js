@@ -3,8 +3,9 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { cmdExportHub, cmdImportHub } = require('../wisehub.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-transfer-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-transfer-')); }
 function mkSkill(dir, name, content) {
   const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(d, 'SKILL.md'), content);

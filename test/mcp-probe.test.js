@@ -6,6 +6,7 @@ const fs = require('fs'); const path = require('path'); const os = require('os')
 const http = require('node:http');
 const { probeMcpServer } = require('../wisehub.js');
 const { CLIENT_INFO } = require('../src/mcp-probe.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const FAKE_STDIO = `const readline = require('readline');
 const rl = readline.createInterface({ input: process.stdin });
@@ -24,7 +25,7 @@ rl.on('line', (line) => {
 if (process.env.HANG === '1') { /* yanıt yok */ }
 `;
 function fixtureScript() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-probe-'));
+  const dir = mkdtemp(path.join(os.tmpdir(), 'wsh-probe-'));
   const f = path.join(dir, 'fake-mcp.js'); fs.writeFileSync(f, FAKE_STDIO);
   return f;
 }
@@ -47,7 +48,7 @@ test('probeMcpServer stdio: JSON-RPC error + secret redaksiyonu', async () => {
 });
 
 test('probeMcpServer stdio: timeout ve olmayan komut', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-probe-'));
+  const dir = mkdtemp(path.join(os.tmpdir(), 'wsh-probe-'));
   const hang = path.join(dir, 'hang.js');
   fs.writeFileSync(hang, "process.stdin.resume(); setInterval(() => {}, 1000);\n");
   const t0 = Date.now();
@@ -239,7 +240,7 @@ test('probeMcpServer: type sse → unsupported-transport (istek yok); geçersiz 
 });
 
 test('probeMcpServer stdio: stderr kuyruğu (≤5 satır, redakte) + process-closed kodu; timeout/HTTP kodları', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-probe-tail-'));
+  const dir = mkdtemp(path.join(os.tmpdir(), 'wsh-probe-tail-'));
   const crash = path.join(dir, 'crash.js');
   fs.writeFileSync(crash, `for (let i = 1; i <= 7; i++) process.stderr.write('line ' + i + '\\n');
 process.stderr.write('token=' + (process.env.SECRET_TOKEN || '') + '\\n');
@@ -312,7 +313,7 @@ function isAlive(pid) {
 }
 
 test('probeMcpServer (win32 gerçek spawn): .cmd shim arkasındaki stand-in sunucu initialize/tools/list sonrası ağaç sonlandırılır', { skip: process.platform !== 'win32' }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-probe-shim-'));
+  const dir = mkdtemp(path.join(os.tmpdir(), 'wsh-probe-shim-'));
   const script = path.join(dir, 'stand-in.js');
   const pidFile = path.join(dir, 'pid.txt');
   fs.writeFileSync(script, STANDIN);
@@ -336,7 +337,7 @@ test('probeMcpServer (win32 gerçek spawn): .cmd shim arkasındaki stand-in sunu
 });
 
 test('probeMcpServer (win32 gerçek spawn): .cmd shim + güvensiz argüman (%PATH%) başlatılmaz → unsafe-shell-args', { skip: process.platform !== 'win32' }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-probe-unsafe-'));
+  const dir = mkdtemp(path.join(os.tmpdir(), 'wsh-probe-unsafe-'));
   const script = path.join(dir, 'stand-in.js');
   const pidFile = path.join(dir, 'pid.txt');
   fs.writeFileSync(script, STANDIN);

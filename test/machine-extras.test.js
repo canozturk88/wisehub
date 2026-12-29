@@ -11,13 +11,14 @@ const config = require('../src/config.js');
 const machine = require('../src/machine.js');
 const extras = require('../src/machine-extras.js');
 const { t } = require('../src/messages.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 function noop() {}
 function collector() {
   const out = [];
   return { out, log: (m) => out.push(String(m)), err: (m) => out.push(String(m)), text: () => out.join('\n') };
 }
-function tempDir(prefix) { return fs.mkdtempSync(path.join(os.tmpdir(), prefix)); }
+function tempDir(prefix) { return mkdtemp(path.join(os.tmpdir(), prefix)); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2)); }
 function rm(dir) { rmTree(dir); }

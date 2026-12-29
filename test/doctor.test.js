@@ -4,8 +4,9 @@ const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { parseSkillFrontmatter, runDoctor, cmdDoctor, resolveConfig } = require('../wisehub.js');
 const { stripFencedCodeBlocks, stripInlineCode, stripCode, BROKEN_REFERENCE_WARN_CAP } = require('../src/doctor.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-doctor-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-doctor-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, v) { write(file, JSON.stringify(v, null, 2)); }
 function mkHub(files = {}, { homeDirs = ['.claude'], cfg = {} } = {}) {

@@ -9,6 +9,7 @@ const {
   validateScenarios, normalizeModels,
 } = require('../wisehub.js');
 const { CHECKS, tokenizeWords, descriptionAlignment, ALIGNMENT_THRESHOLD } = require('../src/eval.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const GOOD_SKILL = `---
 name: good-skill
@@ -33,7 +34,7 @@ node wisehub.js --help
 More detail to ensure the body is comfortably longer than three hundred characters so that the structure check passes without relying on any hidden padding. Additional guidance line for clarity checks and reliable evaluation scoring across environments and both languages, keeping the skill focused and easy to follow for every reader.
 `;
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-eval-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-eval-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function mkHub(files = {}) {
   const home = tmpdir();

@@ -6,8 +6,9 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { resolveConfig, parseSemver, compareSemver, getVersionInfo, cmdVersion, HELP_EN } = require('../wisehub.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-ver-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-ver-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function mkHub(hubCfg) {
   const home = tmpdir();

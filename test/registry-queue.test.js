@@ -13,8 +13,9 @@ const {
 // Yeni dışa aktarımlar (facade'e eklenmesi bekleniyor; bkz. docs/reviews/notes/registry.md)
 const queueMod = require('../src/registry-queue.js');
 const registryMod = require('../src/registry.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-queue-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-queue-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2)); }
 function mkHub({ enabled = true } = {}) {

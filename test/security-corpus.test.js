@@ -5,11 +5,12 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { scanSecurity, resolveConfig } = require('../wisehub.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const CORPUS = path.join(__dirname, 'fixtures', 'security-corpus');
 const TOKEN = 'ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345';
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-corpus-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-corpus-')); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function readFixture(...parts) { return fs.readFileSync(path.join(CORPUS, ...parts), 'utf8'); }
 

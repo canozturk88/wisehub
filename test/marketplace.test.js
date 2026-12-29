@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const { resolveConfig } = require('../src/config.js');
 const { readJournal } = require('../src/safe-write.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const {
   planMarketplace, cmdMarketplace, normalizeFormats, sanitizeMarketplaceName, PLUGIN_SCHEMA, MCP_SCHEMA,
 } = require('../src/marketplace.js');
@@ -13,7 +14,7 @@ const SECRET = 'leak-me-123';
 const TOKEN_RE = /\$\{TOKEN\}/g;
 
 function mkHub() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-mkt-'));
+  const home = mkdtemp(path.join(os.tmpdir(), 'wsh-mkt-'));
   const hubRoot = path.join(home, 'hub');
   const w = (rel, content) => {
     const f = path.join(hubRoot, rel);

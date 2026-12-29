@@ -9,10 +9,11 @@ const {
 const { readJournal } = require('../src/safe-write.js');
 // setup-uninstall henüz facade'e eklenmediyse doğrudan modül kullanılır (bkz. docs/reviews/notes/install.md).
 const facade = require('../wisehub.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 const uninstall = facade.cmdSetupUninstall ? facade : require('../src/setup-uninstall.js');
 const { planSetupUninstall, cmdSetupUninstall } = uninstall;
 
-function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'wsh-uninstall-')); }
+function tmpdir() { return mkdtemp(path.join(os.tmpdir(), 'wsh-uninstall-')); }
 function writeJson(file, v) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v, null, 2)); }
 function mkSkill(dir, name, content) { const d = path.join(dir, 'skills', name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), content); return d; }
 const AGENT_MD = '---\nname: reviewer\ndescription: Reviews code\n---\n\nYou review code.\n';

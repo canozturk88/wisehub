@@ -16,6 +16,7 @@ const sw = require('../src/safe-write.js');
 const doctor = require('../src/doctor.js');
 const evalMod = require('../src/eval.js');
 const { CLI_SPEC } = require('../wisehub.js');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const ROOT = path.join(__dirname, '..');
 const BIN = path.join(ROOT, 'wisehub.js');
@@ -30,7 +31,7 @@ function collector() {
 }
 
 function tempDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  return mkdtemp(path.join(os.tmpdir(), prefix));
 }
 
 // Geçici HOME + hub (<home>/hub/skills) + kullanıcı config'i (diske yazılır: CLI alt süreci de aynı hub'ı görsün);

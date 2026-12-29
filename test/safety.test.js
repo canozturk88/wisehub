@@ -7,6 +7,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { spawnSync } = require('node:child_process');
+const { mkdtemp } = require('../scripts/tmp-dir.js');
 
 const ROOT = path.join(__dirname, '..');
 const BIN = path.join(ROOT, 'wisehub.js');
@@ -14,7 +15,7 @@ const GUARD = path.join(ROOT, 'scripts', 'fs-guard.cjs').replace(/\\/g, '/');
 
 const SKILL_ALPHA = '---\nname: alpha\ndescription: Alpha skill for safety tests with enough description length\nversion: 1.0.0\n---\n\nBody\n';
 
-function tmpdir(prefix = 'wsh-safety-') { return fs.mkdtempSync(path.join(os.tmpdir(), prefix)); }
+function tmpdir(prefix = 'wsh-safety-') { return mkdtemp(path.join(os.tmpdir(), prefix)); }
 function write(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
 function writeJson(file, value) { write(file, JSON.stringify(value, null, 2)); }
 function linkDir(target, link) { fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir'); }
