@@ -31,7 +31,7 @@ wisehub machine pull --apply     # only after the user approves
 | "What do I have? What do I actually use?" | `wisehub report`, `wisehub usage`, `wisehub context` | — |
 | "Is my hub healthy / safe?" | `wisehub doctor`, `wisehub security scan` | `wisehub security accept <skill>` — only a finding the user has reviewed and accepted |
 | "What does my other computer have?" | `wisehub machine list`, `wisehub machine compare` | — |
-| "Set up this computer like my other one" | `wisehub machine pull` | `wisehub machine pull --apply` |
+| "Set up this computer like my other one" | `wisehub machine pull` | `wisehub machine pull --apply`, then `wisehub setup install <name>` (agents + MCP into the tools) |
 | "Share / back up this computer" | `wisehub machine push "Name"` | `wisehub machine push "Name" --apply` |
 | "What does this project need?" / "Install a setup" | `wisehub scan`, `wisehub setup list`, `wisehub setup show <name>` | `wisehub setup install <name> --apply` |
 | "Share my MCP servers" | `wisehub mcp export` | `wisehub mcp export --apply` |
@@ -49,7 +49,7 @@ wisehub machine pull --apply     # only after the user approves
 | `wisehub check` / `wisehub apply` | update report for skills, collections, tools and wisehub itself; apply |
 | `wisehub machine save [name]` | remembers this computer under a name |
 | `wisehub machine list` / `wisehub machine compare [target]` | the paired computers; a symmetric to install / to update / only here / differs report |
-| `wisehub machine pull [--apply]` | updates the shared repository, prints the report, applies it |
+| `wisehub machine pull [--apply]` | updates the shared repository, prints the report, applies it: skills, agents, MCP servers, setups and catalog entries |
 | `wisehub machine push [name] [--apply]` | commits the hub content and this computer's state, then pushes |
 | `wisehub mcp export [--apply]` | this computer's MCP servers → secret-free `mcp/<name>.json` files (`${VAR}` placeholders) |
 | `wisehub setup list` / `wisehub setup show <name>` / `wisehub setup install <name> [--apply]` | recommended bundles of skills + agents + MCP |

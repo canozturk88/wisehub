@@ -2,6 +2,30 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.24.0] - 2026-12-29
+
+A default `~/.agents` hub now receives the whole hub from the repository, not only the skills. A dress rehearsal on an empty "new computer" (a scratch home pulling a real hub repository) showed the gap: 131 skills arrived and were linked, but the agent, the MCP server definitions and the setups stayed behind, and `catalog.json` never came — so a finding that had been accepted with `security accept` was reported as blocking again on the new machine. Tests total 644 (643 passing on Windows — also with an 8.3 short temp path and with bsdtar resolved first — and 637 passing on Linux; the rest are platform-only skips).
+
+### Added
+
+- **`machine pull --apply` and `machine sync --apply` bring the rest of the hub on a default hub.** From the managed clone they now also create `agents/<name>.md`, `mcp/<name>.json` and `setups/<name>.json` that exist only on the other machine, and merge the repository's `catalog.json` into the local one: entries the local catalog lacks are added for the items this machine has, and a local entry's `acceptedFindings` are completed with the repository's. Only missing files are created — an existing local file is never overwritten, nothing is deleted, a file that is not a JSON object is skipped, and an invalid catalog on either side is left untouched. The preview lists what will be brought ("Also from the repository:" and, for `machine pull`, "`--apply` also brings …"), `--json` returns the plan under `carry`, every created file is journaled, and the output points to `wisehub setup install` for putting agents and MCP servers into the tools. A git-backed hub behaves as before (its content already arrives by `git pull`); hooks and profiles are not carried to a default hub.
+- **The security gate covers the carried files.** Incoming agents, MCP server definitions and setups are scanned together with the skills: a `high` finding blocks the file (listed as `agents/<name>`, `mcp/<name>` or `setups/<name>`) unless `--allow-insecure` is given, and an acceptance in the repository's `catalog.json` does not block it.
+
+### Changed
+
+- **`security accept` says when nothing would change.** If the requested codes are already in `catalog.json`, the preview marks them "already accepted" and prints "Nothing to change" instead of an apply hint; `--apply` then writes nothing (no backup, no journal entry). It only updates `reviewedBy` and `updatedAt` when `--by` names a different reviewer. `--json` adds `alreadyAccepted` and `unchanged`.
+- **Report wording.** The security section is titled "Security scan — incoming content"; in `machine pull` the hint under "Agents / MCP servers / Setups" says that `--apply` brings them. `machine compare` applies nothing, so it keeps advising to move the files, now mentioning `machine pull --apply` first.
+- **Docs.** README EN/TR (quick start, the report table, "Safe by default", the FAQ on hub modes), the reference manual EN/TR (highlights, command table, "Second machine", "Reading the report", the gate, "Two hub modes", limitations, roadmap), the bundled agent skill (command rows and a new rule) and the `--help` texts of `machine sync` / `machine pull`. The test count in `docs/report*.md` was still the 1.16 figure and is current again.
+
+### Fixed
+
+- **The test suite no longer leaves temp folders behind.** Test files opened their folders with `fs.mkdtempSync` and never removed them — one full run left about 570 `wsh-*` folders in `%TEMP%`. They now use `scripts/tmp-dir.js`, which removes everything it created when the test process exits; a guard test keeps direct `mkdtemp` calls out of the test files.
+
+### Tests
+
+- `test/machine-carry.test.js` (5 tests): the carry plan, the gate on agent/MCP/setup files, an end-to-end `cmdMachineSync --apply` (files identical to the repository, blocked and invalid files left out, catalog brought, strict scan clean afterwards, one journal entry, idempotent second apply, `--allow-insecure`), never overwriting local files and merging the catalog with a backup, apply-time skips, invalid catalogs in both languages.
+- `test/tmp-dir.test.js` (3 tests): the guard, cleanup at process exit in a child process, argument handling. `test/cli-new-commands.test.js` follows the carry through the real CLI against a local bare remote, and `test/security-accept.test.js` covers the "already accepted" paths.
+
 ## [1.23.0] - 2026-12-28
 
 A more precise security scanner and a way to record findings that the hub maintainers have reviewed and accepted. The starting point was a real hub with three `high` findings: two were text that names the `curl | sh` pattern, one was Unity's official installer command. Tests total 635 (634 passing on Windows — also with an 8.3 short temp path, with bsdtar and with GNU tar resolved first — and 628 passing on Linux; the rest are platform-only skips).

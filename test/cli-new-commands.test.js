@@ -656,7 +656,7 @@ test('1.21 machine save → list → compare → push (yerinde: önizleme yazmaz
   const humanPull = run(envB, 'machine', 'pull');
   assert.equal(humanPull.status, 0, humanPull.stderr);
   for (const needle of [
-    '`--apply` also brings 0 agent(s), 1 MCP server(s), 0 setup(s) and 2 catalog.json entries from the repository.',
+    '`--apply` also brings 1 MCP server(s) and 2 catalog.json entries from the repository.',
     'brings these from the repository',
   ]) {
     assert.ok(humanPull.stdout.includes(needle), `${needle} yok:\n${humanPull.stdout}`);

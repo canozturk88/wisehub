@@ -63,13 +63,14 @@ wisehub machine push "Windows 1" --apply --setup --repo <hub-url>
 # 2. bilgisayar, örn. "Mac": raporu görün, hazır olun, geri paylaşın
 wisehub machine pull --repo <hub-url>           # yalnız rapor
 wisehub machine pull --repo <hub-url> --apply   # raporu uygula
+wisehub setup install <ad>     # araçlara agent + MCP kur
 wisehub machine save "Mac"
 wisehub machine push "Mac" --apply --repo <hub-url>
 ```
 
 - `mcp export` bu makinenin MCP sunucularını hub'a yazar; her secret `${VAR}` yer tutucusuna dönüşür.
 - `machine push` hub içeriğini ve bu makinenin durumunu commit'ler, sonra push eder. `--apply` verilmedikçe hiçbir şey yazılmaz.
-- `machine pull` diğer bilgisayarla karşılaştırır ve raporu yazar. `--apply` yedekleyerek kurar ve günceller, gelen skill'leri tarar, sonra her şeyi araçlarınıza bağlar.
+- `machine pull` diğer bilgisayarla karşılaştırır ve raporu yazar. `--apply` yedekleyerek kurar ve günceller, gelen içeriği tarar, sonra her şeyi araçlarınıza bağlar. Yalnız diğer bilgisayarda olanları da getirir — agent'lar, MCP sunucu tanımları, setup'lar ve `catalog.json` girdileri; yani yalnız skill'ler değil, hub'ın tamamı gelir. Agent'ları ve MCP sunucularını araçlarınıza kurmak için ardından `wisehub setup install <ad>` çalıştırın.
 
 `--repo`'yu tekrarlamamak için `~/.wise-skill-hub/config.json` içine `"machine": { "repo": "<hub-url>" }` yazın. Her pull ve push açık bir komuttur — arka planda hiçbir şey senkron olmaz. Ayrıntılar: [Makineler (eşleştirme)](docs/reference.tr.md#makineler-eşleştirme).
 
@@ -87,7 +88,7 @@ wisehub hub pull                               # sonra: pull + senkron
 
 Hiçbir şey değiştirilmeden önce, ikinci bilgisayarda `wisehub machine pull`. Gerçek çıktı:
 
-<img src="https://raw.githubusercontent.com/canozturk88/wisehub/main/docs/assets/report.tr.png" alt="wisehub machine pull komutunun terminal çıktısı: bu makine Windows 1 ile karşılaştırılıyor. Kurulacak (2): geo-audit ve hyperframes. Güncellenecek (1): pdf-toolkit 1.0.0 -> 1.2.0. Sadece bende var (1): my-local-tool. Yalnız Windows 1 üzerinde bir agent ve bir MCP sunucusu. Linux ile Windows için işletim sistemi notları. Eksik yerel değişkenler (1): CLOUDFLARE_API_TOKEN. Son satır: Önizleme — hiçbir şey değişmedi." width="742">
+<img src="https://raw.githubusercontent.com/canozturk88/wisehub/main/docs/assets/report.tr.png" alt="wisehub machine pull komutunun terminal çıktısı: bu makine Windows 1 ile karşılaştırılıyor. Kurulacak (2): geo-audit ve hyperframes. Güncellenecek (1): pdf-toolkit 1.0.0 -> 1.2.0. Sadece bende var (1): my-local-tool. Yalnız Windows 1 üzerinde bir agent ve bir MCP sunucusu (apply bunları depodan getirir). Linux ile Windows için işletim sistemi notları. Eksik yerel değişkenler (1): CLOUDFLARE_API_TOKEN. --apply depodan ayrıca 1 agent ve 1 MCP sunucusu getirir. Son satır: Önizleme — hiçbir şey değişmedi." width="742">
 
 _Linux bir bilgisayarda yakalanmıştır; Mac'te başlık `darwin/arm64` okunur, notlar aynıdır._
 
@@ -98,7 +99,7 @@ _Linux bir bilgisayarda yakalanmıştır; Mac'te başlık `darwin/arm64` okunur,
 | **Sadece bende var** | bu bilgisayarda var, diğerinde yok | `machine push --apply` paylaşır |
 | **Bende daha yeni** | bu bilgisayarda daha yeni sürüm var | `machine push --apply`, sonra diğer bilgisayarda `pull` |
 | **Farklı — karar gerekli** | içerik farklı, hangisinin yeni olduğunu söyleyen sürüm yok | hangi kopyanın kalacağına karar verin; `machine sync <hedef> --force --apply` diğerinin kopyasını alır |
-| **Agent'lar · MCP sunucuları · Setup'lar** | yalnız bir tarafta bulunan tanımlar | hub içeriğiyle birlikte taşınır — bkz. [İki hub modu](docs/reference.tr.md#i%CC%87ki-hub-modu) |
+| **Agent'lar · MCP sunucuları · Setup'lar** | yalnız bir tarafta bulunan tanımlar | `machine pull --apply` bunları depodan getirir; `wisehub setup install <ad>` agent'ları ve MCP sunucularını araçlarınıza kurar — bkz. [İki hub modu](docs/reference.tr.md#i%CC%87ki-hub-modu) |
 | **İşletim sistemi notları** | iki bilgisayar farklı sistem çalıştırıyor | kontrol edilmesi gerekenlerin kısa listesi |
 | **Eksik yerel değişkenler** | MCP sunucularının ihtiyaç duyduğu, burada ayarlanmamış değişken adları | bu makinede ayarlayın — yalnız adlar listelenir, değerler asla |
 
@@ -120,7 +121,7 @@ Hiçbir şey silinmez; önizleme `--apply`'ın tam olarak ne yapacağını göst
 
 > - **Her değişiklik öncesi önizleme** — `machine pull`, `machine push`, `mcp export`, `setup install`, `collection update` ve `hooks install` önce planı yazar; yalnız `--apply` ile yazar; `sync` önce planı yazar ve `--dry-run` destekler.
 > - **Tarihli yedekler + geri alma** — her yazma `~/wise-skill-hub-backup-<tarih>/` altına yedeklenir; `wisehub backup undo` son günlüklü işlemi yedeğinden geri yükler.
-> - **Gelen skill'ler taranır** — `machine sync --apply` / `machine pull --apply` bir skill'i kopyalamadan önce üzerinde `security scan` çalışır; `high` bulgusu `--allow-insecure` verilmedikçe skill'i engeller. İncelediğin bir bulguyu `wisehub security accept <skill> --apply` ile bir kez kabul edebilirsin; not hub'ın `catalog.json`'ında durur, yani hub'la birlikte taşınır.
+> - **Gelen içerik taranır** — `machine sync --apply` / `machine pull --apply` bir skill'i, agent'ı, MCP sunucu tanımını ya da setup'ı kopyalamadan önce üzerinde `security scan` çalışır; `high` bulgusu `--allow-insecure` verilmedikçe engeller. İncelediğin bir bulguyu `wisehub security accept <skill> --apply` ile bir kez kabul edebilirsin; not hub'ın `catalog.json`'ında durur, yani hub'la birlikte taşınır — ve `machine pull --apply` o dosyayı da getirir.
 > - **Secret içermeyen makine durumları** — `machines/<slug>.json` yalnız ad, sayım ve içerik hash'i taşır; MCP tanımları `${VAR}` yer tutucu içerir ve rapor eksik değişkenlerin yalnız *adlarını* listeler, değerleri asla.
 > - **Hesap yok, telemetri yok** — ağ erişimi yalnız bir komutun ihtiyaç duymasıyla olur: Git deponuz; güncelleme ve kurulum için GitHub ile npm; ve sizin yapılandırdığınız isteğe bağlı `eval --model` uç noktası.
 
@@ -144,7 +145,7 @@ Hiçbir şey silinmez; önizleme `--apply`'ın tam olarak ne yapacağını göst
 | `machine save [ad]` | bu bilgisayarı bir adla hatırlar |
 | `machine list` | eşleştirilmiş tüm bilgisayarlar |
 | `machine compare [hedef]` | iki bilgisayar arasında simetrik rapor |
-| `machine pull [--repo <url>] [--apply]` | paylaşılan depoyu günceller, raporu gösterir, uygular |
+| `machine pull [--repo <url>] [--apply]` | paylaşılan depoyu günceller, raporu gösterir, uygular — skill'ler, agent'lar, MCP sunucuları, setup'lar ve katalog girdileri |
 | `machine push [ad] [--repo <url>] [--apply]` | hub içeriğini ve bu makinenin durumunu commit'ler, push eder |
 | `machine sync [hedef] [--apply]` | paylaşılan depodan skill kurar ve günceller |
 | `mcp export` · `mcp list` · `mcp doctor` · `mcp test` | MCP tanımları, sağlık ve problar — secret'suz |
@@ -187,7 +188,7 @@ npm i -g wisehub    # npm paketi: `wisehub` komutunu PATH'e ekler
 npx -y github:canozturk88/wisehub --help   # kurmadan çalıştırın
 ```
 
-Sürüm sabitlemek için `wisehub@1.23.0` ya da `github:canozturk88/wisehub#v1.23.0`. `wsh` kısa bir takma addır; eski `wise-skill-hub` komutu da çalışmaya devam eder: durum dizini (`~/.wise-skill-hub/`), yedek klasörleri ve `WISE_SKILL_HUB_*` değişkenleri adlarını korur, mevcut kurulumlar taşıma gerektirmeden çalışır.
+Sürüm sabitlemek için `wisehub@1.24.0` ya da `github:canozturk88/wisehub#v1.24.0`. `wsh` kısa bir takma addır; eski `wise-skill-hub` komutu da çalışmaya devam eder: durum dizini (`~/.wise-skill-hub/`), yedek klasörleri ve `WISE_SKILL_HUB_*` değişkenleri adlarını korur, mevcut kurulumlar taşıma gerektirmeden çalışır.
 
 ## Agent'ına wisehub'ı öğret
 
@@ -220,7 +221,7 @@ Rapor skill'i "Farklı — karar gerekli" altında listeler ve hiçbir şeyi de�
 `wisehub backup undo` son günlüklü işlemi geri yükler; `wisehub snapshot` hub'ın tamamını kaydeder ve geri yükler. `machine sync` asla bir şey silmez.
 
 **Hangi hub'ı kullanmalıyım — `~/.agents` mı, Git-backed mi?**
-İkisi de aynı depoyu paylaşır. Varsayılan `~/.agents` hub'ında `--repo` verirsiniz (ya da `machine.repo` ayarlarsınız) ve `machine pull` eksiksiz raporu gösterir. `wisehub init <hub-url>` ile hub *bizzat* deponun klonudur: içerik `git pull` ile gelir ve `wisehub sync` onu araçlarınıza bağlar. Ayrıntılar: [İki hub modu](docs/reference.tr.md#i%CC%87ki-hub-modu).
+İkisi de aynı depoyu paylaşır. Varsayılan `~/.agents` hub'ında `--repo` verirsiniz (ya da `machine.repo` ayarlarsınız) ve `machine pull` eksiksiz raporu gösterir; `--apply` ardından depodaki skill'leri, agent'ları, MCP sunucularını, setup'ları ve katalog girdilerini hub'ınıza kopyalar. `wisehub init <hub-url>` ile hub *bizzat* deponun klonudur: içerik `git pull` ile gelir ve `wisehub sync` onu araçlarınıza bağlar. Ayrıntılar: [İki hub modu](docs/reference.tr.md#i%CC%87ki-hub-modu).
 
 ## Dokümantasyon
 

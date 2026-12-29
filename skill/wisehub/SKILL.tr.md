@@ -33,7 +33,7 @@ wisehub machine pull --apply     # yalnız kullanıcı onayladıktan sonra
 | "Nelerim var? Gerçekte neleri kullanıyorum?" | `wisehub report`, `wisehub usage`, `wisehub context` | — |
 | "Hub'ım sağlıklı / güvenli mi?" | `wisehub doctor`, `wisehub security scan` | `wisehub security accept <skill>` — yalnız kullanıcının inceleyip kabul ettiği bir bulgu |
 | "Diğer bilgisayarımda ne var?" | `wisehub machine list`, `wisehub machine compare` | — |
-| "Bu bilgisayarı diğerim gibi ayarla" | `wisehub machine pull` | `wisehub machine pull --apply` |
+| "Bu bilgisayarı diğerim gibi ayarla" | `wisehub machine pull` | `wisehub machine pull --apply`, ardından `wisehub setup install <ad>` (araçlara agent + MCP) |
 | "Bu bilgisayarı paylaş / yedekle" | `wisehub machine push "Ad"` | `wisehub machine push "Ad" --apply` |
 | "Bu projeye ne lazım?" / "Setup kur" | `wisehub scan`, `wisehub setup list`, `wisehub setup show <ad>` | `wisehub setup install <ad> --apply` |
 | "MCP sunucularımı paylaş" | `wisehub mcp export` | `wisehub mcp export --apply` |
@@ -51,7 +51,7 @@ wisehub machine pull --apply     # yalnız kullanıcı onayladıktan sonra
 | `wisehub check` / `wisehub apply` | skill'ler, koleksiyonlar, araçlar ve wisehub'ın kendisi için güncelleme raporu; uygula |
 | `wisehub machine save [ad]` | bu bilgisayarı bir adla hatırlar |
 | `wisehub machine list` / `wisehub machine compare [hedef]` | eşleşmiş bilgisayarlar; simetrik kurulacak / güncellenecek / sadece bende / farklı raporu |
-| `wisehub machine pull [--apply]` | paylaşılan depoyu günceller, raporu basar, uygular |
+| `wisehub machine pull [--apply]` | paylaşılan depoyu günceller, raporu basar, uygular: skill'ler, agent'lar, MCP sunucuları, setup'lar ve katalog girdileri |
 | `wisehub machine push [ad] [--apply]` | hub içeriğini ve bu bilgisayarın durumunu commit'leyip push eder |
 | `wisehub mcp export [--apply]` | bu bilgisayarın MCP sunucuları → gizlisiz `mcp/<ad>.json` dosyaları (`${VAR}` yer tutucuları) |
 | `wisehub setup list` / `wisehub setup show <ad>` / `wisehub setup install <ad> [--apply]` | önerilen skill + agent + MCP paketleri |

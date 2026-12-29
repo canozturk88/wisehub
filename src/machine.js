@@ -1440,13 +1440,21 @@ async function cmdMachinePull({
           ok: true, applied: false, ...view, dirs, target: { name: other.name, slug: other.slug }, comparison: plan, carry, sync: null, fanout: null,
         }, null, 2));
       } else {
+        // "`--apply` also brings 1 agent(s) and 1 MCP server(s) from the repository." — yalnız sıfır olmayan gruplar.
         const counts = {
           agents: carryCount(carry, 'agent'),
           mcp: carryCount(carry, 'mcp'),
           setups: carryCount(carry, 'setup'),
           catalog: carry.catalog && carry.catalog.status === 'ok' ? carry.catalog.add.length + carry.catalog.merge.length : 0,
         };
-        if (counts.agents || counts.mcp || counts.setups || counts.catalog) log(T('machine.pull.carry', counts));
+        const parts = [];
+        for (const [key, msg] of [['agents', 'machine.pull.carry.agents'], ['mcp', 'machine.pull.carry.mcp'], ['setups', 'machine.pull.carry.setups'], ['catalog', 'machine.pull.carry.catalog']]) {
+          if (counts[key]) parts.push(T(msg, { count: counts[key] }));
+        }
+        if (parts.length) {
+          const items = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} ${T('machine.common.and')} ${parts[parts.length - 1]}` : parts[0];
+          log(T('machine.pull.carry', { items }));
+        }
         log(T('machine.pull.preview', { target: other.name }));
       }
       return 0;

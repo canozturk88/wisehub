@@ -3,7 +3,8 @@
   Source of docs/assets/report.png (English) and docs/assets/report.tr.png (Turkish, open with #tr).
   The lines are the real output of `wisehub machine pull` (preview) on a Linux computer comparing
   with a computer named "Windows 1" — captured from a throwaway home directory and copied here by a script, never retyped.
-  Rendered in a browser at the size of the frame with device scale factor 2.
+  Re-captured for 1.24.0 (2026-12-29): the hint under "Agents" / "MCP servers" and the "`--apply` also brings …" line are new.
+  Rendered in a browser at the size of the frame.
 -->
 <html lang="en">
 <head>
@@ -29,6 +30,7 @@
   .sec { color: #67e8f9; font-weight: 700; }
   .hint { color: #8b9ab8; }
   .note { color: #9aa8c4; }
+  .carry { color: #9aa8c4; font-weight: 600; }
   .final { color: #5eead4; font-weight: 700; }
   .name { color: #fbbf24; }
   .ver { color: #c4b5fd; }
@@ -43,7 +45,7 @@
     <div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="title">you@laptop: ~ — wisehub</span></div>
 <pre><span class="cmd"><span class="ps">$</span>wisehub machine pull --repo https://github.com/&lt;you&gt;/ai-hub.git</span>
 <span class="dim">Hub repository: managed clone (~/.wise-skill-hub/repos/you-ai-hub) — cloned</span>
-<span class="head">Comparing with Windows 1 (windows-1, saved 2026-12-27T19:11:46.553Z, win32/x64)</span>
+<span class="head">Comparing with Windows 1 (windows-1, saved 2026-12-29T12:06:07.244Z, win32/x64)</span>
 <span class="sec">To install (2)</span>
 <span class="item">  <span class="name">geo-audit</span>  <span class="ver">v1.2.0</span>  ready to install from ~/.wise-skill-hub/repos/you-ai-hub</span>
 <span class="item">  <span class="name">hyperframes</span>  <span class="ver">v1.4.1</span>  ready to install from ~/.wise-skill-hub/repos/you-ai-hub</span>
@@ -56,10 +58,10 @@
 <span class="hint">  -&gt; wisehub machine push --apply  (publishes the content of this machine to the shared hub)</span>
 <span class="sec">Agents</span>
 <span class="item">  only on Windows 1: <span class="name">code-reviewer</span></span>
-<span class="hint">  -&gt; move the missing files through the shared hub repo (agents/, mcp/, setups/), then `wisehub sync`</span>
+<span class="hint">  -&gt; `wisehub machine pull --apply` brings these from the repository; `wisehub setup list` then shows the setups that install agents and MCP servers into your tools</span>
 <span class="sec">MCP servers</span>
 <span class="item">  only on Windows 1: <span class="name">cloudflare</span></span>
-<span class="hint">  -&gt; move the missing files through the shared hub repo (agents/, mcp/, setups/), then `wisehub sync`</span>
+<span class="hint">  -&gt; `wisehub machine pull --apply` brings these from the repository; `wisehub setup list` then shows the setups that install agents and MCP servers into your tools</span>
 <span class="sec">OS notes (linux/x64 -&gt; win32/x64)</span>
 <span class="note">  - Links: Windows uses junctions, macOS/Linux use symlinks — re-run `wisehub sync` on the new machine instead of copying links.</span>
 <span class="note">  - Windows needs the `.cmd` shims for npm/npx-based MCP servers; verify `command` values in mcp/.</span>
@@ -70,13 +72,14 @@
 <span class="sec">Missing local env (1)</span>
 <span class="item">  <span class="name">CLOUDFLARE_API_TOKEN</span>  (used by: cloudflare)</span>
 <span class="hint">  -&gt; set these variables on this machine before `wisehub sync` (names only; values are never read here)</span>
+<span class="carry">`--apply` also brings 1 agent(s) and 1 MCP server(s) from the repository.</span>
 <span class="final">Preview only — nothing was changed. Apply with: wisehub machine pull --apply  (target: Windows 1)</span></pre>
   </div>
   <div class="term i18n-tr">
     <div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="title">you@laptop: ~ — wisehub</span></div>
 <pre><span class="cmd"><span class="ps">$</span>wisehub machine pull --repo https://github.com/&lt;you&gt;/ai-hub.git</span>
 <span class="dim">Hub deposu: yönetilen klon (~/.wise-skill-hub/repos/you-ai-hub) — klonlandı</span>
-<span class="head">Windows 1 ile karşılaştırılıyor (windows-1, kayıt 2026-12-27T19:15:33.043Z, win32/x64)</span>
+<span class="head">Windows 1 ile karşılaştırılıyor (windows-1, kayıt 2026-12-29T12:06:07.244Z, win32/x64)</span>
 <span class="sec">Kurulacak (2)</span>
 <span class="item">  <span class="name">geo-audit</span>  <span class="ver">v1.2.0</span>  kaynaktan kurulmaya hazır (~/.wise-skill-hub/repos/you-ai-hub)</span>
 <span class="item">  <span class="name">hyperframes</span>  <span class="ver">v1.4.1</span>  kaynaktan kurulmaya hazır (~/.wise-skill-hub/repos/you-ai-hub)</span>
@@ -89,10 +92,10 @@
 <span class="hint">  -&gt; wisehub machine push --apply  (bu makinenin içeriğini paylaşılan hub'a gönderir)</span>
 <span class="sec">Agent'lar</span>
 <span class="item">  yalnız Windows 1 üzerinde: <span class="name">code-reviewer</span></span>
-<span class="hint">  -&gt; eksik dosyaları paylaşılan hub repo üzerinden taşıyın (agents/, mcp/, setups/), sonra `wisehub sync`</span>
+<span class="hint">  -&gt; `wisehub machine pull --apply` bunları depodan getirir; ardından `wisehub setup list`, agent'ları ve MCP sunucularını araçlarınıza kuran setup'ları gösterir</span>
 <span class="sec">MCP sunucuları</span>
 <span class="item">  yalnız Windows 1 üzerinde: <span class="name">cloudflare</span></span>
-<span class="hint">  -&gt; eksik dosyaları paylaşılan hub repo üzerinden taşıyın (agents/, mcp/, setups/), sonra `wisehub sync`</span>
+<span class="hint">  -&gt; `wisehub machine pull --apply` bunları depodan getirir; ardından `wisehub setup list`, agent'ları ve MCP sunucularını araçlarınıza kuran setup'ları gösterir</span>
 <span class="sec">İşletim sistemi notları (linux/x64 -&gt; win32/x64)</span>
 <span class="note">  - Linkler: Windows junction, macOS/Linux symlink kullanır — linkleri kopyalamak yerine yeni makinede `wisehub sync` çalıştırın.</span>
 <span class="note">  - Windows, npm/npx tabanlı MCP sunucuları için `.cmd` shim'lerine ihtiyaç duyar; mcp/ içindeki `command` değerlerini kontrol edin.</span>
@@ -103,6 +106,7 @@
 <span class="sec">Eksik yerel değişkenler (1)</span>
 <span class="item">  <span class="name">CLOUDFLARE_API_TOKEN</span>  (kullanan: cloudflare)</span>
 <span class="hint">  -&gt; `wisehub sync` öncesinde bu değişkenleri bu makinede ayarlayın (yalnız adlar; değerler burada asla okunmaz)</span>
+<span class="carry">`--apply` depodan ayrıca 1 agent ve 1 MCP sunucusu getirir.</span>
 <span class="final">Önizleme — hiçbir şey değişmedi. Uygulamak için: wisehub machine pull --apply  (hedef: Windows 1)</span></pre>
   </div>
 </div>

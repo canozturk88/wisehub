@@ -63,13 +63,14 @@ wisehub machine push "Windows 1" --apply --setup --repo <hub-url>
 # Computer 2, e.g. "Mac": see the report, get ready, share back
 wisehub machine pull --repo <hub-url>           # report only
 wisehub machine pull --repo <hub-url> --apply   # apply the report
+wisehub setup install <name>     # agents + MCP into your tools
 wisehub machine save "Mac"
 wisehub machine push "Mac" --apply --repo <hub-url>
 ```
 
 - `mcp export` writes this computer's MCP servers into the hub, every secret replaced by a `${VAR}` placeholder.
 - `machine push` commits the hub content and this computer's state, then pushes. Nothing is written without `--apply`.
-- `machine pull` compares with the other computer and prints the report. `--apply` installs and updates with backups, scans the incoming skills, then links everything into your tools.
+- `machine pull` compares with the other computer and prints the report. `--apply` installs and updates with backups, scans the incoming content, then links everything into your tools. It also brings what exists only on the other computer — agents, MCP server definitions, setups and the `catalog.json` entries — so the whole hub arrives, not only the skills. To put the agents and MCP servers into your tools, run `wisehub setup install <name>` afterwards.
 
 To avoid repeating `--repo`, set `"machine": { "repo": "<hub-url>" }` in `~/.wise-skill-hub/config.json`. Every pull and push is an explicit command — nothing syncs in the background. Details: [Machines (pair devices)](docs/reference.md#machines-pair-devices).
 
@@ -87,7 +88,7 @@ wisehub hub pull                               # later: pull + sync
 
 `wisehub machine pull` on a second computer, before anything is changed. Real output:
 
-<img src="https://raw.githubusercontent.com/canozturk88/wisehub/main/docs/assets/report.png" alt="Terminal output of wisehub machine pull comparing this computer with Windows 1: To install (2) geo-audit and hyperframes, To update (1) pdf-toolkit 1.0.0 to 1.2.0, Only here (1) my-local-tool, an agent and an MCP server only on Windows 1, OS notes for Linux against Windows, Missing local env (1) CLOUDFLARE_API_TOKEN, and the line Preview only — nothing was changed." width="742">
+<img src="https://raw.githubusercontent.com/canozturk88/wisehub/main/docs/assets/report.png" alt="Terminal output of wisehub machine pull comparing this computer with Windows 1: To install (2) geo-audit and hyperframes, To update (1) pdf-toolkit 1.0.0 to 1.2.0, Only here (1) my-local-tool, an agent and an MCP server only on Windows 1 that --apply brings from the repository, OS notes for Linux against Windows, Missing local env (1) CLOUDFLARE_API_TOKEN, the line that --apply also brings 1 agent and 1 MCP server from the repository, and the line Preview only — nothing was changed." width="742">
 
 _Captured on a Linux computer; on a Mac the header reads `darwin/arm64` and the notes are the same._
 
@@ -98,7 +99,7 @@ _Captured on a Linux computer; on a Mac the header reads `darwin/arm64` and the 
 | **Only here** | this computer has it, the other does not | `machine push --apply` shares it |
 | **Newer here** | this computer has the newer version | `machine push --apply`, then `pull` on the other computer |
 | **Differs — needs a decision** | different content, no version to tell which is newer | decide which copy to keep; `machine sync <target> --force --apply` takes the other one |
-| **Agents · MCP servers · Setups** | definitions only one side has | they travel with the hub content — see [Two hub modes](docs/reference.md#two-hub-modes) |
+| **Agents · MCP servers · Setups** | definitions only one side has | `machine pull --apply` brings them from the repository; `wisehub setup install <name>` then installs agents and MCP servers into your tools — see [Two hub modes](docs/reference.md#two-hub-modes) |
 | **OS notes** | the two computers run different systems | a short checklist of things to verify |
 | **Missing local env** | variable names the MCP servers need that are not set here | set them on this machine — names are listed, never values |
 
@@ -120,7 +121,7 @@ Nothing is deleted, and the preview shows exactly what `--apply` would do. Detai
 
 > - **Preview before every change** — `machine pull`, `machine push`, `mcp export`, `setup install`, `collection update` and `hooks install` print the plan first and write only with `--apply`; `sync` prints its plan first and supports `--dry-run`.
 > - **Timestamped backups + undo** — every write is backed up under `~/wise-skill-hub-backup-<date>/`; `wisehub backup undo` restores the latest journaled operation.
-> - **Incoming skills are scanned** — before `machine sync --apply` / `machine pull --apply` copies a skill, `security scan` runs on it; a `high` finding blocks it unless you pass `--allow-insecure`. A finding you have reviewed can be accepted once with `wisehub security accept <skill> --apply`; the note lives in the hub's `catalog.json`, so it travels with the hub.
+> - **Incoming content is scanned** — before `machine sync --apply` / `machine pull --apply` copies a skill, an agent, an MCP server definition or a setup, `security scan` runs on it; a `high` finding blocks it unless you pass `--allow-insecure`. A finding you have reviewed can be accepted once with `wisehub security accept <skill> --apply`; the note lives in the hub's `catalog.json`, so it travels with the hub — and `machine pull --apply` brings that file along.
 > - **Secret-free machine states** — `machines/<slug>.json` holds names, counts and content hashes only; MCP definitions carry `${VAR}` placeholders, and the report lists missing variable *names*, never values.
 > - **No account, no telemetry** — network access happens only when a command needs it: your Git repository, GitHub and npm for updates and installs, and the optional `eval --model` endpoint you configure.
 
@@ -144,7 +145,7 @@ Nothing is deleted, and the preview shows exactly what `--apply` would do. Detai
 | `machine save [name]` | remember this computer under a name |
 | `machine list` | every paired computer |
 | `machine compare [target]` | symmetric report between two computers |
-| `machine pull [--repo <url>] [--apply]` | update the shared repository, show the report, apply it |
+| `machine pull [--repo <url>] [--apply]` | update the shared repository, show the report, apply it — skills, agents, MCP servers, setups and catalog entries |
 | `machine push [name] [--repo <url>] [--apply]` | commit hub content and this computer's state, push |
 | `machine sync [target] [--apply]` | install and update skills from the shared repository |
 | `mcp export` · `mcp list` · `mcp doctor` · `mcp test` | MCP definitions, health and probes — secret-free |
@@ -187,7 +188,7 @@ npm i -g wisehub    # npm package: adds `wisehub` to PATH
 npx -y github:canozturk88/wisehub --help   # or run straight from GitHub
 ```
 
-Pin a version with `wisehub@1.23.0` or `github:canozturk88/wisehub#v1.23.0`. `wsh` is a short alias, and the previous `wise-skill-hub` command keeps working: the state directory (`~/.wise-skill-hub/`), the backup folders and the `WISE_SKILL_HUB_*` variables keep their names, so existing installations continue without migration.
+Pin a version with `wisehub@1.24.0` or `github:canozturk88/wisehub#v1.24.0`. `wsh` is a short alias, and the previous `wise-skill-hub` command keeps working: the state directory (`~/.wise-skill-hub/`), the backup folders and the `WISE_SKILL_HUB_*` variables keep their names, so existing installations continue without migration.
 
 ## Let your agent run it
 
@@ -220,7 +221,7 @@ The report lists the skill under "Differs — needs a decision" and changes noth
 `wisehub backup undo` restores the latest journaled operation, and `wisehub snapshot` saves and restores the whole hub. `machine sync` never deletes anything.
 
 **Which hub should I use — `~/.agents` or a Git-backed one?**
-Both share the same repository. With the default `~/.agents` hub you pass `--repo` (or set `machine.repo`) and `machine pull` shows the full report. With `wisehub init <hub-url>` the hub *is* the repository clone: content arrives by `git pull`, and `wisehub sync` links it into your tools. Details: [Two hub modes](docs/reference.md#two-hub-modes).
+Both share the same repository. With the default `~/.agents` hub you pass `--repo` (or set `machine.repo`) and `machine pull` shows the full report; `--apply` then copies the skills, agents, MCP servers, setups and catalog entries from the repository into your hub. With `wisehub init <hub-url>` the hub *is* the repository clone: content arrives by `git pull`, and `wisehub sync` links it into your tools. Details: [Two hub modes](docs/reference.md#two-hub-modes).
 
 ## Documentation
 
