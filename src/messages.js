@@ -79,6 +79,7 @@ const MESSAGES = {
     'site.copied': 'Copied!',
     'site.recommendedBy': 'Recommended by: {name}',
     'site.written': 'Catalog written: {file} ({setups} setups, {skills} skills, {agents} agents, {mcp} MCP servers)',
+    'site.machines': 'Machines',
     'serve.invalidPort': 'Invalid port: {port} (must be an integer between 0 and 65535).',
     'serve.listening': 'Serving catalog at {url} (localhost only, read-only).',
     'serve.failed': 'Server failed: {message}',
@@ -551,6 +552,7 @@ const MESSAGES = {
     'site.copied': 'Kopyalandı',
     'site.recommendedBy': 'Öneren: {name}',
     'site.written': 'Katalog yazıldı: {file} ({setups} setup, {skills} skill, {agents} agent, {mcp} MCP sunucusu)',
+    'site.machines': 'Makineler',
     'serve.invalidPort': 'Geçersiz port: {port} (0-65535 arası bir tam sayı olmalı).',
     'serve.listening': 'Katalog sunuluyor: {url} (yalnız localhost, salt-okunur).',
     'serve.failed': 'Sunucu başarısız: {message}',
@@ -960,6 +962,7 @@ const MESSAGE_FRAGMENTS = [
   'messages-collection', 'messages-sync', 'messages-doctor', 'messages-mcp',
   'messages-usage', 'messages-marketplace', 'messages-backup', 'messages-core',
   'messages-machine', 'messages-machine-repo', 'messages-mcp-export', 'messages-skill',
+  'messages-machines',
 ];
 
 for (const name of MESSAGE_FRAGMENTS) {
