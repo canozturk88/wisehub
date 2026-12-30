@@ -404,6 +404,7 @@ function renderSiteHtml(data, options = {}) {
   const d = data || {};
   const opts = options && typeof options === 'object' ? options : {};
   const dashboardHref = typeof opts.dashboardHref === 'string' && opts.dashboardHref ? opts.dashboardHref : null;
+  const machinesHref = typeof opts.machinesHref === 'string' && opts.machinesHref ? opts.machinesHref : null;
   const lang = asString(d.lang) || 'en';
   const hubName = asString(d.hubName);
   const generatedAt = asString(d.generatedAt);
@@ -432,6 +433,9 @@ function renderSiteHtml(data, options = {}) {
   headerLines.push('    </div>');
   if (dashboardHref) {
     headerLines.push(`    <a class="portal-link" href="${escapeHtml(dashboardHref)}">&larr; Dashboard</a>`);
+  }
+  if (machinesHref) {
+    headerLines.push(`    <a class="portal-link" href="${escapeHtml(machinesHref)}">${escapeHtml(t(lang, 'site.machines'))}</a>`);
   }
   headerLines.push('  </div>');
   headerLines.push(`  <input id="search" type="search" autocomplete="off" placeholder="${escapeHtml(t(lang, 'site.searchPlaceholder'))}" aria-label="${escapeHtml(t(lang, 'site.searchPlaceholder'))}">`);

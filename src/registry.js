@@ -2,6 +2,7 @@
 // wisehub — salt-okunur registry + isteğe bağlı token'lı publish API'si ve portal/dashboard.
 // Sıfır bağımlılık, Node >= 22. Sunucu yalnız 127.0.0.1'e bağlanır; token yoksa yazma kapalıdır.
 const http = require('node:http');
+const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { resolveConfig } = require('./config.js');
@@ -16,6 +17,10 @@ const {
 } = require('./submissions.js');
 const { parsePort } = require('./serve.js');
 const { collectEnvSnapshot } = require('./env.js');
+const {
+  resolveMachineSource, listMachineStates, localMachineSlug, planMachineCompare, attachExtras,
+} = require('./machine.js');
+const { resolveMachinePair, renderMachinesPage } = require('./machines-page.js');
 const { checkCatalogUpstream } = require('./updates.js');
 const { verifyHubSignatures } = require('./signing.js');
 const { createRegistryCache } = require('./registry-cache.js');
@@ -938,6 +943,7 @@ a.badge-link:hover{border-color:var(--accent);color:var(--accent)}
     </nav>
     <div class="sidebar-footer">
       <span class="side-nav-label">Registry</span>
+      <a class="side-link" href="/machines"><span>Machines</span></a>
       <a class="side-link" href="/"><span>Catalog portal</span></a>
       <a class="side-link" href="/api/v1/catalog"><span>JSON API</span></a>
       <a class="side-link" href="/api/v1/search"><span>Search API</span></a>
@@ -2202,7 +2208,7 @@ function createRegistryServer({
       }
 
       if (pathname === '/' || pathname === '/index.html') {
-        const html = renderSiteHtml(collectCatalogData({ resolved, now: currentDate() }), { dashboardHref: '/dashboard' });
+        const html = renderSiteHtml(collectCatalogData({ resolved, now: currentDate() }), { dashboardHref: '/dashboard', machinesHref: '/machines' });
         send(res, method, 200, HTML_HEADERS, html);
         return;
       }
@@ -2219,6 +2225,42 @@ function createRegistryServer({
           writesEnabled: trustedProxy ? !!(identity && hasCapability(identity.role, 'publish')) : !!writeToken,
           hubName: path.basename(resolved.paths.hubRoot || 'hub'),
           machine,
+        });
+        send(res, method, 200, HTML_HEADERS, html);
+        return;
+      }
+
+      if (pathname === '/machines') {
+        let source = null;
+        try { source = resolveMachineSource({ resolved }); } catch { source = null; }
+        const src = source && source.ok ? source.dir : resolved.paths.hubRoot;
+        const searchDirs = [src];
+        const { states, warnings } = listMachineStates({ dirs: searchDirs });
+        const localSlug = localMachineSlug(resolved);
+        let liveAvailable = false;
+        try {
+          const st = fs.lstatSync(resolved.paths.skillsDir);
+          liveAvailable = !st.isSymbolicLink() && st.isDirectory();
+        } catch { liveAvailable = false; }
+        const pair = resolveMachinePair({
+          a: url.searchParams.get('a'), b: url.searchParams.get('b'), states, localSlug, liveAvailable,
+        });
+        let plan = null;
+        if (pair.a && pair.b) {
+          const stateForA = pair.a.kind === 'saved' ? states.find((s) => s.slug === pair.a.slug) : null;
+          const stateForB = states.find((s) => s.slug === pair.b.slug);
+          if (stateForB && (pair.a.kind === 'this' || stateForA)) {
+            plan = attachExtras(planMachineCompare({
+              resolved, other: stateForB,
+              ...(pair.a.kind === 'saved' ? { hereState: stateForA } : {}),
+              dirs: searchDirs, sourceDir: src, now: currentDate(),
+            }), { resolved, env: process.env });
+          }
+        }
+        const html = renderMachinesPage({
+          lang: resolved.config && resolved.config.lang ? resolved.config.lang : 'en',
+          hubName: path.basename(resolved.paths.hubRoot || 'hub'),
+          states, warnings, pair, plan, liveAvailable, localSlug,
         });
         send(res, method, 200, HTML_HEADERS, html);
         return;

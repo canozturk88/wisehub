@@ -285,3 +285,11 @@ test('cmdSite: --out dizinine index.html yazar; dosya hedefinde hata 1 (Review F
   assert.equal(cmdSite({ out: path.join(blocker, 'sub'), resolved: r, log: () => {}, err: (...a) => errs.push(a.join(' ')) }), 1);
   assert.ok(errs.length > 0);
 });
+
+test('renderSiteHtml: machinesHref verilince portal başlığında Makineler linki çıkar', () => {
+  const data = { lang: 'tr', hubName: 'hub', generatedAt: '2026-12-30T00:00:00.000Z', skills: [], agents: [], mcp: [], setups: [] };
+  const withLinks = renderSiteHtml(data, { dashboardHref: '/dashboard', machinesHref: '/machines' });
+  assert.ok(withLinks.includes('href="/machines"'));
+  assert.ok(withLinks.includes('Makineler'));
+  assert.ok(!renderSiteHtml(data).includes('href="/machines"'));
+});

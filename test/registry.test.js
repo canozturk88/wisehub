@@ -826,3 +826,130 @@ test('registry: kararlı 422 kodları, unknown durumu HTTP/dashboard, zenginleş
   }
   assert.ok(home);
 });
+
+function savedMachineState(name, slug, savedAt, extra = {}) {
+  return {
+    version: 1, name, slug, savedAt, wisehub: '1.24.0',
+    platform: { os: 'win32', arch: 'x64' },
+    harnesses: [{ id: 'claude', enabled: true, skills: 1 }],
+    skills: [{ name: 'beta', sha256: 'b1', version: '1.0.0', collection: null, source: null }],
+    agents: [], mcp: [], setups: [],
+    summary: { skills: 1, agents: 0, mcp: 0, setups: 0 },
+    ...extra,
+  };
+}
+
+test('registry /machines: liste + varsayılan canlı karşılaştırma + navigasyon + HEAD/POST', async () => {
+  const { home, hub } = mkHub();
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), {
+    version: 1, hub: { root: hub }, lang: 'en', machine: { name: 'Mac' },
+  });
+  const resolved = resolveConfig({ homeDir: home });
+  writeJson(path.join(hub, 'machines', 'windows-1.json'), savedMachineState('Windows 1', 'windows-1', '2026-12-29T12:32:05.689Z'));
+  const server = createRegistryServer({ resolved, token: null, now: () => new Date('2026-12-30T10:00:00.000Z') });
+  const port = await listen(server);
+  try {
+    const page = await request(port, 'GET', '/machines');
+    assert.equal(page.status, 200);
+    assert.match(page.headers['content-type'], /^text\/html; charset=utf-8/i);
+    assert.ok(page.body.startsWith('<!doctype html>'));
+    assert.ok(page.body.includes('data-slug="windows-1"'));
+    assert.ok(page.body.includes('<option value="this" selected'));
+    assert.ok(page.body.includes('<form method="get" action="/machines">'));
+    assert.ok(page.body.includes('Missing on This machine (live) — present on Windows 1'));
+    assert.ok(page.body.includes('Only on This machine (live) — not on Windows 1'));
+    assert.ok(page.body.includes('beta') && page.body.includes('alpha'));
+    assert.ok(!page.body.includes('registry-secret-value'));
+    const head = await request(port, 'HEAD', '/machines');
+    assert.equal(head.status, 200);
+    assert.equal(head.body, '');
+    const post = await request(port, 'POST', '/machines');
+    assert.equal(post.status, 405);
+    const portal = await request(port, 'GET', '/');
+    assert.ok(portal.body.includes('href="/machines"'), 'portal sayfasında machines linki olmalı');
+    const dash = await request(port, 'GET', '/dashboard');
+    assert.ok(dash.body.includes('href="/machines"'), 'dashboard yan menüsünde machines linki olmalı');
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
+});
+
+test('registry /machines: kayıtlı-kayıtlı karşılaştırma, bilinmeyen hedef, bozuk state, boş liste', async () => {
+  const { home, hub } = mkHub();
+  const resolved = resolveConfig({ homeDir: home });
+  const server = createRegistryServer({ resolved, token: null, now: () => new Date('2026-12-30T10:00:00.000Z') });
+  const port = await listen(server);
+  try {
+    const empty = await request(port, 'GET', '/machines');
+    assert.equal(empty.status, 200);
+    assert.ok(empty.body.includes('No saved machines yet'));
+    assert.ok(!empty.body.includes('<form method="get" action="/machines">'));
+
+    writeJson(path.join(hub, 'machines', 'windows-1.json'), savedMachineState('Windows 1', 'windows-1', '2026-12-29T12:32:05.689Z'));
+    writeJson(path.join(hub, 'machines', 'mac.json'), savedMachineState('Mac', 'mac', '2026-12-28T09:00:00.000Z', {
+      platform: { os: 'darwin', arch: 'x64' },
+      skills: [{ name: 'alpha', sha256: 'a1', version: '1.0.0', collection: null, source: null }],
+      agents: ['reviewer'],
+    }));
+    write(path.join(hub, 'machines', 'bad.json'), '{not json');
+
+    const pair = await request(port, 'GET', '/machines?a=windows-1&b=mac');
+    assert.equal(pair.status, 200);
+    assert.ok(pair.body.includes('Windows 1 ⇄ Mac'));
+    assert.ok(pair.body.includes('data-stat="install"'));
+    assert.ok(pair.body.includes('reviewer'));
+    assert.ok(pair.body.includes('bad.json'));
+    assert.ok(pair.body.includes('Skipped invalid machine state file'));
+
+    const unknown = await request(port, 'GET', '/machines?a=%3Cb%3Ex%3C%2Fb%3E');
+    assert.equal(unknown.status, 200);
+    assert.ok(unknown.body.includes('&quot;&lt;b&gt;x&lt;/b&gt;&quot;') || unknown.body.includes('&lt;b&gt;x&lt;/b&gt;'));
+    assert.ok(!unknown.body.includes('<b>x</b>'));
+
+    const same = await request(port, 'GET', '/machines?a=mac&b=mac');
+    assert.equal(same.status, 200);
+    assert.ok(same.body.includes('same machine'));
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
+});
+
+test('registry /machines: skills dizini yoksa canlı seçenek pasif, kayıtlı-kayıtlı varsayılan', async () => {
+  const { home, hub } = mkHub();
+  fs.rmSync(path.join(hub, 'skills'), { recursive: true, force: true });
+  const resolved = resolveConfig({ homeDir: home });
+  writeJson(path.join(hub, 'machines', 'windows-1.json'), savedMachineState('Windows 1', 'windows-1', '2026-12-29T12:32:05.689Z'));
+  writeJson(path.join(hub, 'machines', 'mac.json'), savedMachineState('Mac', 'mac', '2026-12-28T09:00:00.000Z'));
+  const server = createRegistryServer({ resolved, token: null, now: () => new Date('2026-12-30T10:00:00.000Z') });
+  const port = await listen(server);
+  try {
+    const page = await request(port, 'GET', '/machines');
+    assert.equal(page.status, 200);
+    assert.ok(page.body.includes('<option value="this" disabled>'));
+    assert.ok(page.body.includes('Live state of this machine is unavailable'));
+    assert.ok(page.body.includes('data-stat="install"'), 'kayıtlı-kayıtlı karşılaştırma varsayılan olmalı');
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
+});
+
+test('registry /machines: machine.repo yönetilen klonu varsa durumlar klondan okunur', async () => {
+  const { home, hub } = mkHub();
+  writeJson(path.join(home, '.wise-skill-hub', 'config.json'), {
+    version: 1, hub: { root: hub }, lang: 'en',
+    machine: { repo: 'https://github.com/acme/team-hub.git' },
+  });
+  const resolved = resolveConfig({ homeDir: home });
+  const clone = path.join(home, '.wise-skill-hub', 'repos', 'acme-team-hub');
+  fs.mkdirSync(path.join(clone, '.git'), { recursive: true });
+  writeJson(path.join(clone, 'machines', 'windows-1.json'), savedMachineState('Windows 1', 'windows-1', '2026-12-29T12:32:05.689Z'));
+  const server = createRegistryServer({ resolved, token: null, now: () => new Date('2026-12-30T10:00:00.000Z') });
+  const port = await listen(server);
+  try {
+    const page = await request(port, 'GET', '/machines');
+    assert.equal(page.status, 200);
+    assert.ok(page.body.includes('data-slug="windows-1"'), 'durum yönetilen klondan okunmalı');
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
+});
