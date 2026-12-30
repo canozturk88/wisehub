@@ -134,7 +134,7 @@ Nothing is deleted, and the preview shows exactly what `--apply` would do. Detai
 | **Team recommendations** | `setup list`, `show`, `install`, `publish`; `scan` recommends setups for a project's technology |
 | **Health and safety** | `doctor` (hub audit with a score), `security scan`, `eval` (skill quality rubric), `deps check`, `context` (context budget per tool) |
 | **Updates** | `check` and `outdated` for skills, collections, tools and wisehub itself; `apply`; `collection add` / `update` to import skills from GitHub repositories |
-| **Company catalog** | `registry index`, `serve`, `gate`; a filterable `/dashboard` with trust badges; `site` / `serve` for a static web catalog |
+| **Company catalog** | `registry index`, `serve`, `gate`; a filterable `/dashboard` with trust badges and a `/machines` comparison page; `site` / `serve` for a static web catalog |
 | **Reversible by design** | preview by default, timestamped backups, `backup undo`, `snapshot` for the whole hub |
 | **Fits your setup** | custom tools in the config, skill sets (`sync --set`), project profiles, environment snapshots, a lockfile, `marketplace` export |
 
@@ -160,7 +160,7 @@ Nothing is deleted, and the preview shows exactly what `--apply` would do. Detai
 | `collection add` · `collection update` | import skills from GitHub repositories |
 | `backup list` · `backup undo` · `backup prune` | backups and undo |
 | `snapshot create` · `diff` · `restore` | whole-hub snapshots |
-| `registry index` · `serve` · `gate` | company catalog, dashboard, CI gate |
+| `registry index` · `serve` · `gate` | company catalog, dashboard, machines, CI gate |
 | `site` · `serve` | static web catalog |
 | `report` · `usage` · `context` | inventory, what is actually used, context budget |
 | `marketplace` | export every setup as a plugin |

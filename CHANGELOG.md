@@ -2,6 +2,13 @@
 
 All notable changes to `wisehub` are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.25.0] - 2026-12-30
+
+### Added
+
+- **`/machines` portal page (local and company portal).** `registry serve` now serves a read-only machines page: it lists the saved machine states in the hub (`machines/*.json` — name, slug, platform, saved date, wisehub version, counts, this machine marked) and compares two sides chosen with `?a=this|<slug>&b=<slug>` (form GET, no JS). Default: this machine (live) against the most recent other saved machine; two saved machines can also be compared (`?a=windows-1&b=mac`), so a company portal shows what each registered machine has and what the others lack. The page reports missing / only-here / different-version skills, agents, MCP servers and setups, harness differences, OS notes, excluded skills, security findings and — only when A is the live machine — missing local env **names** (values are never read). "This machine (live)" is offered only when the skills directory exists; saved states are read from the same source as `machine compare` (the `machine.repo` managed clone when present, no network). Labels are EN/TR via `lang`; every dynamic value is HTML-escaped; the portal `/` header and the `/dashboard` sidebar link to `/machines`.
+- **`planMachineCompare` accepts a saved `hereState`.** Two recorded machine states can be compared without collecting a live state; invalid `hereState` throws `EMACHINE invalid-here`. Existing live comparisons are unchanged.
+
 ## [1.24.0] - 2026-12-29
 
 A default `~/.agents` hub now receives the whole hub from the repository, not only the skills. A dress rehearsal on an empty "new computer" (a scratch home pulling a real hub repository) showed the gap: 131 skills arrived and were linked, but the agent, the MCP server definitions and the setups stayed behind, and `catalog.json` never came — so a finding that had been accepted with `security accept` was reported as blocking again on the new machine. Tests total 644 (643 passing on Windows — also with an 8.3 short temp path and with bsdtar resolved first — and 637 passing on Linux; the rest are platform-only skips).

@@ -134,7 +134,7 @@ Hiçbir şey silinmez; önizleme `--apply`'ın tam olarak ne yapacağını göst
 | **Ekip önerileri** | `setup list`, `show`, `install`, `publish`; `scan` projenin teknolojisine göre setup önerir |
 | **Sağlık ve güvenlik** | `doctor` (skorlu hub denetimi), `security scan`, `eval` (skill kalite rubriği), `deps check`, `context` (araç başına context bütçesi) |
 | **Güncellemeler** | skill'ler, koleksiyonlar, araçlar ve wisehub'ın kendisi için `check` ve `outdated`; `apply`; GitHub depolarından skill içe aktarmak için `collection add` / `update` |
-| **Şirket kataloğu** | `registry index`, `serve`, `gate`; güven rozetli, filtrelenebilir `/dashboard`; statik web kataloğu için `site` / `serve` |
+| **Şirket kataloğu** | `registry index`, `serve`, `gate`; güven rozetli, filtrelenebilir `/dashboard` ve `/machines` karşılaştırma sayfası; statik web kataloğu için `site` / `serve` |
 | **Tasarımı gereği geri alınabilir** | varsayılan olarak önizleme, tarihli yedekler, `backup undo`, hub'ın tamamı için `snapshot` |
 | **Kurulumunuza uyar** | config'de özel araçlar, skill setleri (`sync --set`), proje profilleri, ortam snapshot'ları, lockfile, `marketplace` dışa aktarımı |
 
@@ -160,7 +160,7 @@ Hiçbir şey silinmez; önizleme `--apply`'ın tam olarak ne yapacağını göst
 | `collection add` · `collection update` | GitHub depolarından skill içe aktarır |
 | `backup list` · `backup undo` · `backup prune` | yedekler ve geri alma |
 | `snapshot create` · `diff` · `restore` | hub'ın tamamının snapshot'ları |
-| `registry index` · `serve` · `gate` | şirket kataloğu, dashboard, CI kapısı |
+| `registry index` · `serve` · `gate` | şirket kataloğu, dashboard, makineler, CI kapısı |
 | `site` · `serve` | statik web kataloğu |
 | `report` · `usage` · `context` | envanter, gerçekte ne kullanılıyor, context bütçesi |
 | `marketplace` | her setup'ı eklenti olarak dışa aktarır |
