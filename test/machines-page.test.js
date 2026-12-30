@@ -68,8 +68,8 @@ test('renderMachinesPage: liste, seçiciler, eksik/fazla/farklı, escape ve secr
   assert.ok(html.includes('data-slug="mac" data-this="1"'));
   assert.ok(html.includes('this machine'));
   assert.ok(html.includes('data-stat="install"') && html.includes('data-stat="onlyHere"'));
-  assert.ok(html.includes('Missing on This machine (live) — present on Windows 1'));
-  assert.ok(html.includes('Only on This machine (live) — not on Windows 1'));
+  assert.ok(html.includes('Missing on This machine (portal host, live) — present on Windows 1'));
+  assert.ok(html.includes('Only on This machine (portal host, live) — not on Windows 1'));
   assert.ok(html.includes('beta') && html.includes('gamma') && html.includes('reviewer') && html.includes('fs'));
   assert.ok(html.includes('CLOUDFLARE_API_TOKEN') && html.includes('cloudflare'));
   assert.ok(html.includes('secret-skill'));
@@ -98,5 +98,6 @@ test('renderMachinesPage: kayıtlı-kayıtlı karşılaştırmada eksik env yok,
     liveAvailable: true, localSlug: 'mac',
   });
   assert.ok(trThis.includes('<option value="this" selected>'));
-  assert.ok(trThis.includes('CLOUDFLARE_API_TOKEN') && trThis.includes('Yalnız adlar'));
+  assert.ok(trThis.includes('Yalnız adlar') && trThis.includes('portalı çalıştıran makineye aittir'));
+  assert.ok(trThis.includes('CLOUDFLARE_API_TOKEN'));
 });

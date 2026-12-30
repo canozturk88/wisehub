@@ -90,4 +90,6 @@ test('machines mesajları: en/tr temel anahtarlar ve site.machines', () => {
   assert.equal(t('en', 'site.machines'), 'Machines');
   assert.equal(t('tr', 'site.machines'), 'Makineler');
   assert.equal(t('en', 'machines.note.unknown', { value: 'x' }), 'No machine named "x" was found; showing the default comparison.');
+  assert.equal(t('en', 'machines.pick.this'), 'This machine (portal host, live)');
+  assert.equal(t('tr', 'machines.pick.this'), 'Bu makine (portal sunucusu, canlı)');
 });

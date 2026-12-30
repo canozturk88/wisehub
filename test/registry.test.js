@@ -856,8 +856,8 @@ test('registry /machines: liste + varsayılan canlı karşılaştırma + navigas
     assert.ok(page.body.includes('data-slug="windows-1"'));
     assert.ok(page.body.includes('<option value="this" selected'));
     assert.ok(page.body.includes('<form method="get" action="/machines">'));
-    assert.ok(page.body.includes('Missing on This machine (live) — present on Windows 1'));
-    assert.ok(page.body.includes('Only on This machine (live) — not on Windows 1'));
+    assert.ok(page.body.includes('Missing on This machine (portal host, live) — present on Windows 1'));
+    assert.ok(page.body.includes('Only on This machine (portal host, live) — not on Windows 1'));
     assert.ok(page.body.includes('beta') && page.body.includes('alpha'));
     assert.ok(!page.body.includes('registry-secret-value'));
     const head = await request(port, 'HEAD', '/machines');
