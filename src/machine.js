@@ -543,13 +543,20 @@ function resolveOutdated(resolved, checkUpstream) {
  * @param {{ resolved: object, other: object, dirs?: string[]|null, sourceDir?: string|null, checkUpstream?: boolean|object, name?: string|null, now?: Date, exclude?: string[]|null }} opts
  */
 function planMachineCompare({
-  resolved, other, dirs = null, sourceDir = null, checkUpstream = false, name = null, now = new Date(), exclude = null,
+  resolved, other, hereState = null, dirs = null, sourceDir = null, checkUpstream = false, name = null, now = new Date(), exclude = null,
 } = {}) {
   if (!resolved || !isPlainObject(resolved.paths)) throw machineError('missing-resolved', 'planMachineCompare: resolved.paths is required');
   const normalized = normalizeState(other);
   if (!normalized.ok) throw machineError('invalid-other', `planMachineCompare: invalid machine state (${normalized.error})`);
   const there = normalized.state;
-  const here = collectMachineState({ resolved, name: name || localMachineName(resolved), now });
+  let here;
+  if (hereState) {
+    const normalizedHere = normalizeState(hereState);
+    if (!normalizedHere.ok) throw machineError('invalid-here', `planMachineCompare: invalid here state (${normalizedHere.error})`);
+    here = normalizedHere.state;
+  } else {
+    here = collectMachineState({ resolved, name: name || localMachineName(resolved), now });
+  }
   const src = typeof sourceDir === 'string' && sourceDir ? sourceDir : resolved.paths.hubRoot;
   const searchDirs = normalizeDirs(dirs, src);
 
@@ -1517,6 +1524,7 @@ module.exports = {
   localMachineName,
   localMachineSlug,
   planMachineCompare,
+  attachExtras,
   buildSections,
   displayPath,
   renderCompareMd,

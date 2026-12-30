@@ -705,3 +705,32 @@ test('cmdMachineSync: içeriği kaynakta olmayan install atlanır (hiçbir şey 
     m.cleanup();
   }
 });
+
+test('planMachineCompare: hereState iki kayıtlı durumu karşılaştırır, geçersiz hereState reddedilir', () => {
+  const m = twoMachines();
+  try {
+    const { states } = machine.listMachineStates({ dirs: [m.repo] });
+    const mac = states.find((s) => s.slug === 'mac');
+    const win = states.find((s) => s.slug === 'windows-1');
+    const live = machine.planMachineCompare({ resolved: m.B, other: win, dirs: [m.repo], sourceDir: m.repo, now: m.t1 });
+    const saved = machine.planMachineCompare({ resolved: m.B, other: win, hereState: mac, dirs: [m.repo], sourceDir: m.repo, now: m.t1 });
+    assert.equal(saved.ok, true);
+    assert.equal(saved.here.name, 'Mac');
+    assert.equal(saved.here.savedAt, mac.savedAt);
+    assert.deepEqual(names(saved.skills.onlyHere), names(live.skills.onlyHere));
+    assert.deepEqual(names(saved.skills.install), names(live.skills.install));
+    assert.deepEqual(names(saved.skills.ahead), names(live.skills.ahead));
+    assert.deepEqual(saved.agents, live.agents);
+    assert.deepEqual(saved.harnesses, live.harnesses);
+    const reversed = machine.planMachineCompare({ resolved: m.A, other: mac, hereState: win, dirs: [m.repo], sourceDir: m.repo });
+    assert.deepEqual(names(reversed.skills.onlyHere), ['x']);
+    assert.deepEqual(names(reversed.skills.install), ['z']);
+    assert.throws(
+      () => machine.planMachineCompare({ resolved: m.B, other: win, hereState: { version: 2 } }),
+      (e) => e.code === 'EMACHINE',
+    );
+    assert.equal(typeof machine.attachExtras, 'function');
+  } finally {
+    m.cleanup();
+  }
+});
