@@ -188,7 +188,7 @@ npm i -g wisehub    # npm package: adds `wisehub` to PATH
 npx -y github:canozturk88/wisehub --help   # or run straight from GitHub
 ```
 
-Pin a version with `wisehub@1.24.0` or `github:canozturk88/wisehub#v1.24.0`. `wsh` is a short alias, and the previous `wise-skill-hub` command keeps working: the state directory (`~/.wise-skill-hub/`), the backup folders and the `WISE_SKILL_HUB_*` variables keep their names, so existing installations continue without migration.
+Pin a version with `wisehub@1.25.0` or `github:canozturk88/wisehub#v1.25.0`. `wsh` is a short alias, and the previous `wise-skill-hub` command keeps working: the state directory (`~/.wise-skill-hub/`), the backup folders and the `WISE_SKILL_HUB_*` variables keep their names, so existing installations continue without migration.
 
 ## Let your agent run it
 

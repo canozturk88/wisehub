@@ -1,6 +1,6 @@
 # wisehub — Proje Raporu
 
-**Sürüm:** 1.24.0 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
+**Sürüm:** 1.25.0 · **Lisans:** MIT · **Platformlar:** Windows, macOS, Linux · **Çalışma ortamı:** Node.js ≥ 22, sıfır npm bağımlılığı
 
 ## Yönetici özeti
 
@@ -269,7 +269,7 @@ wisehub/
 ## Dağıtım ve kullanım
 
 - npm'de yayınlanmıştır (`npm i -g wisehub`) ve kurulum olmadan doğrudan GitHub'dan çalıştırılabilir: `npx -y github:canozturk88/wisehub <komut>`. Ana komut `wisehub`; `wsh` kısa alias, `wise-skill-hub` ise legacy alias olarak çalışır.
-- Sürüm sabitleme: `wisehub@1.24.0` veya `github:canozturk88/wisehub#v1.24.0`.
+- Sürüm sabitleme: `wisehub@1.25.0` veya `github:canozturk88/wisehub#v1.25.0`.
 - Proje sitesi: <https://canozturk88.github.io/wisehub/> (`site/` altındaki statik kaynak, `.github/workflows/pages.yml` ile dağıtılır; EN/TR, harici varlık yok).
 - Lisans: MIT. Sürüm geçmişi için `CHANGELOG.md`'ye bakın.
 
@@ -322,7 +322,8 @@ wisehub/
 - **Agent skill'i + `skill install` (1.22.0):** wisehub ile gelen skill artık kısa bir `SKILL.md` (sık istekler için ne çalıştırılır, en önemli kurallar; yaklaşık 7 KB) artı eksiksiz bir `reference.md`; İngilizce ve Türkçe — `wisehub eval` altında A (100/100) notu alır (önce 85/B). `wisehub skill install [--apply] [--json]` onu `<hub>/skills/wisehub` altına kurar ya da günceller (varsayılan önizleme; farklı eski kopya yedeklenir ve günlüğe yazılır; symlink/junction hedef reddedilir; sonra `sync`). Her CLI komutu iki dilde belgelenmek zorunda (`test/skill-install.test.js`); landing README'ye "Agent'ına wisehub'ı öğret" bölümü eklendi.
 - **Güvenlik tarayıcısı isabeti + kabul edilmiş bulgular (1.23.0):** argümansız `curl | sh` (Markdown tablosunda `curl \| sh` dahil) kalıbın anılmasıdır ve artık yüksek yerine düşük raporlanır; tam komutlar nereye yazılırsa yazılsın yüksek kalır; `irm … | iex` PowerShell takma adı yakalanır. `wisehub security accept <skill> [--code <kod>] [--by <ad>] --apply` incelenmiş bulguları `catalog.json`'a yazar (`acceptedFindings`; varsayılan önizleme, yedek + günlük). Kabul edilen bulgular listelenir ama `security scan --strict`, `registry gate`, machine güvenlik kapısı (deponun `catalog.json`'ını okur; kabul hub'la taşınır), dashboard rozetleri ve `eval` için sayılmaz. Geçersiz bir `catalog.json` tüm kabulü devre dışı bırakır.
 - **Varsayılan hub'da hub'ın tamamı (1.24.0):** `machine pull --apply` / `machine sync --apply` artık bende olmayan agent'ları, MCP sunucu tanımlarını ve setup'ları depodan oluşturur ve deponun `catalog.json` girdilerini birleştirir; böylece varsayılan `~/.agents` konumundaki hub da diğer makinenin yayınladığı her şeyi alır — `security accept` ile yapılan kabul dahil. Yalnız eksik dosyalar oluşturulur; güvenlik kapısı bunları da tarar. `security accept` değişecek bir şey kalmadığında bunu söyler; test paketi artık `%TEMP%`'e geçici klasör bırakmaz.
-- **Sürüm:** `1.24.0` (`CHANGELOG.md`).
+- **Makineler portal sayfası (1.25.0):** `registry serve` artık `/machines` sunar: hub'daki kayıtlı makine durumları ve bu makine (canlı) ya da iki kayıtlı makinenin karşılaştırması — eksik, yalnız orada olan, farklı sürümlü skill'ler, agent'lar, MCP sunucuları ve setup'lar, harness ve işletim sistemi farkları, hariç tutulan skill'ler, güvenlik bulguları ve eksik yerel env adları (yalnız canlı taraf) — `/` ve `/dashboard` bağlantılı, salt-okunur, EN/TR.
+- **Sürüm:** `1.25.0` (`CHANGELOG.md`).
 
 ## Bilinen sınırlar
 

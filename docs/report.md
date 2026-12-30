@@ -1,6 +1,6 @@
 # wisehub — Project Report
 
-**Version:** 1.24.0 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
+**Version:** 1.25.0 · **License:** MIT · **Platforms:** Windows, macOS, Linux · **Runtime:** Node.js ≥ 22, zero npm dependencies
 
 ## Executive summary
 
@@ -269,7 +269,7 @@ wisehub/
 ## Distribution and usage
 
 - Published on npm (`npm i -g wisehub`) and runnable directly from GitHub without installation (`npx -y github:canozturk88/wisehub <command>`). The primary command is `wisehub`; `wsh` is a short alias and `wise-skill-hub` remains a legacy alias.
-- Version pinning: `wisehub@1.24.0` or `github:canozturk88/wisehub#v1.24.0`.
+- Version pinning: `wisehub@1.25.0` or `github:canozturk88/wisehub#v1.25.0`.
 - Project site: <https://canozturk88.github.io/wisehub/> (static source in `site/`, deployed by `.github/workflows/pages.yml`; bilingual EN/TR, no external assets).
 - License: MIT. See `CHANGELOG.md` for release history.
 
@@ -322,7 +322,8 @@ wisehub/
 - **Agent skill + `skill install` (1.22.0):** the skill that ships with wisehub is now a short `SKILL.md` (what to run for common requests, the rules that matter most, about 7 KB) plus a full `reference.md`, in English and Turkish — it grades A (100/100) under `wisehub eval` (was 85/B). `wisehub skill install [--apply] [--json]` installs or updates it into `<hub>/skills/wisehub` (preview by default; a differing older copy is backed up and journaled; a symlink/junction target is refused; then `sync`). Every CLI command is documented in both languages, guarded by `test/skill-install.test.js`; the landing README gained a "Let your agent run it" section.
 - **Security scanner precision + accepted findings (1.23.0):** an argument-less `curl | sh` (also `curl \| sh` in a Markdown table) is a mention of the pattern and is now reported as low instead of high; complete commands stay high wherever they are written; the `irm … | iex` PowerShell alias is caught. `wisehub security accept <skill> [--code <code>] [--by <name>] --apply` records reviewed findings in `catalog.json` (`acceptedFindings`; preview by default, backup + journal). Accepted findings are listed but do not count for `security scan --strict`, `registry gate`, the machine security gate (which reads the repository's `catalog.json`, so an acceptance travels with the hub), the dashboard badges or `eval`. An invalid `catalog.json` disables every acceptance.
 - **The whole hub on a default hub (1.24.0):** `machine pull --apply` / `machine sync --apply` now also create the agents, MCP server definitions and setups that are missing here from the repository and merge the repository's `catalog.json` entries, so a hub at the default `~/.agents` location receives everything the other machine published — an acceptance recorded with `security accept` included. Only missing files are created; the security gate scans them too. `security accept` reports when nothing would change, and the test suite no longer leaves temp folders in `%TEMP%`.
-- **Release:** `1.24.0` (see `CHANGELOG.md`).
+- **Machines portal page (1.25.0):** `registry serve` adds `/machines`: saved machine states from the hub, and a comparison of this machine (live) or two saved machines — missing, only-here, different-version skills, agents, MCP servers and setups, harness and OS differences, excluded skills, security findings and missing local env names (live side only) — linked from `/` and `/dashboard`, read-only, EN/TR.
+- **Release:** `1.25.0` (see `CHANGELOG.md`).
 
 ## Known limitations
 

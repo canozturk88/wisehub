@@ -188,7 +188,7 @@ npm i -g wisehub    # npm paketi: `wisehub` komutunu PATH'e ekler
 npx -y github:canozturk88/wisehub --help   # kurmadan çalıştırın
 ```
 
-Sürüm sabitlemek için `wisehub@1.24.0` ya da `github:canozturk88/wisehub#v1.24.0`. `wsh` kısa bir takma addır; eski `wise-skill-hub` komutu da çalışmaya devam eder: durum dizini (`~/.wise-skill-hub/`), yedek klasörleri ve `WISE_SKILL_HUB_*` değişkenleri adlarını korur, mevcut kurulumlar taşıma gerektirmeden çalışır.
+Sürüm sabitlemek için `wisehub@1.25.0` ya da `github:canozturk88/wisehub#v1.25.0`. `wsh` kısa bir takma addır; eski `wise-skill-hub` komutu da çalışmaya devam eder: durum dizini (`~/.wise-skill-hub/`), yedek klasörleri ve `WISE_SKILL_HUB_*` değişkenleri adlarını korur, mevcut kurulumlar taşıma gerektirmeden çalışır.
 
 ## Agent'ına wisehub'ı öğret
 
